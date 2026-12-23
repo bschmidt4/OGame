@@ -4,6 +4,8 @@ render_mode specular_disabled;
 // COLOR.rgb is the turf; COLOR.a is the rock beneath (0 ice, 0.5 grey stone, 1 red sandstone).
 // Every horizontal scale divides 1024 m, so nothing jumps when the origin moves.
 
+#include "res://client/shaders/sunlight.gdshaderinc"
+varying float sun_gets_in;
 uniform sampler2D paint : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D rock_tex : repeat_enable, filter_linear_mipmap_anisotropic; // tools/rock.gd
 uniform float bareness = 0.0; // boulders show more stone than hills do
@@ -13,6 +15,8 @@ varying vec3 lit_n;
 varying float sandy;
 varying float snowy;
 varying float grain;
+varying float pooled;
+global uniform vec3 air_low; // the colour of the sky near the horizon
 
 vec3 lin(vec3 c) { return pow(c, vec3(2.2)); }
 
@@ -22,6 +26,7 @@ void vertex() {
 }
 
 void fragment() {
+	sun_gets_in = through_clouds((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	vec3 n = normalize(wnrm);
 	float dist = length(VERTEX);
 	float near = 1.0 - smoothstep(25.0, 140.0, dist);
@@ -99,22 +104,37 @@ void fragment() {
 	vec2 drift = vec2(textureLod(paint, (wpos.xz + vec2(1.0, 0.0)) / 32.0, 2.0).r - textureLod(paint, (wpos.xz - vec2(1.0, 0.0)) / 32.0, 2.0).r, textureLod(paint, (wpos.xz + vec2(0.0, 1.0)) / 32.0, 2.0).r - textureLod(paint, (wpos.xz - vec2(0.0, 1.0)) / 32.0, 2.0).r);
 	turf = mix(turf, mix(vec3(0.50, 0.62, 0.90), vec3(0.93, 0.95, 1.0), smoothstep(0.34, 0.58, p2 * 0.5 + p1 * 0.5 + drift.x * 0.6)), snow * 0.65);
 	ALBEDO = mix(turf, rock, stone);
+	// rain darkens everything, and lies in the hollows of level ground
+	float soak = wetness * (1.0 - snow);
+	float lie = smoothstep(0.90, 0.985, n.y) * (1.0 - bareness);
+	float pool = soak * lie * smoothstep(0.545, 0.60, p1 * 0.25 + p2 * 0.55 + p3 * 0.20 * near + soak * 0.02) * (1.0 - smoothstep(60.0, 130.0, dist));
+	ALBEDO *= mix(1.0, 0.62, soak) * mix(1.0, 0.45, pool);
 	// firelight on ground close to the melt
 	EMISSION = vec3(1.0, 0.22, 0.02) * ash * smoothstep(37.0, 29.5, wpos.y) * (0.10 + 0.35 * smoothstep(0.55, 0.3, h));
+	if (soak > 0.0) { // a wet sheen, and the sky in the pools
+		vec3 back = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+		float ring = pool > 0.0 ? sin(TIME * 9.0 + p3 * 40.0) * 0.03 : 0.0;
+		float fres = pow(1.0 - clamp(back.y + ring, 0.0, 1.0), 4.0);
+		float shine = max(pool * (0.10 + 0.75 * fres), soak * 0.22 * fres);
+		ALBEDO *= 1.0 - shine;
+		EMISSION += air_low * shine;
+	}
 	ROUGHNESS = 1.0;
 
-	n = normalize(mix(n, cut, stone) + vec3(0.21, 0.0, 0.98) * cos(wave * 6.28318) * rip * 0.5 - vec3(drift.x, 0.0, drift.y) * snow * 1.6 * (1.0 - smoothstep(60.0, 220.0, dist)));
+	n = normalize(mix(n, cut, stone * (1.0 - pool)) + vec3(0.21, 0.0, 0.98) * cos(wave * 6.28318) * rip * 0.5 - vec3(drift.x, 0.0, drift.y) * snow * 1.6 * (1.0 - smoothstep(60.0, 220.0, dist)));
 	lit_n = n;
 	sandy = sand * (1.0 - stone);
 	snowy = snow;
 	vec2 g = floor(wpos.xz * 90.0);
 	grain = fract(sin(dot(mod(g, 4096.0), vec2(12.9898, 78.233))) * 43758.5453) * (1.0 - smoothstep(6.0, 26.0, dist));
+	pooled = pool;
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	AO = mix(1.0, 0.40 + 0.60 * smoothstep(0.15, 0.60, h), stone);
 	AO_LIGHT_AFFECT = 0.35;
 }
 
 void light() {
+	float sunny = ATTENUATION * (LIGHT_IS_DIRECTIONAL ? sun_gets_in : 1.0);
 	float nl = dot(NORMAL, LIGHT);
 	float d = smoothstep(-0.06, 0.72, nl);
 	if (sandy > 0.01) {
@@ -128,13 +148,13 @@ void light() {
 		float ocean = pow(max(dot(lit_n, normalize(v + l)), 0.0), 26.0) * 0.30;
 		vec3 spark = normalize(vec3(grain, fract(grain * 57.0), fract(grain * 311.0)) * 2.0 - 1.0);
 		float glint = step(0.988, max(dot(reflect(-l, normalize(lit_n + spark * 0.7)), v), 0.0)) * step(0.55, grain) * 1.6;
-		SPECULAR_LIGHT += max(rim, ocean) * sandy * nl * vec3(1.0, 0.86, 0.62) * ATTENUATION * LIGHT_COLOR * 0.35 + glint * sandy * ATTENUATION * LIGHT_COLOR * 0.4;
+		SPECULAR_LIGHT += max(rim, ocean) * sandy * nl * vec3(1.0, 0.86, 0.62) * sunny * LIGHT_COLOR * 0.35 + glint * sandy * sunny * LIGHT_COLOR * 0.4;
 	}
 	if (snowy > 0.01) { // stray crystals catch the sun
 		vec3 l = (INV_VIEW_MATRIX * vec4(LIGHT, 0.0)).xyz;
 		vec3 v = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
 		vec3 spark = normalize(vec3(grain, fract(grain * 57.0), fract(grain * 311.0)) * 2.0 - 1.0);
-		SPECULAR_LIGHT += step(0.985, max(dot(reflect(-l, normalize(lit_n + spark * 0.8)), v), 0.0)) * step(0.6, grain) * snowy * 1.3 * ATTENUATION * LIGHT_COLOR;
+		SPECULAR_LIGHT += step(0.985, max(dot(reflect(-l, normalize(lit_n + spark * 0.8)), v), 0.0)) * step(0.6, grain) * snowy * 1.3 * sunny * LIGHT_COLOR;
 	}
-	DIFFUSE_LIGHT += d * ATTENUATION * LIGHT_COLOR / PI;
+	DIFFUSE_LIGHT += d * sunny * LIGHT_COLOR / PI;
 }

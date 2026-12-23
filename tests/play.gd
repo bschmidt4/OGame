@@ -39,7 +39,7 @@ func tap_q() -> void:
 func _run() -> void:
 	port = int(Args.one(Args.parse(), "port", "20000"))
 	var data := OS.get_cache_dir().path_join("ogame-play-%d-%d" % [port, randi()])
-	OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", data, "--exit-when-empty", "3", "--peaceful", "--trust-clients", "--kit", '{"wood":90,"glider":1,"torch":1,"flax_shirt":1}'])
+	OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", data, "--exit-when-empty", "3", "--peaceful", "--sky", "0.4", "--trust-clients", "--kit", '{"wood":90,"glider":1,"torch":1,"flax_shirt":1}'])
 	game = Game.new()
 	root.add_child(game)
 	await process_frame

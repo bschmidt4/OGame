@@ -3,6 +3,8 @@ render_mode cull_disabled, specular_disabled, alpha_to_coverage;
 // Leaf cards. Normals point out from the crown, so a tree shades as one soft mass, and
 // leaves glow when the sun is behind them. UV.x < 0 marks the solid heart of a crown.
 
+#include "res://client/shaders/sunlight.gdshaderinc"
+varying float sun_gets_in;
 uniform sampler2D tex : repeat_disable, filter_linear_mipmap_anisotropic;
 uniform float sway = 0.0;
 uniform float through = 0.9;
@@ -21,6 +23,7 @@ void vertex() {
 }
 
 void fragment() {
+	sun_gets_in = through_clouds((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	vec3 c = lin(COLOR.rgb);
 	if (UV.x >= 0.0) {
 		vec4 t = texture(tex, UV);
@@ -45,8 +48,9 @@ void fragment() {
 }
 
 void light() {
+	float sunny = ATTENUATION * (LIGHT_IS_DIRECTIONAL ? sun_gets_in : 1.0);
 	float nl = dot(NORMAL, LIGHT);
 	float lit = smoothstep(-0.25, 0.75, nl);
 	float back = pow(clamp(dot(-LIGHT, VIEW), 0.0, 1.0), 3.0) * through + through * 0.12;
-	DIFFUSE_LIGHT += (vec3(lit) + back * vec3(1.05, 1.1, 0.5)) * ATTENUATION * LIGHT_COLOR / PI;
+	DIFFUSE_LIGHT += (vec3(lit) + back * vec3(1.05, 1.1, 0.5)) * sunny * LIGHT_COLOR / PI;
 }

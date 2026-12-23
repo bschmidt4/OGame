@@ -3,6 +3,8 @@ render_mode specular_disabled;
 // Creatures: fur, hide, horn, cloth, stone and light, told apart by UV2.y. Colour is baked into the
 // vertices; UV and UV2.x hold the sculpted position, so patterns stay put as the body moves.
 
+#include "res://client/shaders/sunlight.gdshaderinc"
+varying float sun_gets_in;
 uniform sampler2D paint : repeat_enable, filter_linear_mipmap;
 instance uniform float flash = 0.0;  // struck just now
 instance uniform float fury = 0.0;   // about to strike
@@ -23,6 +25,7 @@ void vertex() {
 }
 
 void fragment() {
+	sun_gets_in = through_clouds((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	float ao = COLOR.a;
 	vec3 c = lin(COLOR.rgb);
 	gloss = 0.0;
@@ -97,11 +100,12 @@ void fragment() {
 }
 
 void light() {
+	float sunny = ATTENUATION * (LIGHT_IS_DIRECTIONAL ? sun_gets_in : 1.0);
 	float nl = dot(NORMAL, LIGHT);
 	float lit = smoothstep(0.0, 0.22, nl) * 0.74 + smoothstep(0.42, 0.70, nl) * 0.26;
 	float soft = kind < 1.5 ? 2.4 : 3.2;
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), soft) * smoothstep(-0.10, 0.35, nl) * (kind < 1.5 ? 0.75 : 0.45);
-	DIFFUSE_LIGHT += (lit + rim) * ATTENUATION * LIGHT_COLOR / PI;
+	DIFFUSE_LIGHT += (lit + rim) * sunny * LIGHT_COLOR / PI;
 	vec3 h = normalize(LIGHT + VIEW);
-	SPECULAR_LIGHT += pow(max(dot(NORMAL, h), 0.0), power) * gloss * ATTENUATION * LIGHT_COLOR * 0.5;
+	SPECULAR_LIGHT += pow(max(dot(NORMAL, h), 0.0), power) * gloss * sunny * LIGHT_COLOR * 0.5;
 }

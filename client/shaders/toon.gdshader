@@ -2,6 +2,8 @@ shader_type spatial;
 // Cel shading: two soft bands of light, a sunlit rim, and painterly variation in the albedo.
 render_mode specular_disabled;
 
+#include "res://client/shaders/sunlight.gdshaderinc"
+varying float sun_gets_in;
 uniform vec4 tint : source_color = vec4(1.0);
 uniform sampler2D paint : hint_default_white, repeat_enable, filter_linear_mipmap;
 uniform float paint_amount = 0.0;
@@ -32,6 +34,7 @@ void vertex() {
 }
 
 void fragment() {
+	sun_gets_in = through_clouds((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	vec3 c = lin(COLOR.rgb) * tint.rgb;
 	float grown = 0.0;
 	if (paint_amount > 0.0) {
@@ -69,14 +72,16 @@ void fragment() {
 		c = mix(c, c * vec3(0.86, 1.0, 0.72), smoothstep(0.42, 0.62, lichen) * weather);
 	}
 	c = mix(c, vec3(0.12, 0.20, 0.035), grown);
+	c *= mix(1.0, 0.70, local_space ? 0.0 : wetness * smoothstep(-0.2, 0.6, wnrm.y));
 	ALBEDO = c;
 	EMISSION = c * glow;
 	ROUGHNESS = 1.0;
 }
 
 void light() {
+	float sunny = ATTENUATION * (LIGHT_IS_DIRECTIONAL ? sun_gets_in : 1.0);
 	float nl = dot(NORMAL, LIGHT);
 	float lit = smoothstep(-0.05, 0.12, nl) * 0.72 + smoothstep(0.42, 0.62, nl) * 0.28;
 	float edge = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.5) * smoothstep(0.0, 0.3, nl) * rim;
-	DIFFUSE_LIGHT += (lit + edge) * ATTENUATION * LIGHT_COLOR / PI;
+	DIFFUSE_LIGHT += (lit + edge) * sunny * LIGHT_COLOR / PI;
 }

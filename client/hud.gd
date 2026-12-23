@@ -54,6 +54,7 @@ var aimed := {}  # the built piece being looked at: name, hp, full, tip
 var heading := 0.0
 var where := [0.0, 0.0]
 var temp := 15.0
+var wet := 0.0
 var clock_t := 0.5
 var hurt_flash := 0.0
 var box_open := {}               # {r, id, inv}
@@ -419,7 +420,9 @@ func _paint() -> void:
 	var cold: bool = temp < 0.0
 	_text(paint, Vector2(sz.x - 180, 40), "%d°  %02d:%02d" % [roundi(temp), int(clock_t * 24), int(fmod(clock_t * 24, 1.0) * 60)], 18, Color(0.6, 0.85, 1.0) if cold else PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 156)
 	if cold:
-		_text(paint, Vector2(sz.x - 260, 62), "Freezing: find fire or warmer clothes", 13, Color(0.6, 0.85, 1.0), HORIZONTAL_ALIGNMENT_RIGHT, 236)
+		_text(paint, Vector2(sz.x - 260, 62), "Freezing: get dry by a fire" if wet > 0.4 else "Freezing: find fire or warmer clothes", 13, Color(0.6, 0.85, 1.0), HORIZONTAL_ALIGNMENT_RIGHT, 236)
+	elif wet > 0.3:
+		_text(paint, Vector2(sz.x - 260, 62), "Soaked" if wet > 0.8 else "Damp", 13, Color(0.6, 0.85, 1.0, 0.85), HORIZONTAL_ALIGNMENT_RIGHT, 236)
 	# compass
 	var c := Vector2(sz.x * 0.5, 30)
 	paint.draw_line(c + Vector2(-170, 10), c + Vector2(170, 10), Color(1, 1, 1, 0.35), 1.0)

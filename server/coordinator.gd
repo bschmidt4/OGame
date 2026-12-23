@@ -8,6 +8,7 @@ extends Node
 ##
 ## Options: --port N  --data DIR  --exit-when-empty SECONDS
 ##          --kit '{"wood": 100}'  extra items for new characters     --peaceful  nothing attacks
+##          --sky 0.4  the same clouds always (0 clear, 1 storm)
 ##          --trust-clients  skip movement checks (for tests only)
 
 const HANDOFF_TIMEOUT := 12.0
@@ -23,6 +24,7 @@ var secret := ""
 var exit_after := 0.0
 var kit := {}
 var peaceful := false
+var a_sky := ""  # holds the weather still, for tests
 var trust := false
 var empty_for := 0.0
 var had_player := false
@@ -50,6 +52,7 @@ func _ready() -> void:
 	data_dir = Args.one(a, "data", data_dir)
 	exit_after = float(Args.one(a, "exit-when-empty", "0"))
 	peaceful = a.has("peaceful")
+	a_sky = Args.one(a, "sky", "")
 	trust = a.has("trust-clients")
 	ward_after = float(Args.one(a, "ward-after", "900"))
 	var k: Variant = JSON.parse_string(Args.one(a, "kit", "{}"))
@@ -156,6 +159,8 @@ func _ensure(r: Vector2i) -> void:
 	args.append_array(["--", "--region", str(r.x), str(r.y), "--port", str(p), "--coord", str(port + 1), "--data", data_dir])
 	if peaceful:
 		args.append("--peaceful")
+	if a_sky != "":
+		args.append_array(["--sky", a_sky])
 	if trust:
 		args.append("--trust-clients")
 	var os_pid := OS.create_process(OS.get_executable_path(), args)

@@ -6,6 +6,7 @@ var w := WorldGen.new()
 var view := WorldView.new()
 var day := Daylight.new()
 var air := Air.new()
+var rain := Rain.new()
 var cam := Camera3D.new()
 var who := Avatar.new()
 var at := Vector3.ZERO  # x, height, z in world metres (small numbers here, so 32 bits do)
@@ -24,6 +25,7 @@ func _run() -> void:
 	root.add_child(day)
 	day.waters = [view.water.material_override, view.river_mat]
 	root.add_child(air)
+	root.add_child(rain)
 	view.builds_per_frame = 60
 	day.set_quality(int(Args.one(a, "quality", "1")))
 	view.grass_density = float(Args.one(a, "grass", "1"))
@@ -32,7 +34,7 @@ func _run() -> void:
 	who.setup(1)
 	root.add_child(who)
 	for n in Args.one(a, "scenes", "meadow").split(","):
-		var spot: Array = _inside(n) if n in ["nave", "gate"] else _site(n) if n in WorldGen.SITE_R else _land(n)
+		var spot: Array = [256.0, 256.0, 0.85, 0.42, 6.0] if n == "sky" else _inside(n) if n in ["nave", "gate"] else _site(n) if n in WorldGen.SITE_R else _land(n)
 		if not spot:
 			print("no place for ", n)
 			continue
@@ -242,6 +244,18 @@ func _shoot(n: String, p: Array, out: String) -> void:
 	cam.rotation = Vector3(p[3], p[2], 0)
 	cam.position = who.position + Vector3(0, 1.5, 0) + cam.basis.z * p[4] + cam.basis.x * 1.2
 	cam.position.y = maxf(cam.position.y, w.height(cam.position.x + view.ox, cam.position.z + view.oz) + 0.8)
+	var now := float(Args.one(Args.parse(), "now", "0"))  # --cover picks a moment with that much cloud here
+	var want := float(Args.one(Args.parse(), "cover", "0.42"))
+	if now == 0.0:
+		var best := 9.0
+		for i in 4000:
+			var e := absf(Weather.at(w, p[0], p[1], 1.0e6 + i * 97.0, c).cover - want)
+			if e < best: best = e; now = 1.0e6 + i * 97.0
+	for i in 65:  # enough for a whole map of the sky
+		day.skies(w, who.position, view.ox, view.oz, now + i / 60.0, t, c)
+		if i % 16 == 0: await process_frame
+	rain.update(who.position + Vector3(0, 2, 0), day.weather, WorldGen.snowiness(c, who.position.y), day.env.fog_light_color, 24)
+	print("weather ", day.weather)
 	day.update(t, smoothstep(-0.2, -0.6, c.x), WorldGen.sandy(c), WorldGen.ashen(c), WorldGen.gloaming(c))
 	air.update(who.position, [WorldGen.sandy(c), WorldGen.ashen(c), WorldGen.gloaming(c)], WorldGen.snowiness(c, y), t, day.env.fog_light_color)
 	for i in 5: await process_frame

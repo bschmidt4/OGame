@@ -62,6 +62,7 @@ func _init() -> void:
 		if w.in_lava(x, h, z): fire += 1
 		if a > 0.44 and a < 0.52 and h < Cfg.LAVA: spill += 1
 	check(fire > 60 and spill == 0, "%d of 9000 points lie in fire lakes, and none reaches the rim (%d)" % [fire, spill])
+	_weather(w)
 	_tears(w)
 	_vaults(w)
 	_far(w)
@@ -79,6 +80,25 @@ func _init() -> void:
 	quit(1 if fails else 0)
 
 ## Plays every vault: walk only through open gates, and solve with what was reachable so far.
+func _weather(w: WorldGen) -> void:
+	var other := WorldGen.new()
+	var same := true
+	var jump := 0.0
+	var wet := 0
+	for i in 1500:
+		var x := (w.rand01(i, 1, 9) - 0.5) * 40000.0
+		var z := (w.rand01(i, 2, 9) - 0.5) * 40000.0
+		var t := 1.79e9 + w.rand01(i, 3, 9) * 1e6
+		var a := Weather.at(w, x, z, t)
+		same = same and a == Weather.at(other, x, z, t)
+		jump = maxf(jump, absf(Weather.sky(w, x, z, t + 1.0, Vector2.ZERO) - Weather.sky(w, x, z, t, Vector2.ZERO)))
+		wet += int(a.rain > 0.2)
+	check(same, "every server and player works out the same weather")
+	check(jump < 0.02, "and it changes smoothly: at most %.4f in a second" % jump)
+	check(wet > 75 and wet < 375, "it rains about %d%% of the time" % (wet / 15))
+	var house := {Building.key("floor", 2, 3, 0, 10): {"t": "floor", "gx": 2, "gz": 3, "e": 0, "y": 10}}
+	check(Building.roofed(house, 9.0, 3.0, 14.0) and not Building.roofed(house, 9.0, 6.0, 14.0) and not Building.roofed(house, 13.0, 3.0, 14.0), "a roof covers what is under it and nothing else")
+
 func _rivers() -> void:
 	var w := WorldGen.new()
 	var falls := 0

@@ -29,6 +29,7 @@ var water := MeshInstance3D.new()
 var planned := [INF, INF]  # where landmarks were last checked
 var clock := 0.0
 var ground_mat: ShaderMaterial
+var fires: Array = []  ## campfires people have built
 var river_mat := ShaderMaterial.new()
 
 func _ready() -> void:
@@ -62,6 +63,18 @@ func _ready() -> void:
 
 func to_scene(x: float, y: float, z: float) -> Vector3:
 	return Vector3(x - ox, y, z - oz)
+
+## Rain falling straight onto a campfire puts it out until it eases off, as the servers have it.
+func douse(hard: float) -> void:
+	for f: Node3D in fires.duplicate():
+		if not is_instance_valid(f):
+			fires.erase(f)
+			continue
+		var open := hard >= Weather.DOUSE
+		if open:
+			var up := f.global_position + Vector3(0, 0.2, 0)
+			open = get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(up, up + Vector3(0, 45, 0), 3)).is_empty()
+		f.visible = not open
 
 ## Moves the origin near (x, z). Returns how far scene coordinates moved.
 func recentre(x: float, z: float) -> Vector3:
@@ -484,7 +497,9 @@ func _struct_set(r: Vector2i, id: String, s: Dictionary) -> void:
 		cs.shape = sh
 		body.add_child(cs)
 	if s.t in ["campfire", "furnace"]:
-		body.add_child(Site.fire(Vector3(0, 0.35 if s.t == "campfire" else 0.5, 0 if s.t == "campfire" else 0.72), 0.55 if s.t == "campfire" else 0.3))
+		var flame := Site.fire(Vector3(0, 0.35 if s.t == "campfire" else 0.5, 0 if s.t == "campfire" else 0.72), 0.55 if s.t == "campfire" else 0.3)
+		body.add_child(flame)
+		if s.t == "campfire": fires.append(flame)
 	if s.t == "keg":
 		body.add_child(_fuse())
 	var at := Building.pos(s)

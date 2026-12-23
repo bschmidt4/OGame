@@ -7,6 +7,7 @@ var bank := {}
 var pool: Array[AudioStreamPlayer] = []
 var wind := AudioStreamPlayer.new()
 var brook := AudioStreamPlayer.new()
+var drops := AudioStreamPlayer.new()
 var next_note := 6.0
 var volume := 0.8
 
@@ -63,6 +64,22 @@ func _ready() -> void:
 	brook.volume_db = -70
 	add_child(brook)
 	brook.play()
+	var hiss := [0.0, 0.0]
+	var d := _make(3.0, func(t: float) -> float:  # a wash of drops, with single ones pattering through
+		hiss[0] = lerpf(hiss[0], randf_range(-1, 1), 0.45)
+		hiss[1] = maxf(hiss[1] * 0.93, 0.6 if randf() < 0.0022 else 0.0)
+		return (hiss[0] * 0.34 + hiss[1] * randf_range(-1, 1) * 0.5) * smoothstep(0.0, 0.06, minf(t, 3.0 - t) + 0.03))
+	d.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	d.loop_end = int(3.0 * RATE)
+	drops.stream = d
+	drops.volume_db = -70
+	add_child(drops)
+	drops.play()
+	var roll := [0.0, 0.0]
+	bank["thunder"] = _make(4.5, func(t: float) -> float:
+		roll[0] = lerpf(roll[0], randf_range(-1, 1), 0.035)
+		roll[1] = lerpf(roll[1], randf_range(0.2, 1.0), 0.0009)
+		return clampf(roll[0] * 5.5 * roll[1] * minf(t * 6.0, 1.0) * exp(-t * 0.75), -1.0, 1.0))
 	for i in 10:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -95,6 +112,12 @@ func river(dt: float, bank: float, churn: float) -> void:
 	var to := lerpf(-60.0, lerpf(-26.0, -9.0, churn), sqrt(near)) + linear_to_db(maxf(volume, 0.0001))
 	brook.volume_db = lerpf(brook.volume_db, maxf(to, -80.0), 1.0 - exp(-dt * 2.5))
 	brook.pitch_scale = lerpf(1.0, 0.72, churn)
+
+## Rain on the land, dulled under a roof.
+func rain(dt: float, hard: float, indoors: float) -> void:
+	var to := lerpf(-60.0, lerpf(-24.0, -13.0, hard) - indoors * 9.0, smoothstep(0.0, 0.15, hard)) + linear_to_db(maxf(volume, 0.0001))
+	drops.volume_db = lerpf(drops.volume_db, maxf(to, -80.0), 1.0 - exp(-dt * 1.5))
+	drops.pitch_scale = lerpf(1.0, 0.7, indoors)
 
 ## Wind grows with speed and height; now and then a few piano-like notes drift by.
 func ambient(dt: float, rush: float) -> void:

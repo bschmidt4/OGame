@@ -34,6 +34,12 @@ static func outside(r: Vector2i, x: float, z: float) -> float:
 	var lz := z - float(r.y) * REGION
 	return maxf(maxf(-lx, lx - REGION), maxf(maxf(-lz, lz - REGION), 0.0))
 
+## Metres from a place inside region r to its nearest border.
+static func inside(r: Vector2i, x: float, z: float) -> float:
+	var lx := x - float(r.x) * REGION
+	var lz := z - float(r.y) * REGION
+	return minf(minf(lx, REGION - lx), minf(lz, REGION - lz))
+
 ## 0..1, where 0 is midnight and 0.5 is noon. Everyone shares one clock.
 static func day_time(unix: float) -> float:
 	return fposmod(unix / DAY, 1.0)

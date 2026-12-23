@@ -19,8 +19,10 @@ func check(ok: bool, what: String) -> void:
 func _init() -> void:
 	_run.call_deferred()
 
+var sky := "0.4"
+
 func boot() -> void:
-	coord = OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", dir, "--exit-when-empty", "4", "--kit", JSON.stringify(kit), "--peaceful", "--ward-after", str(ward)])
+	coord = OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", dir, "--exit-when-empty", "4", "--kit", JSON.stringify(kit), "--peaceful", "--ward-after", str(ward), "--sky", sky])
 
 class Bot extends Node:
 	var s := Session.new()
@@ -132,6 +134,7 @@ func _run() -> void:
 		"build": await _build()
 		"quest": await _quest()
 		"audit": await _audit()
+		"storm": await _storm()
 		"raid": await _raid()
 		"tower": await _tower()
 	check(await until(func() -> bool: return not OS.is_process_running(coord), 25), "the world shuts down cleanly when empty")
@@ -453,6 +456,43 @@ func _tower() -> void:
 	leave([a])
 
 ## A locked house, and somebody who wants what is in it.
+## A storm: it soaks people, puts fires out, and a roof keeps it off both.
+func _storm() -> void:
+	kit = {"wood": 200, "stone": 40, "fiber": 20, "raw_meat": 3}
+	sky = "1.0"
+	boot()
+	var a := bot("Wren")
+	await landed(a)
+	var c := _flat_cell(Cfg.PEACE + 25.0)
+	var px := c.x * 4.0 + 2.0
+	var pz := c.y * 4.0 + 2.0
+	var y := ceili(w.height(px, pz) * 2.0) + 1
+	await go(a, px, pz - 4.5, 60)
+	check(await until(func() -> bool: return a.s.me.get("wet", 0.0) > 0.12, 12), "rain soaks someone standing out in it")
+	var warm: float = a.s.me.temp
+	check(await until(func() -> bool: return a.s.me.temp < warm - 0.8, 12), "and being wet makes them colder")
+	await go(a, px + 2.5, pz - 6.0, 10)
+	check((await act(a, "build", ["campfire", px + 2.5, w.height(px + 2.5, pz - 8.0), pz - 8.0, 0.0]))[0], "a campfire can be built")
+	var meat := -1
+	for i in Items.RECIPES.size():
+		if Items.RECIPES[i].out == "meat": meat = i
+	var r := await act(a, "craft", [meat])
+	check(not r[0] and "Rain" in r[1], "rain puts out a fire in the open")
+	await go(a, px, pz - 4.5, 10)
+	a.feet = y * 0.5
+	await create_timer(0.3).timeout
+	var ok := true
+	for p: Array in [["foundation", c.x, c.y, 0, y], ["campfire", px, y * 0.5, pz + 1.0, 0.0], ["wall", c.x, c.y, 1, y], ["wall", c.x + 1, c.y, 1, y], ["wall", c.x, c.y + 1, 0, y], ["roof", c.x, c.y, 0, y + 6]]:
+		r = await act(a, "build", p)
+		if not r[0]: print("      ", p, r)
+		ok = ok and r[0]
+	await go(a, px, pz - 1.0, 10)
+	r = await act(a, "craft", [meat])
+	check(ok and r[0], "under a roof it burns, and cooks")
+	var damp: float = a.s.me.wet
+	check(await until(func() -> bool: return a.s.me.wet < damp - 0.05 or a.s.me.wet == 0.0, 10), "and a fire under a roof dries people")
+	leave([a])
+
 func _raid() -> void:
 	kit = {"wood": 200, "stone": 80, "iron": 30, "shard": 8, "fiber": 8, "axe": 1}
 	ward = 6  # looked at every 6 s, so in force within 12

@@ -4,6 +4,8 @@ render_mode specular_disabled, cull_disabled, shadows_disabled, depth_draw_alway
 // COLOR.a how frozen the country is. Ripples travel with the current; where the surface tips
 // over a brink it turns to white cords, and the pool below boils.
 
+#include "res://client/shaders/sunlight.gdshaderinc"
+varying float sun_gets_in;
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 uniform sampler2D paint : repeat_enable, filter_linear_mipmap_anisotropic;
@@ -26,6 +28,7 @@ float bed(vec2 uv, mat4 inv) {
 }
 
 void fragment() {
+	sun_gets_in = through_clouds((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	float dist = length(VERTEX);
 	vec2 flow = COLOR.rg * 2.0 - 1.0;
 	float churn = COLOR.b;
@@ -81,7 +84,8 @@ void fragment() {
 }
 
 void light() {
+	float sunny = ATTENUATION * (LIGHT_IS_DIRECTIONAL ? sun_gets_in : 1.0);
 	float d = 0.45 + 0.55 * clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
-	DIFFUSE_LIGHT += d * ATTENUATION * LIGHT_COLOR / PI;
-	SPECULAR_LIGHT += pow(max(dot(NORMAL, normalize(LIGHT + VIEW)), 0.0), 220.0) * 3.5 * ATTENUATION * LIGHT_COLOR;
+	DIFFUSE_LIGHT += d * sunny * LIGHT_COLOR / PI;
+	SPECULAR_LIGHT += pow(max(dot(NORMAL, normalize(LIGHT + VIEW)), 0.0), 220.0) * 3.5 * sunny * LIGHT_COLOR;
 }

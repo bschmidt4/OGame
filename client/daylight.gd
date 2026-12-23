@@ -5,11 +5,14 @@ extends Node3D
 var sun := DirectionalLight3D.new()
 var env := Environment.new()
 var sky := ShaderMaterial.new()
+var clouds: Clouds
+var weather := {"cover": 0.42, "rain": 0.0, "storm": 0.0, "dust": 0.0}
 var waters: Array[ShaderMaterial] = []  ## lent by the world view, to mirror the sky
 
 func _ready() -> void:
 	sky.shader = preload("res://client/shaders/sky.gdshader")
 	sky.set_shader_parameter("paint", Meshes.paint())
+	clouds = Clouds.new(sky)
 	var s := Sky.new()
 	s.sky_material = sky
 	s.radiance_size = Sky.RADIANCE_SIZE_64
@@ -53,6 +56,7 @@ const LEVELS := ["low", "medium", "high", "ultra"]
 
 ## low: bare. medium: contact shadows. high: bounced light as well. ultra: light through the air.
 func set_quality(q: int) -> void:
+	clouds.set_quality([512, 1024, 1536, 2048][q], [48, 64, 80, 96][q], [2, 2, 2, 4][q])
 	env.ssao_enabled = q >= 1
 	env.ssao_radius = 1.4
 	env.ssao_intensity = 2.2
@@ -74,6 +78,35 @@ var _spray_tint := Color.BLACK
 static func _mix(a: Color, b: Color, k: float) -> Color:
 	return a.lerp(b, clampf(k, 0, 1))
 
+## The sky over one place: weather, clouds and their shadows. (x, y, z) in the world; o is the scene's origin.
+func skies(gen: WorldGen, at: Vector3, ox: float, oz: float, now: float, t: float, c: Vector2, ease := 1.0) -> void:
+	var x := at.x + ox
+	var z := at.z + oz
+	var w := Weather.at(gen, x, z, now, c)
+	for k: String in w: weather[k] = lerpf(weather[k], w[k], ease)
+	var l := aim(t)
+	var span := 6000.0  # a front can be seen coming
+	var dry: float = weather.cover / maxf(Weather.sky(gen, x, z, now, c), 0.01)
+	var gx: float = (Weather.sky(gen, x + span, z, now, c) - Weather.sky(gen, x - span, z, now, c)) * 0.5 * dry / span
+	var gz: float = (Weather.sky(gen, x, z + span, now, c) - Weather.sky(gen, x, z - span, now, c)) * 0.5 * dry / span
+	clouds.update(x, at.y, z, now, l, [weather.cover, gx, gz], weather.storm)
+	clouds.shade_scene(ox, oz, now, 0.86 * smoothstep(0.05, 0.25, l.y))
+	bolt = Weather.bolt(gen, now, weather.storm)
+	sky.set_shader_parameter("flash", flash())
+
+var bolt := [1e9, 0.0, 0.0]
+
+## Lightning flickers: a stroke, a gap, a weaker one.
+func flash() -> float:
+	var s: float = bolt[0]
+	return (exp(-s * 14.0) + (0.6 * exp(-(s - 0.18) * 9.0) if s > 0.18 else 0.0)) * 1.1 if s > 0.0 and s < 1.5 else 0.0
+
+## Towards the sun, or the moon at night.
+static func aim(t: float) -> Vector3:
+	var a := (t - 0.25) * TAU
+	var dir := Vector3(cos(a), sin(a), 0.42).normalized()
+	return dir if dir.y > -0.06 else -dir
+
 ## land: how much of each stranger land surrounds the player (see WorldGen.sandy, ashen, gloaming).
 func update(t: float, cold: float, sand := 0.0, ash := 0.0, gloam := 0.0) -> void:
 	var a := (t - 0.25) * TAU  # 0.25 sunrise, 0.5 noon, 0.75 sunset
@@ -92,6 +125,14 @@ func update(t: float, cold: float, sand := 0.0, ash := 0.0, gloam := 0.0) -> voi
 	var haze := _mix(hor, _mix(zen, Color(0.50, 0.68, 0.90), 0.6), 0.55 * day * (1.0 - dusk * 0.7))
 	var amb := _mix(_mix(Color(0.26, 0.34, 0.60), Color(0.66, 0.78, 0.92), day), Color(0.80, 0.62, 0.66), dusk * 0.5)
 	var lit := lerpf(0.25, 1.0, day)
+	# under cloud the colours go out of the air, and rain draws a curtain across the distance
+	var grey: float = smoothstep(0.55, 0.95, weather.cover)
+	var gloom: float = 1.0 - 0.45 * grey - 0.25 * weather.storm
+	var slate := _mix(Color(0.10, 0.13, 0.20), Color(0.56, 0.62, 0.68), day)
+	hor = _mix(hor, slate * gloom, grey * 0.8)
+	zen = _mix(zen, slate * gloom * 0.85, grey * 0.75)
+	haze = _mix(haze, slate * gloom, grey * 0.85)
+	amb = _mix(amb, slate.lightened(0.25), grey * 0.6)
 	var air := {Color(1.0, 0.80, 0.44): sand * 0.85, Color(0.86, 0.66, 0.30): ash * 0.85, Color(0.10, 0.30, 0.34): gloam * 0.88}
 	for c: Color in air:
 		var k: float = air[c]
@@ -100,15 +141,18 @@ func update(t: float, cold: float, sand := 0.0, ash := 0.0, gloam := 0.0) -> voi
 		hor = _mix(hor, c1, k)
 		zen = _mix(zen, c1.lerp(Color(0.66, 0.68, 0.58) * lit, 0.30) if c.r > 0.5 else c1 * 0.7, k * 0.85)
 		amb = _mix(amb, c1.lightened(0.25), k * 0.6)
-	sun.light_energy *= 1.0 - 0.62 * gloam
+	sun.light_energy *= (1.0 - 0.62 * gloam) * (1.0 - 0.45 * grey) * (1.0 - 0.5 * weather.dust)
 	sun.light_color = _mix(sun.light_color, Color(1.0, 0.84, 0.58), sand * 0.55 * day)
 	sun.light_color = _mix(sun.light_color, Color(0.55, 0.85, 0.95), gloam * 0.7)
-	env.fog_depth_end = 3600.0 * (1.0 - 0.55 * sand) * (1.0 - 0.62 * ash) * (1.0 - 0.80 * gloam)
-	env.fog_depth_begin = 60.0 * (1.0 - gloam * 0.8)
+	env.fog_depth_end = 3600.0 * (1.0 - 0.55 * sand) * (1.0 - 0.62 * ash) * (1.0 - 0.80 * gloam) * (1.0 - 0.60 * weather.rain) * (1.0 - 0.86 * weather.dust)
+	env.fog_depth_begin = 60.0 * (1.0 - gloam * 0.8) * (1.0 - 0.6 * weather.rain) * (1.0 - 0.9 * weather.dust)
+	sky.set_shader_parameter("cloud_sky", (zen.lerp(hor, 0.55)).lerp(Color(lit, lit, lit), 0.25))
 	sky.set_shader_parameter("sun_dir", dir)
 	if _spray_tint != haze:
 		_spray_tint = haze
 		if Air._spray: Air._spray.albedo_color = Color(hor.lightened(0.5))
+	var low := hor.srgb_to_linear()
+	RenderingServer.global_shader_parameter_set("air_low", Vector3(low.r, low.g, low.b))
 	for water in waters:
 		water.set_shader_parameter("zenith", zen)
 		water.set_shader_parameter("horizon", hor)
@@ -118,7 +162,7 @@ func update(t: float, cold: float, sand := 0.0, ash := 0.0, gloam := 0.0) -> voi
 	sky.set_shader_parameter("night", night)
 	sky.set_shader_parameter("cloud_light", lerpf(0.22, 1.05, day) * (1.0 - 0.6 * gloam) * (1.0 - 0.14 * sand))
 	env.ambient_light_color = amb
-	env.ambient_light_energy = lerpf(0.50, 0.86, day)
+	env.ambient_light_energy = lerpf(0.50, 0.86, day) * lerpf(1.0, 0.82, grey) + flash() * 0.8
 	env.fog_light_color = haze  # blue long before it is white, so ranges stand in layers
 	env.fog_light_energy = 1.0
 	env.fog_sun_scatter = 0.12 * day

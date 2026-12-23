@@ -120,6 +120,17 @@ static func blocked(all: Dictionary, ax: float, ay: float, az: float, bx: float,
 				return true
 	return false
 
+## Whether a floor or a roof lies anywhere above a place.
+static func roofed(all: Dictionary, x: float, y: float, z: float, up := 14.0) -> bool:
+	if all.is_empty():
+		return false
+	var gx := floori(x / Cfg.CELL)
+	var gz := floori(z / Cfg.CELL)
+	for n in range(ceili(y * 2.0), floori((y + up) * 2.0) + 1):
+		if all.has(key("floor", gx, gz, 0, n)):  # roofs and foundations share its slot
+			return true
+	return false
+
 ## Points on a piece that a hand or a blast could reach.
 static func faces(s: Dictionary) -> Array:
 	var c := pos(s)

@@ -1,0 +1,49 @@
+// The cloud volume: shapes from Perlin-Worley noise, eaten away at the edges by finer Worley noise
+// (after A. Schneider's Nubis talks). Everything repeats every 72 km, so far coordinates stay exact.
+
+layout(set = 0, binding = 0) uniform sampler3D shape_tex;
+layout(set = 0, binding = 1) uniform sampler3D detail_tex;
+layout(set = 0, binding = 2) uniform sampler2D weather_tex;
+layout(set = 0, binding = 3, std140) uniform Sky {
+	vec4 eye;     // cloud-space position of the camera (wind already taken off), y its height
+	vec4 sun;     // direction to the light, w unused
+	vec4 cover;   // cover here, its change per metre in x and z, storm
+	vec4 dither;  // x: turn of the noise for this map
+} sky;
+
+const float BASE = 1150.0;
+const float THICK = 1900.0;
+const float GLOBE = 260000.0; // a small world: clouds sink towards the horizon
+const float LOOP = 72000.0;
+
+float remap(float v, float a, float b, float c, float d) { return c + (v - a) / (b - a) * (d - c); }
+
+float height_of(vec3 p) { // metres above the sea, on a round world centred under the camera
+	vec2 d = p.xz - sky.eye.xz;
+	return p.y + dot(d, d) / (2.0 * GLOBE);
+}
+
+float density(vec3 p, float alt, bool fine) {
+	float h = (alt - BASE) / THICK;
+	if (h <= 0.0 || h >= 1.0) return 0.0;
+	vec4 w = textureLod(weather_tex, p.xz / LOOP, 0.0);
+	vec2 off = clamp(p.xz - sky.eye.xz, vec2(-9000.0), vec2(9000.0));
+	float cov = clamp(sky.cover.x + dot(sky.cover.yz, off), 0.0, 1.0);
+	cov = clamp(cov * 1.02 - 0.08 + (w.r - 0.5) * 1.5 * (1.0 - cov * cov), 0.0, 1.0);
+	float storm = sky.cover.w;
+	float top = mix(mix(0.28, 0.95, w.g * w.g), 1.0, storm);
+	float grad = smoothstep(0.0, 0.07, h) * (1.0 - smoothstep(top * 0.45, top, h));
+	if (grad * cov <= 0.02) return 0.0;
+	vec4 n = textureLod(shape_tex, vec3(p.x, alt * 1.1, p.z) / 6000.0, 0.0);
+	float billow = n.g * 0.625 + n.b * 0.25 + n.a * 0.125;
+	float body = clamp(remap(n.r, billow - 1.0, 1.0, 0.0, 1.0), 0.0, 1.0) * grad;
+	float d = clamp(remap(body, 1.0 - cov, 1.0, 0.0, 1.0), 0.0, 1.0) * mix(0.55, 1.0, cov);
+	if (d <= 0.0 || !fine) return d;
+	vec3 e = textureLod(detail_tex, vec3(p.x, alt, p.z) / 800.0, 0.0).rgb;
+	vec2 f = textureLod(detail_tex, vec3(p.z, alt, p.x) / 270.0, 0.0).rg;
+	float wisps = e.r * 0.46 + e.g * 0.20 + f.r * 0.24 + f.g * 0.10;
+	wisps = mix(wisps, 1.0 - wisps, clamp(h * 5.0, 0.0, 1.0)); // wispy below, billowing above
+	return clamp(remap(d, wisps * 0.66, 1.0, 0.0, 1.0), 0.0, 1.0);
+}
+
+const float EXTINCT = 0.045;

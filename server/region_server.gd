@@ -56,6 +56,7 @@ func _ready() -> void:
 	ox = float(region.x) * Cfg.REGION
 	oz = float(region.y) * Cfg.REGION
 	peaceful = a.has("peaceful")
+	Weather.fixed = float(Args.one(a, "sky", "-1"))
 	trust = a.has("trust-clients")
 	file = Args.one(a, "data", "user://world") + "/regions/%d_%d.dat" % [region.x, region.y]
 	for lm: Dictionary in world.landmarks(region):
@@ -407,7 +408,7 @@ func _tick_player(p: Dictionary, now: float) -> void:
 		p.dirty = true
 	if p.dirty and frame % 2 == 0:
 		p.dirty = false
-		_tell(p, ["me", {"hp": p.hp, "max_hp": p.max_hp, "hunger": p.hunger, "stam": p.stam, "inv": p.inv, "gear": p.gear, "wear": p.wear, "held": p.held, "towers": p.towers, "seen": p.seen, "dead": p.dead, "temp": p.get("temp", 15.0), "bed": p.bed}])
+		_tell(p, ["me", {"hp": p.hp, "max_hp": p.max_hp, "hunger": p.hunger, "stam": p.stam, "inv": p.inv, "gear": p.gear, "wear": p.wear, "held": p.held, "towers": p.towers, "seen": p.seen, "dead": p.dead, "temp": p.get("temp", 15.0), "wet": p.get("wet", 0.0), "bed": p.bed}])
 	if not p.dead and not p.leaving and (frame + p.pid) % 5 == 0 and world.in_lava(p.x, p.y, p.z):
 		_hurt(p, 14.0, "the fire")
 	if p.dead or p.leaving or (frame + p.pid) % 30 != 0:
@@ -424,7 +425,9 @@ func _tick_player(p: Dictionary, now: float) -> void:
 	t += Items.total(p.gear, "warm")
 	if p.held == "torch": t += 6.0
 	if p.warm > now: t += 20.0
-	if _station(p, "campfire", 8.0): t += 30.0
+	var fire := _station(p, "campfire", 8.0)
+	if fire: t += 30.0
+	t -= _soak(p, now, fire)
 	p["temp"] = t
 	if p.hunger <= 0.0:
 		_hurt(p, 2.0, "hunger")
@@ -433,6 +436,31 @@ func _tick_player(p: Dictionary, now: float) -> void:
 	elif p.hunger > 25.0:
 		p.hp = minf(p.hp + 2.0, p.max_hp)
 	p.dirty = true
+
+## Rain and rivers wet people, and wet people feel the cold: up to 14 degrees of it. A fire dries them
+## quickly, a roof slowly. Blown sand scours bare faces. Returns the chill.
+func _soak(p: Dictionary, now: float, fire: bool) -> float:
+	var sky := Weather.at(world, p.x, p.z, now)
+	var wet: float = p.get("wet", 0.0)
+	var out: bool = (sky.rain > 0.05 or sky.dust > 0.3) and not _covered(p.x, p.y + 1.9, p.z)
+	if world.water(p.x, p.z) > p.y + 0.9:
+		wet = 1.0
+	elif out and sky.rain > 0.05 and WorldGen.snowiness(world.climate(p.x, p.z), p.y) < 0.5:
+		wet += sky.rain * 3.0 / Weather.SOAK * (1.0 - minf(Items.total(p.gear, "dry"), 100.0) / 100.0)
+	else:
+		wet -= 0.2 if fire else 0.03
+	p["wet"] = clampf(wet, 0.0, 1.0)
+	if out and sky.dust > 0.6 and not p.gear.has("head") and not p.gear.has("back"):
+		_hurt(p, 2.0, "the sandstorm")
+	return p.wet * 14.0
+
+## Whether something solid keeps the weather off.
+func _covered(x: float, y: float, z: float) -> bool:
+	return Building.roofed(structs, x, y, z) or _stone(x, y, z, x, y + 45.0, z)
+
+## A campfire burns unless rain is falling straight onto it.
+func _alight(s: Dictionary, now: float) -> bool:
+	return Weather.at(world, s.x, s.z, now).rain < Weather.DOUSE or _covered(s.x, s.h + 0.5, s.z)
 
 ## A blow is softened by armour. Hunger, cold, fire and falls are not.
 func _hurt(p: Dictionary, dmg: float, by: String, blow := false) -> void:
@@ -458,7 +486,7 @@ func _hurt(p: Dictionary, dmg: float, by: String, blow := false) -> void:
 	p.held = ""
 	if drop:
 		_drop_pack(p.x, p.y, p.z, drop, p.pid, p.name, worn)
-	up.send(1, ["news", "%s was slain by %s" % [p.name, by] if by not in ["hunger", "the cold", "a fall", "the deep", "the fire"] else "%s was taken by %s" % [p.name, by]])
+	up.send(1, ["news", "%s was slain by %s" % [p.name, by] if by not in ["hunger", "the cold", "a fall", "the deep", "the fire", "the sandstorm"] else "%s was taken by %s" % [p.name, by]])
 
 func _drop_pack(x: float, y: float, z: float, inv: Dictionary, owner: int, who: String, worn := {}) -> void:
 	_put_struct("d:%d" % next_id, {"t": "pack", "x": x, "h": y, "z": z, "yaw": 0.0, "hp": 1e9, "owner": owner, "by": who, "inv": inv, "wear": worn, "at": Time.get_unix_time_from_system()})
@@ -476,7 +504,7 @@ func _claim_at(x: float, z: float, r := Cfg.CLAIM_R) -> Array:
 
 func _station(p: Dictionary, t: String, r := 5.0) -> bool:
 	for s: Dictionary in structs.values():
-		if s.t == t and Vector3(s.x - p.x, s.h - p.y, s.z - p.z).length() < r:
+		if s.t == t and Vector3(s.x - p.x, s.h - p.y, s.z - p.z).length() < r and (t != "campfire" or _alight(s, Time.get_unix_time_from_system())):
 			return true
 	return false
 
@@ -576,7 +604,7 @@ func _do(p: Dictionary, seq: int, name_: String, a: Array) -> void:
 				return
 			var r: Dictionary = Items.RECIPES[a[0]]
 			if r.has("at") and not _station(p, r.at):
-				_res(p, seq, false, "Stand near a " + Items.BUILD[r.at].name.to_lower())
+				_res(p, seq, false, ("Stand near a %s" % Items.BUILD[r.at].name.to_lower()) if r.at != "campfire" else "Stand near a burning campfire. Rain puts them out")
 			elif not Items.has(p.inv, r.cost):
 				_res(p, seq, false, "Needs " + Items.label(r.cost))
 			else:
@@ -972,7 +1000,7 @@ func _build(by: Dictionary, d: Dictionary) -> Dictionary:
 		return _no("Dawnrest is a place of peace", d)
 	if p.has("x") and not _clear(by, at[0], at[1], at[2]):
 		return _no("Something is in the way", d)
-	if p.t in Items.STATIONS and Cfg.outside(region, at[0], at[2]) > -8.0:  # it would be no use from the other side
+	if p.t in Items.STATIONS and Cfg.inside(region, at[0], at[2]) < 8.0:  # it would be no use from the other side
 		return _no("A ley line runs here: build a few steps away", d)
 	for c: Dictionary in _claim_at(at[0], at[2], Cfg.CLAIM_R * (2.0 if p.t == "totem" else 1.0)):
 		if p.t != "keg" and not _friend(c.owner, by.pid):

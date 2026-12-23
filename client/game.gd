@@ -38,6 +38,8 @@ var climate_clock := 0.0
 var quality := 2
 var lands := [0.0, 0.0, 0.0]  # sand, ash, gloam around the player
 var air := Air.new()
+var rain := Rain.new()
+var rumbled := false
 var force_time := -1.0  # tests pin the clock
 
 func _ready() -> void:
@@ -56,6 +58,7 @@ func _ready() -> void:
 	add_child(day)
 	quality = clampi(int(cfg.get_value("video", "quality", _suits_card())), 0, 3)
 	add_child(air)
+	add_child(rain)
 	day.update(0.36, 0)
 	_show_menu("")
 
@@ -298,13 +301,23 @@ func _process(dt: float) -> void:
 	if climate_clock <= 0.0:
 		climate_clock = 0.5
 		climate = view.gen.climate(px, pz)
+		view.douse(day.weather.rain)
 	var t := force_time if force_time >= 0.0 else Cfg.day_time(session.now())
 	# the air changes over a few seconds, not at a line on the ground
 	var k := 1.0 - exp(-dt * 0.7) if air.settled else 1.0
 	lands = [lerpf(lands[0], WorldGen.sandy(climate), k), lerpf(lands[1], WorldGen.ashen(climate), k), lerpf(lands[2], WorldGen.gloaming(climate), k)]
 	air.settled = spawned
+	day.skies(view.gen, player.position, view.ox, view.oz, session.now(), t, climate, 1.0 - exp(-dt * 0.4) if air.settled else 1.0)
 	day.update(t, smoothstep(-0.2, -0.6, climate.x), lands[0], lands[1], lands[2])
-	air.update(player.position, lands, WorldGen.snowiness(climate, player.position.y), t, day.env.fog_light_color)
+	var snow := WorldGen.snowiness(climate, player.position.y)
+	rain.update(get_viewport().get_camera_3d().global_position, day.weather, snow, day.env.fog_light_color)
+	sfx.rain(dt, day.weather.rain * (1.0 - snow), rain.indoors)
+	if day.bolt[0] < 5.0 and day.bolt[0] * 343.0 > Vector2(day.bolt[1], day.bolt[2]).length() and not rumbled:  # sound takes its time
+		rumbled = true
+		sfx.play("thunder", -2.0 - Vector2(day.bolt[1], day.bolt[2]).length() * 0.008, randf_range(0.8, 1.05))
+	elif day.bolt[0] < 0.7 or day.bolt[0] > 1e8:
+		rumbled = false
+	air.update(player.position, lands, snow, t, day.env.fog_light_color)
 	sfx.river(dt, player.water[0], player.water[4])
 	sfx.ambient(dt, player.velocity.length() / 22.0 + clampf(player.position.y / 180.0, 0, 0.6))
 	hud.stamina = player.stamina
@@ -485,6 +498,7 @@ func _event(m: Array) -> void:
 		"me":
 			hud.me = m[1]
 			hud.temp = m[1].temp
+			hud.wet = m[1].get("wet", 0.0)
 			player.max_stamina = m[1].stam
 			player.has_glider = m[1].inv.has("glider")
 			player.avatar.hold(m[1].held)

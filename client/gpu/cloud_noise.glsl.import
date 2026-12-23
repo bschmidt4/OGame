@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://cm2cqr3slrc0n"
+path="res://.godot/imported/cloud_noise.glsl-31ea27aa82eb55a6445101bb54b77645.res"
+
+[deps]
+
+source_file="res://client/gpu/cloud_noise.glsl"
+dest_files=["res://.godot/imported/cloud_noise.glsl-31ea27aa82eb55a6445101bb54b77645.res"]
+
+[params]
+

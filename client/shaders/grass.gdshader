@@ -3,6 +3,8 @@ render_mode cull_disabled, specular_disabled;
 // Blades take the ground's colour and light, brighten to the tip, roll with the wind,
 // and part around the player.
 
+#include "res://client/shaders/sunlight.gdshaderinc"
+varying float sun_gets_in;
 global uniform vec3 player_pos;
 uniform sampler2D paint : repeat_enable, filter_linear_mipmap;
 uniform float fade_start = 62.0;
@@ -57,6 +59,7 @@ void vertex() {
 }
 
 void fragment() {
+	sun_gets_in = through_clouds((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	vec3 c = lin(COLOR.rgb);
 	c = mix(c * vec3(0.80, 0.90, 0.90), c * vec3(1.18, 1.08, 0.82), smoothstep(0.36, 0.62, patchy));
 	c *= 1.0 + gust * 0.20 * tip; // light runs over the tips where the wind bends them
@@ -68,8 +71,9 @@ void fragment() {
 }
 
 void light() {
+	float sunny = ATTENUATION * (LIGHT_IS_DIRECTIONAL ? sun_gets_in : 1.0);
 	float nl = dot(NORMAL, LIGHT);
 	float through = pow(clamp(dot(-LIGHT, VIEW), 0.0, 1.0), 3.0) * tip * 0.9;
 	float sheen = pow(clamp(dot(NORMAL, normalize(LIGHT + VIEW)), 0.0, 1.0), 24.0) * tip * (0.25 + gust) * near;
-	DIFFUSE_LIGHT += (smoothstep(-0.10, 0.80, nl) + through + sheen * 0.8) * ATTENUATION * LIGHT_COLOR / PI;
+	DIFFUSE_LIGHT += (smoothstep(-0.10, 0.80, nl) + through + sheen * 0.8) * sunny * LIGHT_COLOR / PI;
 }

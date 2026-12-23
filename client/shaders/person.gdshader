@@ -4,6 +4,8 @@ render_mode specular_disabled;
 // leaves skin, a rim only on the lit side, and materials told apart by how they answer the sun.
 // UV and UV2.x hold the place in the bind pose, so everything painted here sticks to the body.
 
+#include "res://client/shaders/sunlight.gdshaderinc"
+varying float sun_gets_in;
 uniform int part = 0; // 0 skin, 1 hair, 2 clothes
 uniform sampler2D paint : repeat_enable, filter_linear_mipmap;
 instance uniform vec4 tone : source_color = vec4(0.8, 0.6, 0.45, 1.0);
@@ -35,6 +37,7 @@ void vertex() {
 float disc(vec2 p, float r, float soft) { return 1.0 - smoothstep(r - soft, r + soft, length(p)); }
 
 void fragment() {
+	sun_gets_in = through_clouds((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	float ao = COLOR.a;
 	vec3 c;
 	warmth = 0.0;
@@ -181,13 +184,14 @@ void fragment() {
 }
 
 void light() {
+	float sunny = ATTENUATION * (LIGHT_IS_DIRECTIONAL ? sun_gets_in : 1.0);
 	float nl = dot(NORMAL, LIGHT);
 	float lit = smoothstep(0.02, 0.22, nl) * 0.74 + smoothstep(0.42, 0.68, nl) * 0.26;
 	vec3 glow = vec3(lit);
 	// light scatters red through skin just past the edge of shadow
 	glow += warmth * vec3(0.15, 0.045, 0.025) * smoothstep(-0.16, 0.04, nl) * (1.0 - smoothstep(0.04, 0.22, nl));
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.2) * smoothstep(-0.05, 0.35, nl) * 0.55;
-	DIFFUSE_LIGHT += (glow + rim) * ATTENUATION * LIGHT_COLOR / PI;
+	DIFFUSE_LIGHT += (glow + rim) * sunny * LIGHT_COLOR / PI;
 	vec3 h = normalize(LIGHT + VIEW);
 	float s;
 	if (part == 1) { // hair shines in a band across the strands
@@ -198,5 +202,5 @@ void light() {
 	} else {
 		s = pow(max(dot(NORMAL, h), 0.0), power);
 	}
-	SPECULAR_LIGHT += s * gloss * ATTENUATION * LIGHT_COLOR * mix(vec3(1.0), ALBEDO * 3.0, 0.5) * 0.5;
+	SPECULAR_LIGHT += s * gloss * sunny * LIGHT_COLOR * mix(vec3(1.0), ALBEDO * 3.0, 0.5) * 0.5;
 }

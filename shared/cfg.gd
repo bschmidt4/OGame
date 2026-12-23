@@ -3,7 +3,7 @@ class_name Cfg
 
 const PROTO := 4
 const SEED := 20261223
-const TERRAIN := 2           ## bump when the generator changes shape: saved buildings would float
+const TERRAIN := 3           ## bump when the generator changes shape: saved buildings would float
 const REGION := 512          ## metres per region side; each region is one server
 const CHUNK := 64            ## metres per terrain chunk (8x8 chunks per region)
 const INTEREST := 160.0      ## how far a client sees entities, and links to neighbours

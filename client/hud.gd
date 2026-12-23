@@ -477,11 +477,12 @@ func _draw_map_async() -> void:
 	var x0 := map_cx - MAP_PX * MAP_M * 0.5
 	var z0 := map_cz - MAP_PX * MAP_M * 0.5
 	map_tex = null
-	map_job = WorkerThreadPool.add_task(func() -> void: map_img = render_map(world, x0, z0))
+	map_job = WorkerThreadPool.add_task(func() -> void: map_img = render_map(world, x0, z0), true)  # someone is waiting: ahead of the terrain queue
 
 ## A shaded chart of the land, drawn from the generator.
 static func render_map(w: WorldGen, x0: float, z0: float) -> Image:
-	var h := w.height_grid(x0, z0, MAP_M, MAP_PX + 1)
+	var wet := []
+	var h := w.height_grid(x0, z0, MAP_M, MAP_PX + 1, wet)
 	var n := MAP_PX / 8 + 1
 	var cl := PackedVector2Array()
 	for j in n:
@@ -505,6 +506,8 @@ static func render_map(w: WorldGen, x0: float, z0: float) -> Image:
 				c = c * clampf(1.0 - (dx + dz) * 0.030, 0.62, 1.22)
 				if int(a / 20.0) != int((a + dx) / 20.0) or int(a / 20.0) != int((a + dz) / 20.0):
 					c = c * 0.86
+			if wet and wet[0][j * (MAP_PX + 1) + i] < 0.0:
+				c = Color(0.36, 0.64, 0.74)
 			img.set_pixel(i, j, c)
 	return img
 

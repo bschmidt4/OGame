@@ -166,8 +166,7 @@ static func ground(bareness := 0.0) -> ShaderMaterial:
 		var m := ShaderMaterial.new()
 		m.shader = preload("res://client/shaders/ground.gdshader")
 		m.set_shader_parameter("paint", Meshes.paint())
-		m.set_shader_parameter("crag", noise_tex("crag"))
-		m.set_shader_parameter("crag_n", noise_tex("crag_n"))
+		m.set_shader_parameter("rock_tex", preload("res://client/textures/rock.res"))
 		m.set_shader_parameter("bareness", bareness)
 		_mats[k] = m
 	return _mats[k]
@@ -439,6 +438,48 @@ static func clutter(kind: String) -> ArrayMesh:
 			mat = ShaderMaterial.new()
 			mat.shader = preload("res://client/shaders/grass.gdshader")
 			mat.set_shader_parameter("paint", Meshes.paint())
+		"reed":  # tall blades and a few brown heads, standing in the shallows
+			for b in 9:
+				var a := b * 2.4
+				var side := Vector3(cos(a), 0, sin(a))
+				var o := Vector3(cos(b * 1.7), 0, sin(b * 1.7)) * 0.05 * b
+				var stalk := b % 3 == 0
+				var h: float = 1.55 + 0.1 * (b % 2) if stalk else [0.9, 1.25, 1.05][b % 3] + 0.03 * b
+				var lean := Vector3(-side.z, 0, side.x) * h * (0.06 if stalk else 0.26)
+				var w := 0.012 if stalk else 0.024
+				var pts := [o - side * w, o + side * w, o - side * w * 0.9 + lean * 0.4 + up * h * 0.6, o + side * w * 0.9 + lean * 0.4 + up * h * 0.6, o + lean + up * h]
+				for i in [0, 1, 2, 1, 3, 2, 2, 3, 4]:
+					st.set_color(Color.WHITE); st.set_uv(Vector2([-1.0, 1.0, -1.0, 1.0, 0.0][i], pts[i].y / 1.7)); st.set_normal(side); st.add_vertex(pts[i])
+				if stalk:
+					for f in 3:
+						var fa := f * PI / 3.0
+						var x := Vector3(cos(fa), 0, sin(fa))
+						var c := o + lean * 0.86 + up * h * 0.84
+						for q: Array in [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]:
+							var p: Vector3 = c + x * q[0] * 0.035 + up * q[1] * 0.15
+							st.set_color(Color(0.42, 0.24, 0.36)); st.set_uv(Vector2(0.0, p.y / 1.7)); st.set_normal(x); st.add_vertex(p)
+			mat = ShaderMaterial.new()
+			mat.shader = preload("res://client/shaders/grass.gdshader")
+			mat.set_shader_parameter("paint", Meshes.paint())
+		"lily":  # round pads with a notch, now and then a flower
+			for i in 4:
+				var a := i * 2.2
+				var c := Vector3(cos(a), 0, sin(a)) * 0.36 * i * 0.6
+				var r := 0.30 - 0.04 * i
+				for k in 11:
+					var a0 := a + 0.25 + k * (TAU - 0.5) / 11.0
+					var a1 := a + 0.25 + (k + 1) * (TAU - 0.5) / 11.0
+					for p: Vector3 in [Vector3.ZERO, Vector3(cos(a0), 0.05, sin(a0)), Vector3(cos(a1), 0.05, sin(a1))]:
+						st.set_color(Color(0.30, 0.52, 0.20) * (0.80 + 0.35 * p.length())); st.set_normal((up + p * 0.25).normalized()); st.add_vertex(c + p * r)
+			for ring in 2:
+				for k in 6:
+					var a := k * TAU / 6 + ring * 0.5
+					var d := Vector3(cos(a), 0, sin(a))
+					var s := Vector3(-d.z, 0, d.x) * 0.045
+					var tip := d * (0.15 - ring * 0.05) + up * (0.07 + ring * 0.07)
+					for p: Vector3 in [d * 0.02 - s, d * 0.02 + s, tip]:
+						st.set_color(Color(1.0, 0.82, 0.88).lerp(Color(0.95, 0.55, 0.70), 0.0 if p != tip else 0.8)); st.set_normal((up + d * 0.5).normalized()); st.add_vertex(p + up * 0.03)
+			mat = Meshes.toon("lily", {"rim": 0.0, "paint_amount": 0.0})
 		"clover", "fallen":
 			for i in 2:
 				var x := Vector3(cos(i * 1.2), 0.12 * (i * 2 - 1), sin(i * 1.2))

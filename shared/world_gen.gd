@@ -14,6 +14,7 @@ const M32 := 0xFFFFFFFF
 var world_seed: int
 var _dirs := PackedVector2Array()
 var _lm := {}
+var rivers := Rivers.new()
 var _lock := Mutex.new()
 
 func _init(s := Cfg.SEED) -> void:
@@ -101,7 +102,7 @@ const LAYERS := [[3200.0, 1], [1300.0, 2], [270.0, 3], [110.0, 4], [38.0, 5], [2
 
 ## Combines the noise layers into a height: rolling meadows, sheer escarpments with grassy
 ## tops, and jagged ranges. v holds one value per layer.
-func _shape(x: float, z: float, v: PackedFloat32Array, octaves := 3) -> float:
+func _shape(x: float, z: float, v: PackedFloat32Array, octaves := 3, bumps := true) -> float:
 	var dx := x - Cfg.SPAWN.x
 	var dz := z - Cfg.SPAWN.y
 	var d2 := dx * dx + dz * dz
@@ -111,8 +112,11 @@ func _shape(x: float, z: float, v: PackedFloat32Array, octaves := 3) -> float:
 	var sand := sandy(c)
 	var ash := ashen(c)
 	var calm := 1.0 - 0.7 * sand
-	var h := base + v[2] * 12.0 + (v[3] * 5.5 + v[4] * 0.8) * calm
-	if sand > 0.0:  # dunes: long crests, steeper on the lee side
+	var h := base
+	if bumps:  # downs in one country, nearly level fields in the next
+		var hilly := smoothstep(-0.30, 0.35, v[1] * 0.5 - v[11]) * (1.0 - exp(-d2 / 250000.0)) * calm
+		h += v[2] * (10.0 + 24.0 * hilly) + (v[3] * (4.5 + 7.0 * hilly) + v[4] * 0.8) * calm
+	if sand > 0.0 and bumps:  # dunes: long crests, steeper on the lee side
 		var crest := 1.0 - absf(v[8] * 0.9 + v[10] * 1.1 + v[3] * 0.25)
 		h += sand * crest * crest * crest * 9.0
 
@@ -123,10 +127,19 @@ func _shape(x: float, z: float, v: PackedFloat32Array, octaves := 3) -> float:
 		width = lerpf(width, 0.05, sand)  # desert steps stand as sheer mesas
 		var lift := lerpf(15.0, 44.0, smoothstep(-0.35, 0.5, v[11])) * (1.0 + 0.5 * sand)
 		var s1 := smoothstep(0.06, 0.06 + width, q)
-		var s2 := smoothstep(0.38, 0.38 + width * 0.8, q) * (1.0 - exp(-d2 / 40000.0))
-		h += s1 * lift + s2 * lift * 0.75
-		# buttresses and gullies, only on the face itself
-		h += (s1 * (1.0 - s1) + s2 * (1.0 - s2)) * (v[12] * 5.0 + v[4] * 6.0) * 4.0 * smoothstep(0.2, 0.07, width)
+		var s2 := smoothstep(0.38, 0.38 + width * 0.8, q)
+		var upper := 0.75 * (1.0 - exp(-d2 / 40000.0))
+		h += s1 * lift + s2 * lift * upper
+		var sheer := smoothstep(0.13, 0.06, width)
+		if sheer > 0.0 and bumps:
+			var face := s1 * (1.0 - s1) + s2 * (1.0 - s2) * upper
+			# buttresses and gullies, only on the face itself
+			h += face * (v[12] * 5.0 + v[4] * 6.0) * 4.0 * sheer
+			# hard beds stand out as ledges: somewhere to rest halfway up
+			var y := (s1 if s2 <= 0.0 else s2 * upper) * lift
+			var bed := y / 7.5 + v[4] * 0.5 + v[10] * 0.8
+			var f := bed - floorf(bed)
+			h += (smoothstep(0.30, 0.86, f) - f) * 7.5 * minf(face * 7.0, 1.0) * sheer * smoothstep(-0.30, 0.15, v[3] + v[10] * 0.5)
 
 	# mountains; a range always rises north-west of the starting valley
 	var m := v[5]
@@ -234,12 +247,33 @@ static func ashen(c: Vector2) -> float:
 static func gloaming(c: Vector2) -> float:
 	return smoothstep(0.36, 0.46, c.y) * smoothstep(0.26, 0.16, c.x) * smoothstep(-0.42, -0.32, c.x)
 
-## Terrain before landmarks flatten their sites.
-func raw_height(x: float, z: float) -> float:
+func _layers(x: float, z: float) -> PackedFloat32Array:
 	var v := PackedFloat32Array()
 	for l: Array in LAYERS:
 		v.append(noise(x, z, l[0], l[1]))
-	return _shape(x, z, v)
+	return v
+
+## The land as it was before water ran over it, and just its broad lie without hills or gullies.
+func uncut(x: float, z: float) -> float:
+	return _shape(x, z, _layers(x, z))
+
+func broad(x: float, z: float) -> float:
+	return _shape(x, z, _layers(x, z), 0, false)
+
+static func _wide(v7: float) -> float:
+	return smoothstep(-0.35, 0.30, v7)
+
+## Terrain before landmarks flatten their sites.
+func raw_height(x: float, z: float) -> float:
+	var v := _layers(x, z)
+	var h := _shape(x, z, v)
+	var r := rivers.at(self, x, z)
+	return Rivers.carve(h, r[0], r[1], _wide(v[7])) if r[0] < Rivers.REACH else h
+
+## Level of the water over a point: a river or lake if there is one, else the sea.
+func water(x: float, z: float) -> float:
+	var r := rivers.at(self, x, z)
+	return maxf(r[1], Cfg.WATER) if r[0] < 1.5 else Cfg.WATER
 
 func height(x: float, z: float) -> float:
 	var h := raw_height(x, z)
@@ -256,8 +290,8 @@ func _flatten(h: float, x: float, z: float, lm: Dictionary) -> float:
 		return h
 	return lerpf(lm.y, h, smoothstep(lm.r, o, sqrt(d2)))
 
-## Heights on an n*n grid starting at (x0, z0).
-func height_grid(x0: float, z0: float, step: float, n: int) -> PackedFloat32Array:
+## Heights on an n*n grid starting at (x0, z0). wet receives the rivers there, if any: see Rivers.grid.
+func height_grid(x0: float, z0: float, step: float, n: int, wet: Array = []) -> PackedFloat32Array:
 	var g: Array[PackedFloat32Array] = []
 	for l: Array in LAYERS:
 		g.append(_noise_grid(x0, z0, step, n, l[0], l[1]))
@@ -276,6 +310,16 @@ func height_grid(x0: float, z0: float, step: float, n: int) -> PackedFloat32Arra
 			out[k] = _shape(x0 + i * step, z, v, octaves)
 			k += 1
 	var end := (n - 1) * step
+	var segs := rivers.segments(self, x0, z0, x0 + end, z0 + end)
+	if segs:
+		var r := Rivers.grid(segs, x0, z0, step, n)
+		var e := r[0]
+		var broader := maxf(step - 4.0, 0.0) * 0.5  # far off, keep channels wide enough to see
+		for q in n * n:
+			if e[q] < Rivers.REACH:
+				e[q] -= broader
+				out[q] = Rivers.carve(out[q], e[q], r[1][q], _wide(g[7][q]))
+		wet.append_array(r)
 	var ra := Cfg.region_of(x0, z0)
 	var rb := Cfg.region_of(x0 + end, z0 + end)
 	for rz in range(ra.y, rb.y + 1):
@@ -380,6 +424,8 @@ func landmarks(r: Vector2i) -> Array:
 			low = minf(low, e)
 			high = maxf(high, e)
 		y /= 9.0
+		if r != Vector2i.ZERO and rivers.at(self, x, z)[0] < rad + 26.0:  # keep clear of water
+			continue
 		if ashen(c) > 0.4 and low < Cfg.LAVA + 1.5:
 			continue
 		if y < 2.5 or (high - low > 15.0 and r != Vector2i.ZERO):
@@ -419,6 +465,11 @@ func nodes(cx: int, cz: int) -> Array:
 			var grove := noise(x, z, 95.0, 33)
 			var kind := ""
 			var u := float((s >> 32) & 0xFFFF) / 65536.0
+			var bank := rivers.at(self, x, z)[0]
+			if bank < 2.0:  # nothing roots in the water, but stones stand in it
+				if u < 0.24 and bank > -5.0:
+					out.append({"i": j * 8 + i, "kind": "rock" if u < 0.13 else "boulder", "x": x, "y": height(x, z), "z": z, "rot": float((s >> 40) & 0xFF) / 255.0 * TAU, "s": 0.7 + float((s >> 48) & 0xFF) / 255.0 * 0.4})
+				continue
 			var h := height(x, z)
 			if h < 1.2:
 				continue

@@ -45,6 +45,8 @@ Port 7701 is for the servers only and listens on localhost.
   volcanic ground with lakes of fire, and a twilight hollow of glowing plants. Between them run
   cliffs, plateaus and eroded mountain ranges. It is a pure function of the seed, so it has no
   edge and takes no storage.
+- **Rivers** rise in the hills, drop over cliffs as waterfalls, fill lakes and run to the sea. The
+  current carries swimmers along.
 - **Landmarks**, each generated from its own seed: vaults (dungeons of locked rooms), climbable
   towers, ruined abbeys, great walls, painted doors in the rock, stone circles, ruins and enemy
   camps. Every puzzle is built so it can be solved.
@@ -96,6 +98,9 @@ Everything is modelled, painted and shaded in code.
 - **Terrain**: noise shaped into hills, sheer steps and ranges, then cut by branching gullies
   that follow the slope (`_erode` in `shared/world_gen.gd`). Rock, strata, ice, moss and sand
   ripples are drawn per pixel in `client/shaders/ground.gdshader`.
+- **Rivers** (`shared/rivers.gd`): the world is a lattice of basins, each draining to its steepest lower
+  neighbour. Levels only ever fall, so any server can work out its own stretch without the rest.
+- **Rock**: `tools/rock.gd` carves the texture on cliffs and boulders into `client/textures/`.
 - **People**: `tools/people.gd` describes two bodies, their hair and every garment as smoothly
   blended shapes. `tools/bake.gd` turns them into skinned meshes in `client/people/`, and
   `client/avatar.gd` moves them: feet planted at the speed of the land, knees and hips solved to
@@ -110,7 +115,7 @@ Everything is modelled, painted and shaded in code.
 Preview places without starting a server:
 
 ```bash
-godot --path . -s tests/look.gd -- --out /tmp --scenes meadow,desert,ash,gloam,abbey,rampart,mural
+godot --path . -s tests/look.gd -- --out /tmp --scenes meadow,cliff,mesa,snow,fall,stream,lake,valley,abbey
 ```
 
 After changing `tools/people.gd` or `tools/beasts.gd`, bake again (allow a good few minutes; `--only` takes parts of the work):

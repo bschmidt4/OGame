@@ -98,7 +98,7 @@ func _show_menu(why: String) -> void:
 		view.session = idle
 		view.add_child(idle)
 		add_child(view)
-		day.water = view.water.material_override
+		day.waters = [view.water.material_override, view.river_mat]
 		_quality(quality)
 		var c := Camera3D.new()
 		c.far = 5200
@@ -191,7 +191,7 @@ func _welcomed(x: float, y: float, z: float) -> void:
 	view = WorldView.new()
 	view.session = session
 	add_child(view)
-	day.water = view.water.material_override
+	day.waters = [view.water.material_override, view.river_mat]
 	_quality(quality)
 	view.recentre(x, z)
 	player = Player.new()
@@ -297,6 +297,7 @@ func _process(dt: float) -> void:
 	air.settled = spawned
 	day.update(t, smoothstep(-0.2, -0.6, climate.x), lands[0], lands[1], lands[2])
 	air.update(player.position, lands, WorldGen.snowiness(climate, player.position.y), t, day.env.fog_light_color)
+	sfx.river(dt, player.water[0], player.water[4])
 	sfx.ambient(dt, player.velocity.length() / 22.0 + clampf(player.position.y / 180.0, 0, 0.6))
 	hud.stamina = player.stamina
 	hud.stamina_max = player.max_stamina
@@ -322,6 +323,7 @@ func _process(dt: float) -> void:
 
 func _physics_process(dt: float) -> void:
 	if player and spawned and not session.me.get("dead", false) and view.ground_at(view.ox + player.position.x, view.oz + player.position.z):
+		player.water = view.gen.rivers.at(view.gen, view.ox + player.position.x, view.oz + player.position.z)
 		player.step(dt)
 
 ## Holding the button keeps working, and a gamepad's right stick looks around.

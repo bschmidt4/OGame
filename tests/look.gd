@@ -22,7 +22,7 @@ func _run() -> void:
 	view.add_child(s)
 	root.add_child(view)
 	root.add_child(day)
-	day.water = view.water.material_override
+	day.waters = [view.water.material_override, view.river_mat]
 	root.add_child(air)
 	view.builds_per_frame = 60
 	day.set_quality(int(Args.one(a, "quality", "1")))
@@ -43,6 +43,15 @@ func _run() -> void:
 func _land(n: String) -> Array:
 	if n == "meadow": return [256.0, 256.0, 0.85, -0.10, 6.0]
 	if n == "brink": return _brink()
+	if n in ["cliff", "mesa"]: return _foot(n == "mesa")
+	if n == "valley":  # from the lip of a river's valley, looking down it
+		var v := _river("stream")
+		for s in range(20, 120, 4):
+			var x: float = v[0] + cos(v[2]) * s
+			var z: float = v[1] - sin(v[2]) * s
+			if w.height(x, z) > w.height(v[0], v[1]) + 14.0: return [x, z, v[2] + 0.5, -0.24, 7.0]
+		return [v[0], v[1], v[2] + PI, -0.12, 6.0]
+	if n in ["fall", "stream", "lake", "mouth"]: return _river(n)
 	if n in ["ash", "shore"]: return _bank(n == "ash")
 	var best := []
 	var score := -1e9
@@ -63,6 +72,63 @@ func _land(n: String) -> Array:
 			if q > score:
 				score = q
 				best = [x, z, yaw, -0.10, 6.0]
+	return best
+
+## The foot of a high wall.
+func _foot(sand: bool) -> Array:
+	var best := []
+	var score := 0.0
+	for i in 5000:
+		var x := 256.0 + (w.rand01(i, 1, 9) - 0.5) * (12000.0 if sand else 2600.0)
+		var z := 256.0 + (w.rand01(i, 2, 9) - 0.5) * (12000.0 if sand else 2600.0)
+		var c := w.climate(x, z)
+		if (WorldGen.sandy(c) > 0.9) != sand or not sand and (absf(c.x) > 0.2 or w.uncut(x, z) > 60.0): continue
+		var h := w.uncut(x, z)
+		if h < 3.0: continue
+		for k in 8:
+			var yaw := k * PI / 4
+			var d := Vector2(-sin(yaw), -cos(yaw))
+			var q := minf(w.uncut(x + d.x * 40, z + d.y * 40) - h, 45.0) - absf(w.uncut(x + d.x * 16, z + d.y * 16) - h) * 3.0
+			if q > score:
+				score = q
+				best = [x, z, yaw + 0.35, 0.10, 6.0]
+	return best
+
+## Rivers: a tall fall from below, a bend, a lake shore, where one meets the sea.
+func _river(n: String) -> Array:
+	var best := []
+	var score := -1e9
+	for j in range(-14, 15):
+		for i in range(-14, 15):
+			var p := w.rivers.path(w, Vector2i(i, j))
+			for k in range(0, p.size(), Rivers.S):
+				var a := Vector2(p[k], p[k + 1])
+				var b := Vector2(p[k + 2], p[k + 3])
+				var c := w.climate(b.x, b.y)
+				if absf(c.x) > 0.3 or a.distance_to(Vector2(256, 256)) > 5000.0: continue
+				var d := (b - a).normalized()
+				var fall := p[k + 4] - p[k + 5]
+				var q := -1e9
+				var at := []
+				if n == "fall" and p[k + 8] >= 1.0 and p[k + 9] >= 1.0:
+					q = fall if fall < 24.0 else 20.0
+					q += p[k + 6]
+					var e := b + d * (15.0 + fall * 0.5) + Vector2(-d.y, d.x) * (p[k + 7] + 2.5)
+					at = [e.x, e.y, atan2(d.x, d.y) + 0.12, 0.12, 6.0]
+				elif n == "stream" and d != Vector2.ZERO and fall < 0.8 and p[k + 8] < 0.4:
+					q = p[k + 6] - w.rand01(i, j, 5) * 2.0
+					var e := b + Vector2(-d.y, d.x) * (p[k + 7] + 2.0)
+					at = [e.x, e.y, atan2(d.x, d.y) - 0.35, -0.16, 6.0]
+				elif n == "lake" and d == Vector2.ZERO:
+					q = p[k + 6] + clampf(w.height(a.x - 300, a.y) - p[k + 4], 0, 60) * 0.4
+					at = [a.x + p[k + 6] + 2.0, a.y, PI / 2, -0.14, 6.0]
+				elif n == "mouth" and p[k + 5] <= 0.0 and p[k + 4] > 0.0:
+					q = p[k + 6]
+					var e := a - d * 14.0 + Vector2(-d.y, d.x) * (p[k + 7] + 3.0)
+					at = [e.x, e.y, atan2(-d.x, -d.y), -0.18, 6.0]
+				if q > score and w.height(at[0], at[1]) > p[k + 5] - 0.2 and w.height(at[0], at[1]) < p[k + 5] + 3.0:
+					score = q
+					best = at
 	return best
 
 ## Beside a lake of fire, or the sea.

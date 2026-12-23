@@ -27,6 +27,7 @@ var water := MeshInstance3D.new()
 var planned := [INF, INF]  # where landmarks were last checked
 var clock := 0.0
 var ground_mat: ShaderMaterial
+var river_mat := ShaderMaterial.new()
 
 func _ready() -> void:
 	add_child(content)
@@ -39,6 +40,9 @@ func _ready() -> void:
 	m.set_shader_parameter("paint", Meshes.paint())
 	m.set_shader_parameter("swell_n", Foliage.noise_tex("swell_n"))
 	water.material_override = m
+	river_mat.shader = preload("res://client/shaders/river.gdshader")
+	river_mat.set_shader_parameter("paint", Meshes.paint())
+	river_mat.set_shader_parameter("swell_n", Foliage.noise_tex("swell_n"))
 	water.position.y = Cfg.WATER
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
@@ -179,6 +183,22 @@ func _finish_tile(k: Vector3i, d: Dictionary) -> void:
 		fi.mesh = fm
 		fi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		n.add_child(fi)
+	if d.has("water"):
+		var wa := []
+		wa.resize(Mesh.ARRAY_MAX)
+		wa[Mesh.ARRAY_VERTEX] = d.water[0]
+		wa[Mesh.ARRAY_NORMAL] = d.water[1]
+		wa[Mesh.ARRAY_COLOR] = d.water[2]
+		wa[Mesh.ARRAY_INDEX] = d.water[3]
+		var wm := ArrayMesh.new()
+		wm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, wa)
+		wm.surface_set_material(0, river_mat)
+		var wi := MeshInstance3D.new()
+		wi.mesh = wm
+		wi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.add_child(wi)
+		for f: Array in d.falls:
+			n.add_child(Air.spray(f[0], f[1], f[2]))
 	if d.has("faces"):
 		var body := StaticBody3D.new()
 		body.collision_layer = 1

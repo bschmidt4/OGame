@@ -38,6 +38,7 @@ var drown_clock := 0.0
 var push_time := 0.0
 var let_go := 0.0
 var has_glider := false
+var water := PackedFloat64Array([1e6, 0.0, 0.0, 0.0, 0.0])  # the river here: see Rivers.at
 var frozen := true
 var attack_time := 0.0
 var auto: Variant = null  # scripted input for tests: {move: Vector2, jump, sprint}
@@ -100,7 +101,7 @@ func step(dt: float) -> void:
 	since_use += dt
 	attack_time = maxf(attack_time - dt, 0.0)
 	let_go = maxf(let_go - dt, 0.0)
-	var in_water := position.y < Cfg.WATER - 1.15
+	var in_water := position.y < water_level() - 1.15
 	if mantle > 0.0:
 		_mantle(dt)
 	elif climbing:
@@ -120,6 +121,10 @@ func step(dt: float) -> void:
 	avatar.look = avatar.look.lerp(see, 1.0 - exp(-dt * 5.0))
 	avatar.animate(dt, mode, sp)
 
+## Height of the water over our heads or under our feet: a river's if we are in one, else the sea's.
+func water_level() -> float:
+	return maxf(water[1], Cfg.WATER) if water[0] < 1.0 else Cfg.WATER
+
 func _walk(dt: float, wish: Vector3) -> void:
 	var on_floor := is_on_floor()
 	var sprint := _pressed("sprint") and wish.length() > 0.3 and not spent and on_floor
@@ -129,6 +134,8 @@ func _walk(dt: float, wish: Vector3) -> void:
 		_spend(dt * 11.0)
 	if attack_time > 0.0:
 		top *= 0.45
+	if on_floor:  # wading
+		top *= lerpf(1.0, 0.55, clampf((water_level() - position.y) / 1.15, 0.0, 1.0))
 	var flat := Vector3(velocity.x, 0, velocity.z)
 	if gliding:
 		flat = flat.lerp(wish * 9.2, 1.0 - exp(-dt * 1.8))
@@ -266,8 +273,8 @@ func _swim(dt: float, wish: Vector3) -> void:
 	gliding = false
 	air_time = 0.0
 	var fast := _pressed("sprint") and not spent
-	var flat := Vector3(velocity.x, 0, velocity.z).lerp(wish * (4.6 if fast else 2.9), 1.0 - exp(-dt * 4.0))
-	velocity = Vector3(flat.x, (Cfg.WATER - 1.32 - position.y) * 5.0, flat.z)
+	var flat := Vector3(velocity.x, 0, velocity.z).lerp(wish * (4.6 if fast else 2.9) + Vector3(water[2], 0, water[3]) * (0.7 + 2.2 * water[4]), 1.0 - exp(-dt * 4.0))
+	velocity = Vector3(flat.x, maxf((water_level() - 1.32 - position.y) * 5.0, -9.0), flat.z)
 	if spent:
 		velocity *= 0.4
 		drown_clock += dt
@@ -297,4 +304,7 @@ func update_camera(dt: float) -> void:
 		want = maxf(pivot.position.distance_to(hit.position) - 0.3, 0.5)
 	cam.position.z = want if want < cam.position.z else lerpf(cam.position.z, want, 1.0 - exp(-dt * 5.0))
 	cam.fov = lerpf(cam.fov, fov + (12.0 if mode in [Avatar.SPRINT, Avatar.GLIDE] else 0.0), 1.0 - exp(-dt * 4.0))
+	var dry := water_level() + 0.25  # the camera stays out of the water
+	if cam.global_position.y < dry and position.y > dry - 2.5:
+		cam.global_position.y = dry
 	avatar.visible = cam.position.z > 0.9

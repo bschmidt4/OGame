@@ -6,6 +6,7 @@ const RATE := 22050
 var bank := {}
 var pool: Array[AudioStreamPlayer] = []
 var wind := AudioStreamPlayer.new()
+var brook := AudioStreamPlayer.new()
 var next_note := 6.0
 var volume := 0.8
 
@@ -39,6 +40,24 @@ func _ready() -> void:
 	wind.volume_db = -60
 	add_child(wind)
 	wind.play()
+	var st := [0.0, 0.0, 0.0]
+	var bub := []  # overlapping bubbles, each a rising chirp
+	for i in 60:
+		bub.append([randf() * 3.0, randf_range(420.0, 1300.0), randf_range(0.03, 0.09)])
+	var r := _make(3.0, func(t: float) -> float:
+		st[0] = lerpf(st[0], randf_range(-1, 1), 0.22)
+		st[1] = lerpf(st[1], st[0], 0.35)
+		var o: float = st[1] * 0.55
+		for b: Array in bub:
+			var s := fposmod(t - b[0], 3.0)
+			if s < b[2]: o += sin(TAU * (b[1] + 2600.0 * s) * s) * sin(PI * s / b[2]) * 0.10
+		return o)
+	r.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	r.loop_end = int(3.0 * RATE)
+	brook.stream = r
+	brook.volume_db = -70
+	add_child(brook)
+	brook.play()
 	for i in 10:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -64,6 +83,13 @@ func play(k: String, db := -8.0, pitch := 1.0) -> void:
 			p.pitch_scale = pitch
 			p.play()
 			return
+
+## Running water, by how far off the bank is and how rough it runs.
+func river(dt: float, bank: float, churn: float) -> void:
+	var near := clampf(1.0 - maxf(bank, 0.0) / 45.0, 0.0, 1.0)
+	var to := lerpf(-60.0, lerpf(-26.0, -9.0, churn), sqrt(near)) + linear_to_db(maxf(volume, 0.0001))
+	brook.volume_db = lerpf(brook.volume_db, maxf(to, -80.0), 1.0 - exp(-dt * 2.5))
+	brook.pitch_scale = lerpf(1.0, 0.72, churn)
 
 ## Wind grows with speed and height; now and then a few piano-like notes drift by.
 func ambient(dt: float, rush: float) -> void:

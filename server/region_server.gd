@@ -955,7 +955,7 @@ func _populate(now: float) -> void:
 		if Cfg.region_of(x, z) != region:
 			continue
 		var h := world.height(x, z)
-		if h < 1.5 or world.in_lava(x, h - 1.0, z) or lms.values().any(func(l: Dictionary) -> bool: return Vector2(x - l.site.x, z - l.site.z).length() < l.site.r + 8.0):
+		if h < 1.5 or h < world.water(x, z) + 0.2 or world.in_lava(x, h - 1.0, z) or lms.values().any(func(l: Dictionary) -> bool: return Vector2(x - l.site.x, z - l.site.z).length() < l.site.r + 8.0):
 			continue
 		var b := WorldGen.biome_from(world.climate(x, z), h)
 		var u := randf()
@@ -1035,7 +1035,7 @@ func _tick_mobs(_now: float) -> void:
 		if m.has("q") and Vector2(x - m.hx, z - m.hz).length() > m.leash:
 			continue
 		var y: float = m.y if m.kind == "sentinel" else world.height(x, z)
-		if y < 0.2 or y < Cfg.LAVA + 0.2 and world.in_lava(x, y, z) or absf(y - m.y) > speed * TICK * 1.8 + 0.1:  # deep water or a cliff
+		if y < 0.2 or y < world.water(x, z) - 0.8 or y < Cfg.LAVA + 0.2 and world.in_lava(x, y, z) or absf(y - m.y) > speed * TICK * 1.8 + 0.1:  # deep water or a cliff
 			m.goal = null
 			continue
 		m.x = x; m.y = y; m.z = z

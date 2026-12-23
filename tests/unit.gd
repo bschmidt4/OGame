@@ -15,6 +15,7 @@ func _init() -> void:
 	check(Items.total(suit, "armour") == 50 and Items.total({}, "armour") == 0, "the best armour stops half of a blow")
 	check(Items.WORN.all(func(k: String) -> bool: return Items.SLOTS.has(Items.DEF[k].slot) and Items.RECIPES.any(func(r: Dictionary) -> bool: return r.out == k)), "everything that can be worn can be made")
 	check(Items.START.is_empty(), "people start with nothing")
+	_rivers()
 	_looks()
 	_saves()
 	_fights()
@@ -22,10 +23,10 @@ func _init() -> void:
 	var w2 := WorldGen.new()
 	# grid and point sampling agree, near and very far from the origin
 	for o: float in [0.0, -5120.0, 3.0e9]:
-		var g := w.height_grid(o, o, 8.0, 65)
+		var g := w.height_grid(o, o, 4.0, 65)
 		var worst := 0.0
 		for i in range(0, 65 * 65, 37):
-			worst = maxf(worst, absf(g[i] - w2.height(o + (i % 65) * 8.0, o + (i / 65) * 8.0)))
+			worst = maxf(worst, absf(g[i] - w2.height(o + (i % 65) * 4.0, o + (i / 65) * 4.0)))
 		check(worst < 0.01, "grid matches point height at %s (worst %.5f)" % [o, worst])
 	# neighbouring regions agree along their shared border
 	var step := 0.0
@@ -39,9 +40,12 @@ func _init() -> void:
 	for i in 3000:
 		var x := (w.rand01(i, 0, 5) - 0.5) * 60000
 		var z := (w.rand01(i, 1, 5) - 0.5) * 60000
-		var h := w.height(x, z)
+		var h := w.uncut(x, z)  # rivers have their own test, and are slow to trace one at a time
 		lo = minf(lo, h); hi = maxf(hi, h)
-		if h > 0: land += 1; b[w.biome(x, z)] = b.get(w.biome(x, z), 0) + 1
+		if h > 0:
+			land += 1
+			var k := WorldGen.biome_from(w.climate(x, z), h)
+			b[k] = b.get(k, 0) + 1
 	print("      land %d%%, height %.0f..%.0f, biomes %s" % [land / 30, lo, hi, b])
 	check(land > 1500 and b.size() == 7, "mostly land, and every biome occurs")
 	check(w.height(256, 256) > 5, "spawn is dry (%.1f)" % w.height(256, 256))
@@ -52,6 +56,7 @@ func _init() -> void:
 		var x := (w.rand01(i, 3, 5) - 0.5) * 60000
 		var z := (w.rand01(i, 4, 5) - 0.5) * 60000
 		var a := WorldGen.ashen(w.climate(x, z))
+		if a < 0.4: continue
 		var h := w.height(x, z)
 		if w.in_lava(x, h, z): fire += 1
 		if a > 0.44 and a < 0.52 and h < Cfg.LAVA: spill += 1
@@ -72,6 +77,69 @@ func _init() -> void:
 	quit(1 if fails else 0)
 
 ## Plays every vault: walk only through open gates, and solve with what was reachable so far.
+func _rivers() -> void:
+	var w := WorldGen.new()
+	var falls := 0
+	var rivers := 0
+	var lakes := 0
+	var tallest := 0.0
+	var uphill := 0
+	var broken := 0
+	var wet := 0
+	var dry_bed := 0
+	var spill := 0
+	var metres := 0.0
+	var t := Time.get_ticks_usec()
+	for j in range(-9, 10):
+		for i in range(-9, 10):
+			var v := Vector2i(i, j)
+			var p := w.rivers.path(w, v)
+			if p.is_empty(): continue
+			rivers += 1
+			var last := INF
+			for k in range(0, p.size(), Rivers.S):
+				if p[k] == p[k + 2] and p[k + 1] == p[k + 3]:
+					lakes += 1 if k == 0 else 0
+					continue
+				if p[k + 4] > last + 0.001 or p[k + 5] > p[k + 4] + 0.001: uphill += 1
+				last = p[k + 5]
+				metres += Vector2(p[k + 2] - p[k], p[k + 3] - p[k + 1]).length()
+				if p[k + 8] >= 1.0 and p[k + 9] >= 1.0:
+					falls += 1
+					tallest = maxf(tallest, p[k + 4] - p[k + 5])
+				elif (k / Rivers.S) % 5 == 2 and p[k + 5] > 0.5:  # a cut across the river
+					var a := Vector2(p[k], p[k + 1]).lerp(Vector2(p[k + 2], p[k + 3]), 0.5)
+					var side := Vector2(p[k + 1] - p[k + 3], p[k + 2] - p[k]).normalized()
+					wet += 1
+					if w.height(a.x, a.y) > w.water(a.x, a.y) - 0.25: dry_bed += 1
+					for s: float in [-1.0, 1.0]:
+						var b := a + side * s * (p[k + 6] + 3.0)
+						var r := w.rivers.at(w, b.x, b.y)
+						if r[0] > 1.0 and w.height(b.x, b.y) < r[1]: spill += 1
+			# what leaves one basin arrives in the next
+			var to := w.rivers.flow(w, v)
+			if to != v and last > 0.0:
+				var q := w.rivers.path(w, to)
+				if q.is_empty() or absf(q[4] - last) > 0.01: broken += 1
+	print("      %d rivers, %.0f km, %d lakes, %d falls up to %.0f m, traced and cut in %d ms" % [rivers, metres / 1000.0, lakes, falls, tallest, (Time.get_ticks_usec() - t) / 1000])
+	check(rivers > 40 and lakes > 5 and falls > 10, "the land has rivers, lakes and falls")
+	check(uphill == 0 and broken == 0, "water never climbs, and every river goes on where the last one ends (%d, %d)" % [uphill, broken])
+	check(dry_bed == 0 and spill == 0, "it lies in its bed and under its banks (%d and %d of %d cuts)" % [dry_bed, spill, wet])
+	var w2 := WorldGen.new()
+	var same := true
+	for i in 60:  # asked in another order, by someone who knows nothing yet
+		var x := 3000.0 - i * 97.0
+		same = same and w2.height(x, x * 0.4) == w.height(x, x * 0.4)
+	check(same, "every server works out the same rivers")
+	var off := 0
+	for j in 24:
+		for i in 24:
+			for n: Dictionary in w.nodes(i - 12, j - 12):
+				if n.kind not in ["rock", "boulder"] and w.rivers.at(w, n.x, n.z)[0] < 1.9: off += 1
+			for lm: Dictionary in w.landmarks(Vector2i(i - 12, j - 12)):
+				if w.rivers.at(w, lm.x, lm.z)[0] < lm.r + 20.0: off += 1
+	check(off == 0, "no trees in the water, and no landmark flooded (%d)" % off)
+
 func _looks() -> void:
 	var fine := true
 	for i in 300: fine = fine and Look.ok(Look.random(i))

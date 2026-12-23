@@ -55,6 +55,43 @@ func _add(n: String, count: int, life: float, size: float, speed: float, gravity
 	add_child(p)
 	kinds[n] = [p, m]
 
+## The mist a waterfall throws up at its foot.
+static func spray(at: Vector3, half: float, drop: float) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.position = at + Vector3(0, 0.3, 0)
+	p.amount = clampi(int(half * drop * 0.35), 8, 40)
+	p.lifetime = 2.6
+	p.preprocess = 2.6
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(half * 0.8, 0.3, half * 0.8)
+	p.direction = Vector3.UP
+	p.spread = 40.0
+	p.initial_velocity_min = 0.6
+	p.initial_velocity_max = 1.2 + drop * 0.10
+	p.gravity = Vector3(0.3, -0.5, 0.2)
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.5
+	var g := Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.2, 1.0])
+	g.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, 0.34), Color(1, 1, 1, 0)])
+	p.color_ramp = g
+	if _spray == null:
+		_spray = StandardMaterial3D.new()
+		_spray.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_spray.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_spray.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		_spray.vertex_color_use_as_albedo = true
+		_spray.albedo_texture = _soft()
+		_spray.proximity_fade_enabled = true
+		_spray.proximity_fade_distance = 1.5
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE * clampf(1.4 + drop * 0.14, 1.6, 4.5)
+	q.material = _spray
+	p.mesh = q
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return p
+
+static var _spray: StandardMaterial3D
 static var _blob: ImageTexture
 static func _soft() -> ImageTexture:
 	if _blob == null:

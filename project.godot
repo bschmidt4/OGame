@@ -40,3 +40,7 @@ player_pos={
 "type": "vec3",
 "value": Vector3(0, 0, 0)
 }
+
+[threading]
+
+worker_pool/low_priority_thread_ratio=0.6

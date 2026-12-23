@@ -5,7 +5,8 @@ const N := 65  # vertices per side at every level of detail
 
 static func tile(w: WorldGen, x0: float, z0: float, size: int) -> Dictionary:
 	var step := size / float(N - 1)
-	var g := w.height_grid(x0 - step, z0 - step, step, N + 2)
+	var wet := []
+	var g := w.height_grid(x0 - step, z0 - step, step, N + 2, wet)
 	var cl := _climate_grid(w, x0, z0, size)
 	var dirt := _dirt(w, x0, z0, step, N) if size <= 256 else PackedFloat32Array()
 	var v := PackedVector3Array()
@@ -26,6 +27,9 @@ static func tile(w: WorldGen, x0: float, z0: float, size: int) -> Dictionary:
 			var ck := _lerp_grid(cl, i / float(N - 1), j / float(N - 1))
 			var worn := dirt[o] if dirt else 0.0
 			col[o] = WorldGen.ground_color(ck, h, maxf(worn, WorldGen.scree(n.y, worn)))
+			if wet and wet[0][k] < 3.0:  # shingle along the banks, darker where it is wet
+				var e: float = wet[0][k] + sin(x0 + i * step * 0.9) * sin(z0 + j * step * 0.7) * 0.8
+				col[o] = col[o].lerp(Color(0.66, 0.60, 0.48).lerp(Color(0.40, 0.38, 0.32), smoothstep(0.4, -1.5, e)), smoothstep(2.0, 0.3, e) * 0.9)
 			col[o].a = WorldGen.rock_kind(ck, h)
 	var idx := PackedInt32Array()
 	for j in N - 1:
@@ -71,6 +75,8 @@ static func tile(w: WorldGen, x0: float, z0: float, size: int) -> Dictionary:
 					fire.append_array([a, a + r, a + r + d, a, a + r + d, a + d])
 		if fire:
 			out["fire"] = fire
+	if wet:
+		out.merge(_water(wet, cl, step, w.rivers.segments(w, x0, z0, x0 + size, z0 + size) if size <= 128 else PackedFloat64Array(), x0, z0, size))
 	if size <= 512:
 		var far := size > 128
 		var props := {}  # model -> [[key, Transform3D, Color]], or a MultiMesh buffer when far
@@ -99,6 +105,44 @@ static func tile(w: WorldGen, x0: float, z0: float, size: int) -> Dictionary:
 		out["props"] = props
 		out["far"] = far
 	return out
+
+## The surface of rivers and lakes over a tile, and where they fall.
+static func _water(wet: Array, cl: PackedVector2Array, step: float, segs: PackedFloat64Array, x0: float, z0: float, size: int) -> Dictionary:
+	var e: PackedFloat32Array = wet[0]
+	var lv: PackedFloat32Array = wet[1]
+	var v := PackedVector3Array()
+	var nm := PackedVector3Array()
+	var col := PackedColorArray()
+	var idx := PackedInt32Array()
+	var at := PackedInt32Array()
+	at.resize(N * N)
+	at.fill(-1)
+	var edge := step * 0.9 + 0.3
+	for j in N - 1:
+		for i in N - 1:
+			var k := (j + 1) * (N + 2) + i + 1
+			if minf(minf(e[k], e[k + 1]), minf(e[k + N + 2], e[k + N + 3])) > edge:
+				continue
+			var q := [0, 0, 0, 0]
+			for c in 4:
+				var ci := i + (c & 1)
+				var cj := j + (c >> 1)
+				var o := cj * N + ci
+				if at[o] < 0:
+					var kk := (cj + 1) * (N + 2) + ci + 1
+					at[o] = v.size()
+					v.append(Vector3(ci * step, lv[kk], cj * step))
+					nm.append(Vector3(lv[kk - 1] - lv[kk + 1], 2.0 * step, lv[kk - N - 2] - lv[kk + N + 2]).normalized())
+					col.append(Color(wet[2][kk] * 0.5 + 0.5, wet[3][kk] * 0.5 + 0.5, wet[4][kk], WorldGen.snowiness(_lerp_grid(cl, ci / float(N - 1), cj / float(N - 1)), lv[kk])))
+				q[c] = at[o]
+			idx.append_array([q[0], q[1], q[2], q[1], q[3], q[2]])
+	if v.is_empty():
+		return {}
+	var falls := []
+	for k in range(0, segs.size(), Rivers.S):
+		if segs[k + 8] >= 1.0 and segs[k + 9] >= 1.0 and segs[k + 2] >= x0 and segs[k + 2] < x0 + size and segs[k + 3] >= z0 and segs[k + 3] < z0 + size:
+			falls.append([Vector3(segs[k + 2] - x0, segs[k + 5], segs[k + 3] - z0), segs[k + 7], segs[k + 4] - segs[k + 5]])
+	return {"water": [v, nm, col, idx], "falls": falls}
 
 ## Worn, sandy patches: 0..1 over a grid.
 static func _dirt(w: WorldGen, x0: float, z0: float, step: float, n: int) -> PackedFloat32Array:
@@ -159,12 +203,13 @@ static func _stamp(mask: PackedByteArray, cx: float, cz: float, r: float, inside
 				mask[j * M + i] = 1
 
 static func grass(w: WorldGen, x0: float, z0: float, count: int) -> Dictionary:
-	var g := w.height_grid(x0, z0, 1.0, G)
+	var wet := []
+	var g := w.height_grid(x0, z0, 1.0, G, wet)
 	var dirt := _dirt(w, x0, z0, 1.0, G)
 	var cl := _climate_grid(w, x0, z0, PATCH)
 	var lms := w.landmarks(Cfg.region_of(x0 + 1.0, z0 + 1.0))
 	var out := {}
-	for k: String in ["grass", "clover", "bloom", "gleam", "fern", "fallen"]:
+	for k: String in ["grass", "clover", "bloom", "gleam", "fern", "fallen", "reed", "lily"]:
 		out[k] = PackedFloat32Array()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = w.hash2(int(x0), int(z0), 55)
@@ -200,10 +245,26 @@ static func grass(w: WorldGen, x0: float, z0: float, count: int) -> Dictionary:
 		var sx := b - a
 		var sz := c - a
 		var ny := 1.0 / sqrt(1.0 + sx * sx + sz * sz)
-		if h < 1.8 or ny < 0.77:
-			continue
 		var x := x0 + u * PATCH
 		var z := z0 + t * PATCH
+		if wet and wet[0][j * G + i] < 5.0:
+			var o := j * G + i
+			var e := lerpf(lerpf(wet[0][o], wet[0][o + 1], fx), lerpf(wet[0][o + G], wet[0][o + G + 1], fx), fz)
+			var still: float = 1.0 - wet[4][o]
+			var warm := WorldGen.snowiness(_lerp_grid(cl, u, t), h) < 0.3 and WorldGen.sandy(_lerp_grid(cl, u, t)) < 0.6
+			var bunch := sin(x * 0.21 + 1.0) * sin(z * 0.19) + 0.5 * sin(x * 0.07 - z * 0.09)
+			var c0 := cos(turn)
+			var s0 := sin(turn)
+			if warm and e > -1.6 and e < 1.1 and bunch > 0.15 and roll < 0.16 and still > 0.6:
+				var r := 0.75 + roll * 3.0
+				out.reed.append_array([c0 * r, 0.0, s0 * r, u * PATCH, 0.0, r, 0.0, h - 0.05, -s0 * r, 0.0, c0 * r, t * PATCH, 0.50 + roll, 0.62, 0.24, 1.0])
+			elif warm and e < -1.4 and e > -8.0 and absf(wet[2][o]) + absf(wet[3][o]) < 0.35 and bunch < -0.25 and roll < 0.05:
+				var r := 0.8 + roll * 9.0
+				out.lily.append_array([c0 * r, 0.0, s0 * r, u * PATCH, 0.0, r, 0.0, wet[1][o] + 0.03, -s0 * r, 0.0, c0 * r, t * PATCH, 1.0, 1.0, 1.0, 1.0])
+			if e < 0.5 + roll * 1.6:
+				continue
+		if h < 1.8 or ny < 0.77:
+			continue
 		var bare: bool = mask[mini(int(t * PATCH * 2.0), M - 1) * M + mini(int(u * PATCH * 2.0), M - 1)] > 0 and roll > 0.16 * floor_grass
 		if bare or maxf(dirt[j * G + i], WorldGen.scree(ny, dirt[j * G + i])) > 0.25 + roll * 0.5:
 			continue

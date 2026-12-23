@@ -173,6 +173,24 @@ func _run() -> void:
 	await until(func() -> bool: return p.mode == Avatar.SWIM, 5)
 	await create_timer(1.0).timeout
 	check(p.mode == Avatar.SWIM and absf(p.position.y + 1.32) < 0.35, "floats in deep water")
+	# a river: carried along by it, at its own level
+	var spot := []
+	for j in range(-7, 8):
+		for i in range(-7, 8):
+			var q := w.rivers.path(w, Vector2i(i, j))
+			for k in range(0, q.size(), Rivers.S):
+				if q[k + 6] > 5.0 and q[k + 9] < 0.15 and q[k + 5] > 3.0 and Vector2(q[k + 2] - q[k], q[k + 3] - q[k + 1]).length() > 12.0 and (spot.is_empty() or q[k + 6] > spot[2]):
+					spot = [q[k], q[k + 1], q[k + 6], q[k + 4]]
+	check(not spot.is_empty(), "there is a river to swim in")
+	if spot:
+		await put(spot[0], spot[3] + 0.5, spot[1])
+		await until(func() -> bool: return p.mode == Avatar.SWIM, 6)
+		await create_timer(0.8).timeout
+		var put_in := p.position
+		check(p.mode == Avatar.SWIM and absf(p.position.y + 1.32 - p.water_level()) < 0.4 and p.water_level() > 2.5, "floats in a river %.1f m above the sea" % p.water_level())
+		await create_timer(2.0).timeout
+		var way := Vector3(p.water[2], 0, p.water[3])
+		check((p.position - put_in).dot(way) > 0.6, "and is carried downstream (%.1f m)" % (p.position - put_in).dot(way))
 	print("%s (%d failures)" % ["FAILED" if fails else "ALL PASSED", fails])
 	game.session.stop()
 	await create_timer(0.3).timeout

@@ -5,7 +5,7 @@ extends Node3D
 var sun := DirectionalLight3D.new()
 var env := Environment.new()
 var sky := ShaderMaterial.new()
-var water: ShaderMaterial  ## lent by the world view, to mirror the sky
+var waters: Array[ShaderMaterial] = []  ## lent by the world view, to mirror the sky
 
 func _ready() -> void:
 	sky.shader = preload("res://client/shaders/sky.gdshader")
@@ -70,6 +70,7 @@ func set_quality(q: int) -> void:
 	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM, true, 0.5, 2, 60.0, 260.0)
 	RenderingServer.environment_set_ssil_quality(RenderingServer.ENV_SSIL_QUALITY_MEDIUM, true, 0.5, 4, 60.0, 260.0)
 
+var _spray_tint := Color.BLACK
 static func _mix(a: Color, b: Color, k: float) -> Color:
 	return a.lerp(b, clampf(k, 0, 1))
 
@@ -105,7 +106,10 @@ func update(t: float, cold: float, sand := 0.0, ash := 0.0, gloam := 0.0) -> voi
 	env.fog_depth_end = 3600.0 * (1.0 - 0.55 * sand) * (1.0 - 0.62 * ash) * (1.0 - 0.80 * gloam)
 	env.fog_depth_begin = 60.0 * (1.0 - gloam * 0.8)
 	sky.set_shader_parameter("sun_dir", dir)
-	if water:
+	if _spray_tint != haze:
+		_spray_tint = haze
+		if Air._spray: Air._spray.albedo_color = Color(hor.lightened(0.5))
+	for water in waters:
 		water.set_shader_parameter("zenith", zen)
 		water.set_shader_parameter("horizon", hor)
 	sky.set_shader_parameter("zenith", zen)

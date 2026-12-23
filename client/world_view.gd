@@ -6,6 +6,8 @@ extends Node3D
 
 const ROOT := 1024
 const VIEW := 3600.0
+signal crumbled(at: Vector3, mat: int)  ## a built piece came down
+signal swung(at: Vector3)               ## a door moved
 var builds_per_frame := 3  ## finished tiles added per frame, to keep frames smooth
 
 var gen := WorldGen.new()
@@ -49,7 +51,10 @@ func _ready() -> void:
 	session.region_opened.connect(_region_opened)
 	session.region_closed.connect(_region_closed)
 	session.struct_set.connect(_struct_set)
-	session.struct_gone.connect(_struct_gone)
+	session.struct_gone.connect(func(r: Vector2i, id: String) -> void:
+		var n: Node3D = structs.get("%d,%d/%s" % [r.x, r.y, id])
+		if n and n.has_meta("mat"): crumbled.emit(n.position, n.get_meta("mat", 0))
+		_struct_gone(r, id))
 	session.node_changed.connect(func(_r: Vector2i, k: String, alive: bool) -> void: _show_node(k, alive))
 	session.site_changed.connect(func(r: Vector2i, q: int, st: Dictionary) -> void:
 		var s: Variant = sites.get(Vector3i(r.x, r.y, q))
@@ -442,15 +447,24 @@ func _struct_gone(r: Vector2i, id: String) -> void:
 static func struct_yaw(s: Dictionary) -> float:
 	if s.has("yaw"):
 		return s.yaw
-	return PI / 2 if s.t in Building.WALLS and s.e == 1 else 0.0 if s.t in Building.WALLS else s.e * PI / 2
+	return PI / 2 if s.t in Building.EDGES and s.e == 1 else 0.0 if s.t in Building.EDGES else s.e * PI / 2
+
+const HINGE := Vector3(-0.66, 0, 0)
+const SWING := 1.75
 
 func _struct_set(r: Vector2i, id: String, s: Dictionary) -> void:
+	var was: Node3D = structs.get("%d,%d/%s" % [r.x, r.y, id])
+	if was and s.t == "door" and was.get_meta("mat") == s.get("mat", 0):  # the same leaf, swinging
+		var tw := was.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		swung.emit(was.position)
+		tw.tween_property(was, "rotation:y", struct_yaw(s) + (SWING if s.get("open", false) else 0.0), 0.45)
+		return
 	_struct_gone(r, id)
 	var body := StaticBody3D.new()
 	body.collision_layer = 1
 	body.collision_mask = 0
 	var mi := MeshInstance3D.new()
-	mi.mesh = Meshes.struct_mesh(s.t, s.get("mat", 0))
+	mi.mesh = Meshes.struct_mesh(s.t, s.get("mat", 0), posmod(s.gx * 5 + s.gz * 3 + s.y, Pieces.LOOKS) if s.has("gx") else 0)
 	body.add_child(mi)
 	for b: Array in Meshes.struct_boxes(s.t):
 		if s.t in ["campfire", "bed", "pack"]:
@@ -471,12 +485,38 @@ func _struct_set(r: Vector2i, id: String, s: Dictionary) -> void:
 		body.add_child(cs)
 	if s.t in ["campfire", "furnace"]:
 		body.add_child(Site.fire(Vector3(0, 0.35 if s.t == "campfire" else 0.5, 0 if s.t == "campfire" else 0.72), 0.55 if s.t == "campfire" else 0.3))
+	if s.t == "keg":
+		body.add_child(_fuse())
 	var at := Building.pos(s)
 	body.position = to_scene(at[0], at[1], at[2])
 	body.rotation.y = struct_yaw(s)
+	if s.t == "door":  # the leaf turns about its hinge
+		for c: Node3D in body.get_children(): c.position -= HINGE
+		body.position += body.basis * HINGE
+		if s.get("open", false): body.rotation.y += SWING
 	body.set_meta("struct", [r, id])
+	if s.has("gx"): body.set_meta("mat", s.get("mat", 0))
 	content.add_child(body)
 	structs["%d,%d/%s" % [r.x, r.y, id]] = body
+
+## A shard glowing in the lid, faster and brighter as it goes.
+static func _fuse() -> Node3D:
+	var n := MeshInstance3D.new()
+	var st := Meshes.begin()
+	Meshes.prism(st, Transform3D(Basis(Vector3.BACK, 0.2), Vector3(-0.06, 0.76, 0)), Vector3(0.16, 0.34, 0.16), 5, 0.0, Color(0.35, 0.95, 1.0))
+	n.mesh = Meshes.finish(st, Meshes.glowing())
+	var l := OmniLight3D.new()
+	l.light_color = Color(0.4, 0.95, 1.0)
+	l.omni_range = 6.0
+	l.position = Vector3(0, 1.0, 0)
+	n.add_child(l)
+	l.ready.connect(func() -> void:
+		var tw := l.create_tween()
+		for i in 22:
+			var beat := maxf(0.5 - i * 0.024, 0.06)
+			tw.tween_property(l, "light_energy", 1.2 + i * 0.22, beat * 0.4)
+			tw.tween_property(l, "light_energy", 0.2, beat * 0.6))
+	return n
 
 func _exit_tree() -> void:
 	for id: int in jobs.values() + grass_jobs.values():

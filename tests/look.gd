@@ -51,6 +51,7 @@ func _land(n: String) -> Array:
 			var z: float = v[1] - sin(v[2]) * s
 			if w.height(x, z) > w.height(v[0], v[1]) + 14.0: return [x, z, v[2] + 0.5, -0.24, 7.0]
 		return [v[0], v[1], v[2] + PI, -0.12, 6.0]
+	if n in ["base", "door"]: return _base(n == "door")
 	if n in ["fall", "stream", "lake", "mouth"]: return _river(n)
 	if n in ["ash", "shore"]: return _bank(n == "ash")
 	var best := []
@@ -73,6 +74,42 @@ func _land(n: String) -> Array:
 				score = q
 				best = [x, z, yaw, -0.10, 6.0]
 	return best
+
+## Three small houses, one of each material, with a keg against the last.
+func _base(close: bool) -> Array:
+	var gx := 0
+	var gz := 0
+	var flat := 1e9
+	for j in range(20, 108):
+		for i in range(20, 100):
+			var lo := 1e9
+			var hi := -1e9
+			for k: Vector2i in [Vector2i(0, 0), Vector2i(4, 0), Vector2i(9, 0), Vector2i(0, 3), Vector2i(9, 3), Vector2i(4, 5)]:
+				var h := w.height((i + k.x) * 4.0, (j + k.y) * 4.0)
+				lo = minf(lo, h); hi = maxf(hi, h)
+			var off := w.landmarks(Vector2i.ZERO).any(func(l: Dictionary) -> bool: return Vector2(i * 4.0 + 16 - l.x, j * 4.0 - l.z).length() < l.r + 24)
+			if hi - lo < flat and lo > 2.0 and not off:
+				flat = hi - lo; gx = i; gz = j
+	var y := ceili(w.height(gx * 4.0 + 16, gz * 4.0 + 4) * 2.0) + 2
+	var put := func(t: String, x: int, z: int, e: int, up: int, mat: int, more := {}) -> void:
+		var s := {"t": t, "gx": gx + x, "gz": gz + z, "e": e, "y": y + up, "mat": mat, "hp": 1.0}
+		s.merge(more)
+		view._struct_set(Vector2i.ZERO, Building.key(t, s.gx, s.gz, e, s.y), s)
+	for m in 3:
+		var x := m * 3
+		for i in 2:
+			put.call("foundation", x + i, 0, 0, 0, m)
+			put.call("wall", x + i, 0, 0, 0, m)
+			put.call("roof", x + i, 0, 0, 6, m)
+		put.call("doorway", x, 1, 0, 0, m)
+		put.call("door", x, 1, 0, 0, mini(m * 2, 2), {"open": m == 1})
+		put.call("window", x + 1, 1, 0, 0, m)
+		put.call("wall", x, 0, 1, 0, m)
+		put.call("wall", x + 2, 0, 1, 0, m)
+		put.call("foundation", x, 1, 0, 0, m)
+	view._struct_set(Vector2i.ZERO, "d:1", {"t": "keg", "x": gx * 4.0 + 27.2, "h": y * 0.5, "z": gz * 4.0 + 4.6, "yaw": 0.0})
+	if close: return [gx * 4.0 + 26.0, gz * 4.0 + 10.5, 0.0, -0.06, 2.6]
+	return [gx * 4.0 + 16.0, gz * 4.0 + 17.0, 0.12, -0.10, 6.0]
 
 ## The foot of a high wall.
 func _foot(sand: bool) -> Array:

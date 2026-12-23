@@ -16,6 +16,7 @@ const SOLID := 3
 
 var avatar := Avatar.new()
 var pivot := Node3D.new()
+var shake := 0.0  # 0..1, from blasts nearby
 var cam := Camera3D.new()
 var yaw := 0.0
 var pitch := -0.18
@@ -307,4 +308,7 @@ func update_camera(dt: float) -> void:
 	var dry := water_level() + 0.25  # the camera stays out of the water
 	if cam.global_position.y < dry and position.y > dry - 2.5:
 		cam.global_position.y = dry
+	shake = maxf(shake - dt * 1.6, 0.0)
+	cam.h_offset = sin(Time.get_ticks_msec() * 0.061) * shake * shake * 0.35
+	cam.v_offset = cos(Time.get_ticks_msec() * 0.083) * shake * shake * 0.35
 	avatar.visible = cam.position.z > 0.9

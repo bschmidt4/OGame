@@ -231,6 +231,8 @@ static func struct_boxes(t: String, mat := 0) -> Array:
 				out.append([Vector3(0, 0.1875 + i * 0.375, -1.75 + i * 0.5), Vector3(2.4, 0.375, 0.52), a if i % 2 else b])
 			return out
 		"roof": return [[Vector3(0, 0.75, -1.0), Vector3(4.3, 0.16, 2.75), Color(0.50, 0.40, 0.26) if not mat else Color(0.38, 0.46, 0.55), 0.0, -0.62], [Vector3(0, 0.75, 1.0), Vector3(4.3, 0.16, 2.75), Color(0.55, 0.44, 0.28) if not mat else Color(0.42, 0.50, 0.58), 0.0, 0.62], [Vector3(0, 1.58, 0), Vector3(4.4, 0.2, 0.3), b]]
+		"door": return [[Vector3(0, 1.19, 0), Vector3(1.36, 2.36, 0.12), a]]
+		"keg": return [[Vector3(0, 0.42, 0), Vector3(0.6, 0.84, 0.6), WOOD]]
 		"campfire": return [[Vector3(0, 0.12, 0), Vector3(1.1, 0.18, 0.18), WOOD2, 0.4], [Vector3(0, 0.2, 0), Vector3(1.1, 0.18, 0.18), WOOD, 1.6], [Vector3(0.55, 0.1, 0), Vector3(0.3, 0.25, 0.3), STONE], [Vector3(-0.55, 0.1, 0), Vector3(0.3, 0.25, 0.3), STONE2], [Vector3(0, 0.1, 0.55), Vector3(0.3, 0.25, 0.3), STONE2], [Vector3(0, 0.1, -0.55), Vector3(0.3, 0.25, 0.3), STONE]]
 		"workbench": return [[Vector3(0, 0.95, 0), Vector3(2.0, 0.14, 0.95), WOOD], [Vector3(-0.85, 0.45, 0), Vector3(0.16, 0.9, 0.8), WOOD2], [Vector3(0.85, 0.45, 0), Vector3(0.16, 0.9, 0.8), WOOD2], [Vector3(0.4, 1.1, 0), Vector3(0.5, 0.14, 0.12), STONE, 0.5], [Vector3(0, 1.4, -0.42), Vector3(2.0, 0.9, 0.08), WOOD2]]
 		"furnace": return [[Vector3(0, 0.6, 0), Vector3(1.4, 1.2, 1.4), STONE2], [Vector3(0, 1.5, 0), Vector3(1.0, 0.7, 1.0), STONE], [Vector3(0, 2.1, 0), Vector3(0.5, 0.7, 0.5), STONE2]]
@@ -240,10 +242,10 @@ static func struct_boxes(t: String, mat := 0) -> Array:
 		"pack": return [[Vector3(0, 0.3, 0), Vector3(0.6, 0.6, 0.45), Color(0.66, 0.46, 0.28)], [Vector3(0, 0.62, 0), Vector3(0.66, 0.16, 0.5), Color(0.80, 0.36, 0.28)]]
 	return [[Vector3(0, 0.5, 0), Vector3.ONE, WOOD]]
 
-static func struct_mesh(t: String, mat := 0) -> ArrayMesh:
-	var k := "%s/%d" % [t, mat]
+static func struct_mesh(t: String, mat := 0, look := 0) -> ArrayMesh:
+	var k := "%s/%d/%d" % [t, mat, look]
 	if not _cache.has(k):
-		_cache[k] = boxes(struct_boxes(t, mat), masonry() if mat or t == "furnace" else timber())
+		_cache[k] = Pieces.mesh(t, mat, look) if Pieces.has(t) else boxes(struct_boxes(t, mat), masonry() if mat or t == "furnace" else timber())
 	return _cache[k]
 
 ## A worn wooden handle with a leather grip.

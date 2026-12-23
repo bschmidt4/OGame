@@ -11,6 +11,8 @@ extends Node
 ##          --trust-clients  skip movement checks (for tests only)
 
 const HANDOFF_TIMEOUT := 12.0
+const LAPSE_AFTER := 30.0 * 86400.0  # an abandoned claim stops holding land and starts to crumble
+var ward_after := 900.0  # seconds with nobody home before a claim is warded
 
 var world := WorldGen.new()
 var pub := Link.new()
@@ -34,6 +36,7 @@ var claims := {}     # claim id -> {x, z, owner}
 var next_id := 1
 
 var peers := {}      # client peer -> pid (0 before login)
+var beat := 0
 var online := {}     # pid -> {peer, chat_t}
 var moving := {}     # pid -> {from, to, t}   (from is null when not leaving a live region)
 var pending_fx := {} # pid -> [fx] waiting for the player to land
@@ -48,6 +51,7 @@ func _ready() -> void:
 	exit_after = float(Args.one(a, "exit-when-empty", "0"))
 	peaceful = a.has("peaceful")
 	trust = a.has("trust-clients")
+	ward_after = float(Args.one(a, "ward-after", "900"))
 	var k: Variant = JSON.parse_string(Args.one(a, "kit", "{}"))
 	if k is Dictionary:
 		for item: String in k:
@@ -114,6 +118,9 @@ func _tick() -> void:
 		var m: Dictionary = moving[pid]
 		if now - m.t > HANDOFF_TIMEOUT:
 			_abort_move(pid)
+	beat += 1
+	if beat % clampi(int(ward_after), 1, 30) == 0:
+		_wards()
 	if online.is_empty():
 		empty_for += 1.0
 	else:
@@ -262,6 +269,9 @@ func _region_msg(peer: int, m: Array) -> void:
 		"claim":
 			claims[m[1]] = {"x": m[2], "z": m[3], "owner": m[4]}
 			_realm()
+		"alarm":  # owner, text
+			for o: int in _people(m[1]):
+				_say(o, "info", "", m[2])
 		"unclaim":
 			if claims.erase(m[1]):
 				_realm()
@@ -396,6 +406,7 @@ func _login(peer: int, name_in: String, token: String, proto: int, look: Variant
 	pub.send(peer, ["welcome", pid, pl.name, expires, ticket(secret, pid, expires), Time.get_unix_time_from_system(), pl.state.x, pl.state.y, pl.state.z])
 	_send_ally(pid)
 	_news("%s has entered the world" % pl.name)
+	_wards()
 	if pl.owner != null and not moving.has(pid):
 		pub.send(peer, ["owner", pl.owner.x, pl.owner.y, pl.epoch, regions[pl.owner].port])
 	elif not moving.has(pid):
@@ -506,6 +517,31 @@ func _chat(pid: int, text: String) -> void:
 			tell.call("%d online: %s" % [online.size(), ", ".join(online.keys().slice(0, 30).map(func(o: int) -> String: return players[o].name))])
 		_:
 			tell.call("/a TEXT  /found NAME  /invite PLAYER  /join ALLIANCE  /leave  /kick PLAYER  /who")
+
+func _people(pid: int) -> Array:
+	var al: Dictionary = alliances.get(players[pid].ally, {}) if players.has(pid) else {}
+	return al.members if al else [pid]
+
+## A claim is warded once everyone who shares it has been gone a while, so that nobody loses their home
+## overnight; signing out in the middle of a raid does not help. One nobody returns to for weeks lapses.
+func _wards() -> void:
+	var now := Time.get_unix_time_from_system()
+	for pid: int in online:
+		players[pid].seen = now
+	var changed := false
+	for c: Dictionary in claims.values():
+		var last := 0.0
+		for o: int in _people(c.owner):
+			if players.has(o):
+				last = maxf(last, players[o].seen)
+		var ward := now - last > ward_after
+		var lapsed := now - last > LAPSE_AFTER
+		if ward != c.get("ward", false) or lapsed != c.get("lapsed", false):
+			c["ward"] = ward
+			c["lapsed"] = lapsed
+			changed = true
+	if changed:
+		_realm()
 
 func _ally_map() -> Dictionary:
 	var out := {}

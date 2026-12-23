@@ -34,7 +34,7 @@ Port 7701 is for the servers only and listens on localhost.
 | E | use: puzzles, chests, beds, plants, towers |
 | Q | next tool or weapon |
 | Tab / M | satchel, clothes and crafting / map (click a woken tower to travel) |
-| B | build: click places, wheel chooses, R turns, X demolishes, F reinforces with stone |
+| B | build: click places, wheel chooses, R turns, X demolishes, F strengthens or mends |
 | Enter | chat. `/found NAME`, `/invite PLAYER`, `/join ALLIANCE`, `/leave`, `/kick PLAYER`, `/a TEXT`, `/who` |
 | G / Esc | picture quality (low, medium, high, ultra) / settings, and leaving the world |
 | Gamepad | sticks move and look, right trigger strikes, A jump, B let go, X use, Y satchel, bumpers change tool and build |
@@ -59,8 +59,16 @@ Port 7701 is for the servers only and listens on localhost.
   warmth, and armour that takes up to half off a blow. Everyone sees what you wear.
 - **Death** leaves everything you had where you fell, clothes and paraglider included. Go back for
   the pack before someone else finds it.
-- **Bases**: snap-together pieces that need support, storage, beds, and claim totems. Unclaimed
-  buildings decay in three days. Anyone can attack a building, claimed or not.
+- **Bases**: snap-together pieces that need support, doors only your alliance can open, storage, beds
+  and claim totems. Wood can be strengthened with stone (3x) and then iron (8x), and mended once
+  nobody has struck it for 30 seconds. Unclaimed buildings decay in three days. Walls and shut doors
+  keep creatures out.
+- **Raids**: axes get through wood and picks through stone, slowly and at a cost in tools. Iron only
+  gives way to **blast kegs**, made from ancient shards out of vaults. A keg burns for 8 seconds, and
+  anyone who reaches it can smash it. What stands behind a wall is safe until the wall is gone. The
+  owners are told when their home is attacked. Once they have all been away for 15 minutes it takes about
+  a third of the harm, so a night's sleep doesn't cost a home. A claim nobody returns to for 30 days
+  lapses.
 - **People** choose their build, face, hair, beard, marks and colour in the character creator. The
   world keeps it and everyone sees it. Change it at the title screen whenever you like.
 - **Alliances** share claims, storage, chat and map positions, and can't hurt each other.
@@ -137,7 +145,7 @@ GODOT=godot tests/run.sh
 ```
 
 This checks the generator and solves hundreds of vaults, then starts real servers and sends bots
-across borders, through crafting and building, a server crash, a restart, a vault and a death.
+across borders, through crafting and building, a raid on a locked house, a server crash, a restart, a vault and a death.
 It also plays the real client's movement headless and walks a player through an abbey and a
 painted door. `tests/shots.gd` takes screenshots of the running game.
 

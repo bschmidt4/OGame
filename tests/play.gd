@@ -39,7 +39,7 @@ func tap_q() -> void:
 func _run() -> void:
 	port = int(Args.one(Args.parse(), "port", "20000"))
 	var data := OS.get_cache_dir().path_join("ogame-play-%d-%d" % [port, randi()])
-	OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", data, "--exit-when-empty", "3", "--peaceful", "--trust-clients", "--kit", '{"wood":50,"glider":1,"torch":1,"flax_shirt":1}'])
+	OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", data, "--exit-when-empty", "3", "--peaceful", "--trust-clients", "--kit", '{"wood":90,"glider":1,"torch":1,"flax_shirt":1}'])
 	game = Game.new()
 	root.add_child(game)
 	await process_frame
@@ -144,6 +144,34 @@ func _run() -> void:
 	gone = (game.view.to_scene(to.x, to.y, to.z) - p.position).dot(dir)
 	check(gone < 1.0, "solving the %s puzzle opens it" % pz.type)
 	p.auto = {}
+
+	# a house of one's own: the door stops you until it is opened
+	var hx := 340.0
+	var hz := 365.0
+	var gx := floori(hx / 4.0)
+	var gz := floori(hz / 4.0)
+	var y := ceili(w.height(gx * 4.0 + 2.0, gz * 4.0 + 2.0) * 2.0) + 1
+	await put(gx * 4.0 + 2.0, y * 0.5 + 0.2, gz * 4.0 + 3.0)
+	for q: Array in [["foundation", gx, gz, 0, y], ["foundation", gx, gz + 1, 0, y], ["doorway", gx, gz + 1, 0, y], ["door", gx, gz + 1, 0, y]]:
+		var r := []
+		game.session.act("build", q, func(ok: bool, t: String) -> void: r.append(ok); if not ok: print("      ", q, t))
+		await until(func() -> bool: return r.size() > 0, 3)
+	await put(gx * 4.0 + 2.0, y * 0.5 + 0.2, gz * 4.0 + 1.5)
+	p.yaw = PI  # towards +z
+	p.auto = {"move": Vector2(0, -1)}
+	await create_timer(1.2).timeout
+	p.auto = {}
+	var past := func() -> float: return p.position.z + game.view.oz - (gz + 1) * 4.0
+	check(past.call() < -0.2 and past.call() > -1.2, "a shut door stops you (%.1f m)" % past.call())
+	check(await until(func() -> bool: return "door" in game._use_target().get("label", ""), 2), "E offers to open it")
+	var t := game._use_target()
+	game.session.act(t.act, t.args)
+	await create_timer(0.8).timeout
+	p.yaw = PI
+	p.auto = {"move": Vector2(0, -1)}
+	await create_timer(0.9).timeout
+	p.auto = {}
+	check(past.call() > 0.5, "and open, it lets you through (%.1f m)" % past.call())
 
 	# walk across a region line in the real client
 	var line := 250.0

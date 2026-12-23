@@ -56,6 +56,152 @@ func _add(n: String, count: int, life: float, size: float, speed: float, gravity
 	kinds[n] = [p, m]
 
 ## The mist a waterfall throws up at its foot.
+## A flash, a ball of fire, splinters, and smoke that hangs about.
+static var _puffs := {}
+
+## A round, thick puff: light above, darker below, with a ragged edge. "hot" ones add their light.
+static func _puff(hot: bool) -> StandardMaterial3D:
+	if not _puffs.has(hot):
+		var img := Image.create_empty(64, 64, true, Image.FORMAT_RGBA8)
+		for y in 64:
+			for x in 64:
+				var v := Vector2(x - 31.5, y - 31.5) / 31.5
+				var a := v.angle()
+				var r := v.length() * (1.0 + 0.07 * sin(a * 5.0 + 1.0) + 0.05 * sin(a * 9.0))
+				var shade := 1.0 if hot else clampf(0.86 - v.y * 0.30, 0.0, 1.0)
+				img.set_pixel(x, y, Color(shade, shade, shade, smoothstep(0.96, 0.10 if hot else 0.52, r)))
+		img.generate_mipmaps()
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		m.billboard_keep_scale = true
+		m.vertex_color_use_as_albedo = true
+		m.albedo_texture = ImageTexture.create_from_image(img)
+		m.proximity_fade_enabled = true
+		m.proximity_fade_distance = 0.6
+		if hot: m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_puffs[hot] = m
+	return _puffs[hot]
+
+static func _glow(mesh: Mesh, col: Color) -> MeshInstance3D:
+	var n := MeshInstance3D.new()
+	n.mesh = mesh
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.albedo_color = col
+	n.material_override = m
+	return n
+
+## Dust and chunks where a built piece came down.
+static func rubble(at: Vector3, col: Color) -> Node3D:
+	var n := Node3D.new()
+	n.position = at
+	for chunk: bool in [false, true]:
+		var p := CPUParticles3D.new()
+		p.one_shot = true
+		p.explosiveness = 0.9
+		p.amount = 16
+		p.lifetime = 1.0 if chunk else 1.6
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		p.emission_box_extents = Vector3(1.4, 0.9, 1.4)
+		p.direction = Vector3.UP
+		p.spread = 80.0
+		p.initial_velocity_max = 3.5 if chunk else 1.2
+		p.gravity = Vector3(0, -12.0 if chunk else 0.3, 0)
+		p.scale_amount_min = 0.5
+		p.scale_amount_max = 1.4
+		p.angle_max = 180.0
+		if chunk:
+			var b := BoxMesh.new()
+			b.size = Vector3(0.34, 0.16, 0.12)
+			var m := StandardMaterial3D.new()
+			m.albedo_color = col
+			b.material = m
+			p.mesh = b
+		else:
+			var g := Gradient.new()
+			var d := col.lerp(Color(0.7, 0.64, 0.54), 0.6)
+			g.offsets = PackedFloat32Array([0.0, 0.2, 1.0])
+			g.colors = PackedColorArray([Color(d, 0.0), Color(d, 0.5), Color(d, 0.0)])
+			p.color_ramp = g
+			var q := QuadMesh.new()
+			q.size = Vector2(1.5, 1.5)
+			q.material = _puff(false)
+			p.mesh = q
+		p.emitting = true
+		n.add_child(p)
+	n.ready.connect(func() -> void: n.get_tree().create_timer(2.0).timeout.connect(n.queue_free))
+	return n
+
+## A flash and a ring racing out, a ball of fire, splinters, and smoke that hangs about.
+static func blast(at: Vector3) -> Node3D:
+	var n := Node3D.new()
+	n.position = at
+	var l := OmniLight3D.new()
+	l.light_color = Color(1.0, 0.72, 0.38)
+	l.omni_range = 26.0
+	l.light_energy = 12.0
+	n.add_child(l)
+	var ball := SphereMesh.new()
+	ball.radius = 1.0; ball.height = 2.0
+	var flash := _glow(ball, Color(2.4, 2.0, 1.3, 0.9))
+	var hoop := TorusMesh.new()
+	hoop.inner_radius = 0.972; hoop.outer_radius = 1.0
+	hoop.rings = 48; hoop.ring_segments = 6
+	var ring := _glow(hoop, Color(1.6, 1.3, 0.9, 0.7))
+	flash.scale = Vector3.ONE * 0.6
+	n.add_child(flash)
+	n.add_child(ring)
+	# amount, life, speed, size from and to, pull, drag, rise, hot, colours over a life
+	for f: Array in [
+			[54, 2.8, 9.0, 1.5, 3.2, Vector3(0.3, 1.5, 0.2), 6.5, false, [Color(0.20, 0.14, 0.11, 0.0), Color(0.24, 0.17, 0.13, 1.0), Color(0.42, 0.35, 0.29, 0.85), Color(0.58, 0.52, 0.45, 0.0)]],
+			[44, 0.65, 10.0, 1.8, 3.6, Vector3(0, 3, 0), 8.0, true, [Color(1.6, 1.3, 0.7, 1), Color(1.5, 0.75, 0.18, 0.9), Color(0.9, 0.22, 0.05, 0.5), Color(0.2, 0.05, 0.02, 0)]],
+			[70, 1.2, 15.0, 0.08, 0.20, Vector3(0, -15, 0), 0.6, false, [Color(1.8, 1.2, 0.5, 1), Color(1.6, 0.7, 0.2, 1), Color(0.35, 0.22, 0.13, 1), Color(0.3, 0.2, 0.12, 0)]]]:
+		var p := CPUParticles3D.new()
+		p.one_shot = true
+		p.explosiveness = 0.96
+		p.amount = f[0]
+		p.lifetime = f[1]
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+		p.emission_sphere_radius = 0.4
+		p.direction = Vector3.UP
+		p.spread = 105.0
+		p.initial_velocity_min = f[2] * 0.25
+		p.initial_velocity_max = f[2]
+		p.scale_amount_min = f[3]
+		p.scale_amount_max = f[4]
+		var grow := Curve.new()
+		grow.add_point(Vector2(0, 0.45)); grow.add_point(Vector2(0.25, 1.0)); grow.add_point(Vector2(1, 1.25 if f[1] > 2.0 else 0.6))
+		grow.max_value = 1.5
+		p.scale_amount_curve = grow
+		p.gravity = f[5]
+		p.damping_min = f[6]
+		p.damping_max = f[6] * 1.3
+		p.angle_max = 40.0; p.angle_min = -40.0
+		var g := Gradient.new()
+		g.offsets = PackedFloat32Array([0.0, 0.10, 0.45, 1.0])
+		g.colors = PackedColorArray(f[8])
+		p.color_ramp = g
+		var q := QuadMesh.new()
+		q.material = _puff(f[7])
+		p.mesh = q
+		p.emitting = true
+		n.add_child(p)
+	n.ready.connect(func() -> void:
+		var tw := n.create_tween().set_parallel().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+		tw.tween_property(l, "light_energy", 0.0, 0.6)
+		tw.tween_property(flash, "scale", Vector3.ONE * 3.2, 0.22)
+		tw.tween_property(flash.material_override, "albedo_color:a", 0.0, 0.22)
+		tw.tween_property(ring, "scale", Vector3(9, 1.5, 9), 0.5)
+		tw.tween_property(ring.material_override, "albedo_color:a", 0.0, 0.5)
+		n.get_tree().create_timer(4.0).timeout.connect(n.queue_free))
+	return n
+
 static func spray(at: Vector3, half: float, drop: float) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
 	p.position = at + Vector3(0, 0.3, 0)

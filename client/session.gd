@@ -221,6 +221,9 @@ func _region(r: Vector2i, m: Array) -> void:
 		"st":
 			g.structs[m[1]] = m[2]
 			struct_set.emit(r, m[1], m[2])
+		"shp":  # a piece was struck
+			if g.structs.has(m[1]):
+				g.structs[m[1]].hp = m[2]
 		"sd":
 			g.structs.erase(m[1])
 			struct_gone.emit(r, m[1])

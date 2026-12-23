@@ -45,6 +45,8 @@ var peaceful := false
 var trust := false
 var answered := false
 var settled := false  # claims were checked against what really stands here
+var fuses := {}    # keg id -> when it goes off
+var alarms := {}   # owner -> when they were last told of an attack
 var away := 0.0     # seconds this region was asleep; decay waits until claims are known
 
 func _ready() -> void:
@@ -72,6 +74,8 @@ func _load() -> void:
 	var s := Store.load_file(file)
 	if s:
 		structs = s.structs; nodes = s.nodes; sites = s.sites; found_by = s.found_by; next_id = s.next_id
+		for id: String in structs:
+			if structs[id].t == "keg": fuses[id] = structs[id].at
 		away = Time.get_unix_time_from_system() - s.at
 	for q: int in lms:
 		if not sites.has(q):
@@ -102,6 +106,8 @@ func _tick() -> void:
 	var now := Time.get_unix_time_from_system()
 	for p: Dictionary in players.values():
 		_tick_player(p, now)
+	for id: String in fuses.keys():
+		if now >= fuses[id]: _blast(id)
 	_tick_mobs(now)
 	_send_entities()
 	if frame % 10 == 0:
@@ -298,6 +304,8 @@ func _public_structs() -> Dictionary:
 
 # ---------------------------------------------------------------- players
 
+const WARD := 0.35  ## how much harm gets through while the owners are away
+const MEND_WAIT := 30.0  ## seconds after a blow before a piece can be mended
 const BARE := 13.0  ## how warm mild daylight feels on bare skin
 const RUNTIME := ["look", "pid", "epoch", "name", "leaving", "anim", "allow", "allow_y", "moved", "swing", "dirty", "gone", "corr", "blow", "lone"]
 
@@ -326,7 +334,7 @@ func _move(p: Dictionary, x: float, y: float, z: float, yaw: float, anim: int) -
 	p.allow_y = minf(p.allow_y + dt * 9.0, 14.0)
 	var d := Vector2(x - p.x, z - p.z).length()
 	var rise := maxf(y - p.y, 0.0)
-	if not trust and (d > p.allow or rise > p.allow_y or y < world.height(x, z) - 3.0):
+	if not trust and (d > p.allow or rise > p.allow_y or y < world.height(x, z) - 3.0 or _walled(p, x, y, z)):
 		if now - p.corr > 400:
 			p.corr = now
 			_tell(p, ["corr", p.x, p.y, p.z])
@@ -336,6 +344,25 @@ func _move(p: Dictionary, x: float, y: float, z: float, yaw: float, anim: int) -
 	p.x = x; p.y = y; p.z = z; p.yaw = yaw; p.anim = anim
 	if Cfg.outside(region, x, z) > Cfg.HANDOFF_MARGIN:
 		_hand_off(p)
+
+## Whether a step went through somebody's wall. Reports can go missing, and then a step round a corner
+## looks like a straight line through it: such a step is fine if there was a way round.
+func _walled(p: Dictionary, x: float, y: float, z: float) -> bool:
+	if structs.is_empty():
+		return false
+	if Building.filled(structs, x, y + 0.6, z) and not Building.filled(structs, p.x, p.y + 0.6, p.z):
+		return true  # in underneath someone's floor
+	if not Building.blocked(structs, p.x, p.y + 1.0, p.z, x, y + 1.0, z, "", true):
+		return false
+	var d := Vector2(x - p.x, z - p.z)
+	if d.length() > 0.9:
+		for s: float in [-1.0, 1.0, -2.0, 2.0]:
+			var m := Vector2(-d.y, d.x).normalized() * s + d * 0.5
+			var mx: float = p.x + m.x
+			var mz: float = p.z + m.y
+			if not Building.blocked(structs, p.x, p.y + 1.0, p.z, mx, p.y + 1.0, mz, "", true) and not Building.blocked(structs, mx, p.y + 1.0, mz, x, y + 1.0, z, "", true):
+				return false
+	return true
 
 func _hand_off(p: Dictionary) -> void:
 	p.leaving = true
@@ -430,7 +457,7 @@ func _friend(a: int, b: int) -> bool:
 func _claim_at(x: float, z: float, r := Cfg.CLAIM_R) -> Array:
 	var out := []
 	for c: Dictionary in claims.values():
-		if Vector2(c.x - x, c.z - z).length() < r:
+		if not c.get("lapsed", false) and Vector2(c.x - x, c.z - z).length() < r:
 			out.append(c)
 	return out
 
@@ -500,13 +527,13 @@ func _do(p: Dictionary, seq: int, name_: String, a: Array) -> void:
 			if not _args(a, [TYPE_INT, TYPE_INT, TYPE_STRING]):
 				return
 			var d := {"id": a[2]}
-			if name_ == "upgrade":
-				if not Items.has(p.inv, {"stone": 6}):
-					_res(p, seq, false, "Needs 6 Stone")
-					return
-				Items.take(p.inv, {"stone": 6})
+			if name_ == "upgrade":  # only the server that keeps the piece knows the price: send a purse, get change
+				var purse := {}
+				for k: String in Items.PURSE:
+					if p.inv.has(k): purse[k] = mini(p.inv[k], Items.PURSE[k])
+				Items.take(p.inv, purse)
 				p.dirty = true
-				d["refund"] = {"stone": 6}
+				d["refund"] = purse
 			_send_op(p, seq, Vector2i(a[0], a[1]), name_, d)
 		"use":  # rx, rz, site, element
 			if _args(a, [TYPE_INT, TYPE_INT, TYPE_INT, TYPE_INT]):
@@ -517,7 +544,9 @@ func _do(p: Dictionary, seq: int, name_: String, a: Array) -> void:
 		"stash":  # rx, rz, id, item, n   (n > 0 puts in, n < 0 takes out)
 			if not _args(a, [TYPE_INT, TYPE_INT, TYPE_STRING, TYPE_STRING, TYPE_INT]) or not Items.DEF.has(a[3]) or absi(a[4]) > 9999 or a[4] == 0:
 				return
-			var d := {"id": a[2], "item": a[3], "n": a[4]}
+			var d := {"id": a[2], "item": a[3], "n": maxi(a[4], p.inv.get(a[3], 0) - 9999)}  # no more than they can carry
+			if d.n == 0:
+				return
 			if a[4] > 0:
 				if not Items.has(p.inv, {a[3]: a[4]}):
 					_res(p, seq, false)
@@ -625,6 +654,8 @@ func _apply(p: Dictionary, fx: Dictionary) -> void:
 		Items.give(p.inv, fx.give)
 		if fx.get("ok", false):
 			_tell(p, ["got", fx.give])
+	if fx.has("back"):  # change from what was paid
+		Items.give(p.inv, fx.back)
 	if fx.has("wear") and p.inv.has(fx.wear):
 		p.wear[fx.wear] = p.wear.get(fx.wear, 0) + 1
 		if p.wear[fx.wear] >= Items.DEF[fx.wear].get("dur", 100):
@@ -647,6 +678,13 @@ func _apply(p: Dictionary, fx: Dictionary) -> void:
 
 func _near(by: Dictionary, x: float, y: float, z: float, r := Cfg.REACH) -> bool:
 	return Vector3(by.x - x, by.y - y, by.z - z).length() <= r
+
+## Whether nothing built stands between someone and a place, from the eyes or the hip to its foot or top.
+func _clear(by: Dictionary, x: float, y: float, z: float) -> bool:
+	return not Building.blocked(structs, by.x, by.y + 1.5, by.z, x, y + 1.2, z) or not Building.blocked(structs, by.x, by.y + 0.7, by.z, x, y + 0.4, z)
+
+func _reaches(by: Dictionary, id: String) -> bool:
+	return Building.reaches(structs, by.x, by.y + 1.5, by.z, id) or Building.reaches(structs, by.x, by.y + 0.7, by.z, id)
 
 func _no(why := "", d := {}) -> Dictionary:
 	return {"ok": false, "msg": why, "give": d.get("refund", {})}
@@ -671,6 +709,8 @@ func _world(op: Dictionary) -> Dictionary:
 	if not _near(by, at[0], at[1], at[2], Cfg.REACH + 2.5):
 		return _no("Too far away", d)
 	var mine := _friend(s.owner, by.pid)
+	if op.act in ["open", "stash"] and not _reaches(by, d.id):
+		return _no("Something is in the way", d)
 	match op.act:
 		"demolish":
 			if not mine or s.t == "pack":
@@ -681,17 +721,21 @@ func _world(op: Dictionary) -> Dictionary:
 			_break(d.id)
 			return {"ok": true, "give": back}
 		"upgrade":
-			if not mine or s.t not in Items.GRID or s.get("mat", 0) == 1:
+			if not mine or not Items.BUILD.has(s.t) or s.t == "keg":
 				return _no("", d)
-			s["mat"] = 1
-			s.hp = Items.BUILD[s.t].hp * 3.0
-			_put_struct(d.id, s)
-			return {"ok": true, "msg": "Reinforced with stone"}
+			return _improve(d, s)
 		"open":
 			if s.t == "bed":
 				if s.owner != by.pid:
 					return _no("Someone else's bedroll")
 				return {"ok": true, "msg": "You will wake here", "bed": [s.x, s.h, s.z]}
+			if s.t == "door":
+				if not mine:
+					return _no("Locked")
+				s["open"] = not s.get("open", false)
+				s["turned"] = Time.get_unix_time_from_system()
+				_put_struct(d.id, s)
+				return {"ok": true}
 			if not s.has("inv"):
 				return _no()
 			if not mine and s.t != "pack":
@@ -702,7 +746,12 @@ func _world(op: Dictionary) -> Dictionary:
 				return _no("Locked", d)
 			var fx := {"ok": true}
 			if d.n > 0:
-				Items.give(s.inv, {d.item: d.n})
+				var fits := mini(d.n, 9999 - s.inv.get(d.item, 0))
+				if fits <= 0:
+					return _no("No room for more", d)
+				Items.give(s.inv, {d.item: fits})
+				if fits < d.n:
+					fx["back"] = {d.item: d.n - fits}
 			else:
 				var n := mini(-d.n, s.inv.get(d.item, 0))
 				if n <= 0:
@@ -762,6 +811,8 @@ func _hit_player(by: Dictionary, d: Dictionary) -> Dictionary:
 		return _no()
 	if _friend(p.pid, by.pid):
 		return _no("They are your ally")
+	if not _clear(by, p.x, p.y, p.z):
+		return _no()
 	if minf(Cfg.from_spawn(p.x, p.z), Cfg.from_spawn(by.x, by.z)) < Cfg.PEACE:
 		return _no("Dawnrest is a place of peace")
 	p.blow = Time.get_unix_time_from_system()
@@ -776,12 +827,108 @@ func _hit_struct(by: Dictionary, d: Dictionary) -> Dictionary:
 	var at := Building.pos(s)
 	if not _near(by, at[0], at[1], at[2], Cfg.REACH + 1.5):
 		return _no()
-	s.hp -= d.dmg * (0.4 if s.get("mat", 0) == 1 and d.mine < 2 else 1.0)
-	dirty = true
-	_all(["thud", at[0], at[1] + 1.0, at[2], "chop"])
-	if s.hp <= 0.0:
-		_break(d.id)
+	if not _reaches(by, d.id):
+		return _no()
+	if s.t == "keg":
+		_drop_struct(d.id)
+		_all(["thud", at[0], at[1] + 0.5, at[2], "chop"])
+		return {"ok": true, "msg": "You smash the keg before it goes off"}
+	if s.t in Items.GRID and _friend(s.owner, by.pid):
+		return _no()  # a stray swing at home does no harm: X takes things down
+	var mat: int = s.get("mat", 0)
+	var dmg := Items.siege(s, d.chop, d.mine, d.dmg)
+	_all(["thud", at[0], at[1] + 1.0, at[2], "mine" if mat else "chop"])
+	if dmg <= 0.0:
+		return _no(["It takes an axe to get through wood", "It takes a pick to get through stone", "Only a blast gets through iron"][mat])
+	_wound(d.id, dmg, by.pid)
 	return {"ok": true, "wear": d.tool}
+
+## Harm to a built thing, however it came. While nobody of the owner's people is in the world, it holds far better.
+func _wound(id: String, dmg: float, by := 0) -> void:
+	var s: Dictionary = structs[id]
+	var at := Building.pos(s)
+	for c: Dictionary in _claim_at(at[0], at[2]):
+		if c.get("ward", false) and _friend(c.owner, s.owner):
+			dmg *= WARD
+			break
+	var now := Time.get_unix_time_from_system()
+	s.hp -= dmg
+	s["hurt"] = now
+	dirty = true
+	if not _friend(s.owner, by) and now - alarms.get(s.owner, 0.0) > 120.0 and _claim_at(at[0], at[2]):
+		alarms[s.owner] = now
+		up.send(1, ["alarm", s.owner, "Your home in %s is under attack!" % Names.region(world, region)])
+	if s.hp <= 0.0:
+		_break(id)
+	else:
+		_all(["shp", id, s.hp])
+
+## Mends a damaged piece, or makes a sound one of the next material.
+func _improve(d: Dictionary, s: Dictionary) -> Dictionary:
+	var full := Items.full_hp(s)
+	var cost := {}
+	var to := -1
+	if s.hp < full - 0.5:
+		if Time.get_unix_time_from_system() - s.get("hurt", 0.0) < MEND_WAIT:
+			return _no("It was struck a moment ago: wait to mend it", d)
+		cost = Items.mend_cost(s)
+	else:
+		to = Items.next_tier(s)
+		if to < 0:
+			return _no("It can't be made any stronger" if s.t in Items.GRID else "", d)
+		cost = Items.TIERS[to].cost
+	var purse: Dictionary = d.refund
+	if not Items.has(purse, cost):
+		return _no("Needs " + Items.label(cost), d)
+	Items.take(purse, cost)
+	if to > 0:
+		s["mat"] = to
+	s.hp = Items.full_hp(s)
+	_put_struct(d.id, s)
+	return {"ok": true, "back": purse, "msg": "Strengthened with " + Items.TIERS[to].name.to_lower() if to > 0 else "Mended"}
+
+## A keg goes off. Whatever stands behind a wall is safe until that wall is gone.
+func _blast(id: String) -> void:
+	fuses.erase(id)
+	if not structs.has(id):
+		return
+	var k: Dictionary = structs[id]
+	var y: float = k.h + 0.5
+	_drop_struct(id)
+	_all(["boom", k.x, y, k.z])
+	var harm := {}
+	for o: String in structs:
+		var s: Dictionary = structs[o]
+		if s.t == "pack":
+			continue
+		var at := Building.pos(s)
+		if absf(at[0] - k.x) > 7.0 or absf(at[2] - k.z) > 7.0:
+			continue
+		var d := INF
+		for f: Array in Building.faces(s):
+			d = minf(d, Vector3(f[0] - k.x, f[1] - y, f[2] - k.z).length())
+		if d < 4.0 and Building.reaches(structs, k.x, y, k.z, o):
+			harm[o] = Items.BLAST * clampf(remap(d, 1.2, 4.0, 1.0, 0.1), 0.0, 1.0)
+	for pid: int in guests:
+		var g: Dictionary = guests[pid]
+		var d := Vector3(g.x - k.x, g.y + 0.9 - y, g.z - k.z).length()
+		if d < 6.0 and Cfg.from_spawn(g.x, g.z) > Cfg.PEACE and not Building.blocked(structs, k.x, y, k.z, g.x, g.y + 1.0, g.z):
+			var dmg := 95.0 * clampf(remap(d, 1.5, 6.0, 1.0, 0.1), 0.0, 1.0)
+			if players.has(pid):
+				_hurt(players[pid], dmg, "a blast", true)
+			else:
+				up.send(1, ["pfx", pid, {"hurt": dmg, "from": "a blast"}])
+	for m: Dictionary in mobs.values():
+		var d := Vector3(m.x - k.x, m.y + 0.8 - y, m.z - k.z).length()
+		if d < 6.0:
+			_hit_mob({"pid": k.owner, "x": m.x, "y": m.y, "z": m.z}, {"id": str(m.id), "dmg": 140.0 * clampf(remap(d, 1.5, 6.0, 1.0, 0.1), 0.0, 1.0), "tool": ""})
+	for o: String in harm:
+		if not structs.has(o):  # came down with something else
+			continue
+		if structs[o].t == "keg":
+			fuses[o] = Time.get_unix_time_from_system() + 0.25
+		else:
+			_wound(o, harm[o], k.owner)
 
 func _build(by: Dictionary, d: Dictionary) -> Dictionary:
 	var p: Dictionary = d.piece
@@ -793,8 +940,14 @@ func _build(by: Dictionary, d: Dictionary) -> Dictionary:
 	for lm: Dictionary in world.landmarks(region):
 		if Vector2(at[0] - lm.x, at[2] - lm.z).length() < lm.r + 5.0:
 			return _no("The ancient ground refuses you", d)
+	if p.t == "keg" and Cfg.from_spawn(at[0], at[2]) < Cfg.PEACE + 8.0:
+		return _no("Dawnrest is a place of peace", d)
+	if p.has("x") and not _clear(by, at[0], at[1], at[2]):
+		return _no("Something is in the way", d)
+	if p.t in Items.STATIONS and Cfg.outside(region, at[0], at[2]) > -8.0:  # it would be no use from the other side
+		return _no("A ley line runs here: build a few steps away", d)
 	for c: Dictionary in _claim_at(at[0], at[2], Cfg.CLAIM_R * (2.0 if p.t == "totem" else 1.0)):
-		if not _friend(c.owner, by.pid):
+		if p.t != "keg" and not _friend(c.owner, by.pid):
 			return _no("This land is claimed", d)
 	var id := ""
 	var ground := world.height(at[0], at[2])
@@ -812,6 +965,9 @@ func _build(by: Dictionary, d: Dictionary) -> Dictionary:
 		next_id += 1
 		if p.t == "chest":
 			p["inv"] = {}
+		if p.t == "keg":
+			p["at"] = Time.get_unix_time_from_system() + Items.FUSE
+			fuses[id] = p.at
 		if p.t == "totem":
 			up.send(1, ["claim", "%d,%d,%s" % [region.x, region.y, id], p.x, p.z, by.pid])
 			claims["%d,%d,%s" % [region.x, region.y, id]] = {"x": p.x, "z": p.z, "owner": by.pid}
@@ -867,7 +1023,7 @@ func _decay(secs: float) -> void:
 				_drop_struct(id)
 			continue
 		var at := Building.pos(s)
-		if s.t == "totem" or _claim_at(at[0], at[2]):
+		if _claim_at(at[0], at[2]) or s.t == "totem" and not claims.get("%d,%d,%s" % [region.x, region.y, id], {}).get("lapsed", false):
 			continue
 		s.hp -= Items.BUILD[s.t].hp * secs / DECAY_SECS
 		dirty = true
@@ -963,7 +1119,8 @@ func _populate(now: float) -> void:
 		var kind := "deer" if u < 0.45 else "boar"
 		if not home and u > (0.45 if night else 0.8 if b in [WorldGen.FOREST, WorldGen.SNOW] else 0.93):
 			kind = "wolf"
-		_spawn(kind, x, h, z)
+		if not Building.filled(structs, x, h, z):
+			_spawn(kind, x, h, z)
 
 func _tick_mobs(_now: float) -> void:
 	var packs := {}  # who hunts whom, so a pack spreads out instead of standing in one spot
@@ -1029,6 +1186,14 @@ func _tick_mobs(_now: float) -> void:
 		var dir: Vector2 = (Vector2(goal.x - m.x, goal.y - m.z).normalized() + (m.push * 0.9 if foe else Vector2.ZERO)).normalized()
 		var x: float = m.x + dir.x * speed * TICK
 		var z: float = m.z + dir.y * speed * TICK
+		if structs and _barred(m, x, z):  # along the wall, if there is a way
+			if not _barred(m, x, m.z) and absf(dir.x) > 0.2:
+				z = m.z
+			elif not _barred(m, m.x, z) and absf(dir.y) > 0.2:
+				x = m.x
+			else:
+				m.goal = null
+				continue
 		if Cfg.region_of(x, z) != region:
 			m.goal = null
 			continue
@@ -1040,6 +1205,14 @@ func _tick_mobs(_now: float) -> void:
 			continue
 		m.x = x; m.y = y; m.z = z
 		m.yaw = atan2(dir.x, dir.y) if def.dmg == 0 or not foe else atan2(foe.x - x, foe.z - z)
+
+## Walls, shut doors and raised floors keep creatures out.
+func _barred(m: Dictionary, x: float, z: float) -> bool:
+	# look a body's width ahead, so that muzzles stay on their own side
+	var a := Vector2(x - m.x, z - m.z).normalized() * 0.5
+	if Building.blocked(structs, m.x, m.y + 0.8, m.z, x + a.x, m.y + 0.8, z + a.y):
+		return true
+	return Building.filled(structs, x + a.x, m.y, z + a.y) and not Building.filled(structs, m.x, m.y, m.z)
 
 func _pick_foe(m: Dictionary, def: Dictionary) -> Dictionary:
 	var best := {}
@@ -1062,7 +1235,7 @@ func _pick_foe(m: Dictionary, def: Dictionary) -> Dictionary:
 ## A blow is aimed when it starts, so stepping back or to the side in time avoids it.
 func _lands(m: Dictionary, def: Dictionary, foe: Dictionary) -> bool:
 	var to := Vector2(foe.x - m.x, foe.z - m.z)
-	if to.length() > def.reach + 0.9 or absf(foe.y - m.y) > 2.2:
+	if to.length() > def.reach + 0.9 or absf(foe.y - m.y) > 2.2 or Building.blocked(structs, m.x, m.y + 0.8, m.z, foe.x, foe.y + 1.0, foe.z):
 		return false
 	return to.length() < 0.8 or to.normalized().dot(Vector2(sin(m.yaw), cos(m.yaw))) > 0.6
 
@@ -1074,7 +1247,7 @@ func _strike(m: Dictionary, def: Dictionary) -> void:
 
 func _hit_mob(by: Dictionary, d: Dictionary) -> Dictionary:
 	var m: Dictionary = mobs.get(int(d.id), {})
-	if not m or not _near(by, m.x, m.y + 0.6, m.z, 4.5):
+	if not m or not _near(by, m.x, m.y + 0.6, m.z, 4.5) or not _clear(by, m.x, m.y, m.z):
 		return _no()
 	m.hp -= d.dmg
 	m["mad"] = true

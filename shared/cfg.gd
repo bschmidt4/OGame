@@ -1,7 +1,7 @@
 class_name Cfg
 ## Constants every process must agree on. Bump PROTO when messages change.
 
-const PROTO := 4
+const PROTO := 5
 const SEED := 20261223
 const TERRAIN := 3           ## bump when the generator changes shape: saved buildings would float
 const REGION := 512          ## metres per region side; each region is one server

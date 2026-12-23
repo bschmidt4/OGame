@@ -250,8 +250,8 @@ func _shore() -> void:
 			return
 
 func _build() -> void:
-	var x := 282.0
-	var z := 262.0
+	var x := 326.0
+	var z := 350.0
 	await jump_to(x + 1, z + 1, 6.0)
 	var gx := floori(x / 4.0)
 	var gz := floori(z / 4.0)
@@ -262,6 +262,7 @@ func _build() -> void:
 		for j in 2: list.append(["foundation", gx + i, gz + j, 0, y])
 	for i in 2:
 		list.append(["wall", gx + i, gz, 0, y]); list.append(["doorway" if i else "window", gx + i, gz + 2, 0, y])
+		if i: list.append(["door", gx + i, gz + 2, 0, y])
 		list.append(["wall", gx, gz + i, 1, y]); list.append(["window", gx + 2, gz + i, 1, y])
 	for i in 2:
 		for j in 2: list.append(["roof", gx + i, gz + j, 0, y + 6])
@@ -277,7 +278,25 @@ func _build() -> void:
 	await wait(0.6)
 	await shot("build")
 	game.piece = ""
-
+	# work on the wall, then blow it in
+	var side := Building.key("wall", gx, gz + 1, 1, y)
+	await jump_to(x - 5.5, z + 3.5)
+	face(-1.45, -0.02, 3.2)
+	game.session.act("hold", ["axe"])
+	await wait(0.7)
+	await shot("aimed")
+	var kx := gx * 4.0 - 0.8
+	game.session.act("build", ["keg", kx, w.height(kx, gz * 4.0 + 6.0), gz * 4.0 + 6.0, 0.0], func(ok: bool, t: String) -> void: print("keg ", ok, t))
+	await jump_to(x - 9.5, z + 7.0)
+	face(-1.0, -0.06, 4.0)
+	await wait(1.0)
+	await shot("keg")
+	await until(func() -> bool: return game.player.shake > 0.0, 12)
+	await wait(0.12)
+	await shot("blast")
+	await wait(0.9)
+	await shot("smoke")
+	print("side wall stands: ", game.session.regions[Vector2i.ZERO].structs.has(side))
 
 ## A meadow foot of a tall cliff, a brink to look out from, and a wide view of the range.
 func _cliff() -> void:

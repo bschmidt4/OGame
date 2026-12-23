@@ -1,13 +1,14 @@
 extends SceneTree
 ## Real processes, real sockets: a coordinator, the region servers it starts, and bots that use
 ## the game's own Session. One case per run, so tests/run.sh can run them side by side:
-## godot --headless --path . -s tests/e2e.gd -- --case travel|build|quest --port 17700
+## godot --headless --path . -s tests/e2e.gd -- --case travel|build|quest|tower|audit|raid --port 17700
 
 var port := 17700
 var dir := ""
 var coord := 0
 var fails := 0
 var kit := {}
+var ward := 900
 var w := WorldGen.new()
 
 func check(ok: bool, what: String) -> void:
@@ -19,7 +20,7 @@ func _init() -> void:
 	_run.call_deferred()
 
 func boot() -> void:
-	coord = OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", dir, "--exit-when-empty", "4", "--kit", JSON.stringify(kit), "--peaceful"])
+	coord = OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", dir, "--exit-when-empty", "4", "--kit", JSON.stringify(kit), "--peaceful", "--ward-after", str(ward)])
 
 class Bot extends Node:
 	var s := Session.new()
@@ -29,6 +30,7 @@ class Bot extends Node:
 	var z := 0.0
 	var speed := 12.0
 	var goal: Variant = null
+	var feet: Variant = null # height to stand at, when it isn't the ground
 	var worst_gap := 0       # longest wait between updates from the owning server
 	var last_own := 0
 	var corrections := 0
@@ -67,7 +69,7 @@ class Bot extends Node:
 			if step > 0.001:
 				d = d.normalized() * step
 				x += d.x; z += d.y
-			y = w.height(x, z) + 0.1
+			y = w.height(x, z) + 0.1 if feet == null else feet
 		s.update(x, y, z, 0.0, 1)
 	func inv(k: String) -> int:
 		return s.me.get("inv", {}).get(k, 0)
@@ -130,6 +132,8 @@ func _run() -> void:
 		"build": await _build()
 		"quest": await _quest()
 		"audit": await _audit()
+		"raid": await _raid()
+		"tower": await _tower()
 	check(await until(func() -> bool: return not OS.is_process_running(coord), 25), "the world shuts down cleanly when empty")
 	print("%s (%d failures)" % ["FAILED" if fails else "ALL PASSED", fails])
 	_wipe(dir)
@@ -218,20 +222,7 @@ func _build() -> void:
 	await create_timer(0.5).timeout
 	a.s.say("/invite Bram")
 	check(await until(func() -> bool: return b.log.any(func(l: String) -> bool: return "/join" in l), 4), "alliance invitation arrives")
-	# the flattest dry cell, clear of landmarks
-	var cell := Vector2i.ZERO
-	var flat := 1e9
-	for gz in range(6, 122, 2):
-		for gx in range(6, 122, 2):
-			var x := gx * 4.0 + 2.0
-			var z := gz * 4.0 + 2.0
-			if w.landmarks(Vector2i.ZERO).any(func(l: Dictionary) -> bool: return Vector2(x - l.x, z - l.z).length() < l.r + 12) or Cfg.from_spawn(x, z) < Cfg.COMMONS + 6.0:
-				continue
-			var h := w.height(x, z)
-			var d := absf(w.height(x + 5, z) - h) + absf(w.height(x, z + 6) - h) + Vector2(x - 256, z - 256).length() * 0.004
-			if h > 2.0 and d < flat:
-				flat = d
-				cell = Vector2i(gx, gz)
+	var cell := _flat_cell()
 	var px := cell.x * 4.0 + 2.0
 	var pz := cell.y * 4.0 + 2.0
 	b.goal = [px, pz + 3.0]
@@ -302,10 +293,8 @@ func _quest() -> void:
 	await landed(a)
 	await _clothes(a)
 	var lm := {}
-	var tower := {}
 	for l: Dictionary in w.landmarks(Vector2i.ZERO):
 		if l.type == "vault": lm = l
-		if l.type == "tower": tower = l
 	var d := LandmarkGen.build(lm)
 	var touch := func(i: int) -> Array:
 		var p: Vector3 = d.elems[i].p
@@ -342,19 +331,6 @@ func _quest() -> void:
 	check(not (await touch.call(chest))[0], "but only once")
 	await act(a, "eat", ["core"])
 	check(await until(func() -> bool: return a.s.me.max_hp == 120.0 and a.s.me.stam == 120.0, 2), "the core adds a heart and stamina")
-	# climb a tower, then travel back to it from the next region
-	var e: Dictionary = LandmarkGen.build(tower).elems[0]
-	await go(a, tower.x + e.p.x, tower.z + e.p.z + 1, 60)
-	a.goal = null
-	var top: float = tower.y + e.p.y
-	await until(func() -> bool: a.y = minf(a.y + 0.06, top); return a.y >= top, 20)
-	await create_timer(0.3).timeout
-	r = await act(a, "use", [0, 0, tower.q, 0])
-	check(r[0] and await until(func() -> bool: return a.s.me.towers.size() == 1, 2), "climbs a tower and wakes it: " + r[1])
-	await go(a, tower.x, -40.0, 60)
-	await until(func() -> bool: return a.s.owner_region == Vector2i(0, -1), 3)
-	r = await act(a, "travel", [0, 0])
-	check(await until(func() -> bool: return a.s.owner_region == Vector2i.ZERO and Vector2(a.x - tower.x, a.z - tower.z).length() < 5 and a.y > top - 1, 5), "fast travel lands on the tower, on another server")
 	# death drops a pack, and it can be recovered
 	a.goal = null
 	await create_timer(0.3).timeout
@@ -370,7 +346,6 @@ func _quest() -> void:
 		if g0[id].t == "pack": pack = id
 	await go(a, g0[pack].x, g0[pack].z, 60)
 	a.goal = null
-	await until(func() -> bool: a.y = minf(a.y + 0.06, top); return a.y >= top, 20)
 	await create_timer(0.3).timeout
 	await act(a, "stash", [0, 0, pack, "shard", -99])
 	check(await until(func() -> bool: return a.inv("shard") == shards, 2), "and gets the pack back")
@@ -413,6 +388,147 @@ func _clothes(a: Bot) -> void:
 	await create_timer(0.4).timeout
 	check(not b.s.me.gear.has("head"), "can't wear what you don't have")
 	await act(a, "wear", ["flax_shirt"])
+	leave([b])
+
+func _tower() -> void:
+	kit = {}
+	boot()
+	var a := bot("Asha")
+	await landed(a)
+	var tower: Dictionary = w.landmarks(Vector2i.ZERO).filter(func(l: Dictionary) -> bool: return l.type == "tower")[0]
+	# climb a tower, then travel back to it from the next region
+	var e: Dictionary = LandmarkGen.build(tower).elems[0]
+	await go(a, tower.x + e.p.x, tower.z + e.p.z + 1, 60)
+	a.goal = null
+	var top: float = tower.y + e.p.y
+	await until(func() -> bool: a.y = minf(a.y + 0.06, top); return a.y >= top, 20)
+	await create_timer(0.3).timeout
+	var r := await act(a, "use", [0, 0, tower.q, 0])
+	check(r[0] and await until(func() -> bool: return a.s.me.towers.size() == 1, 2), "climbs a tower and wakes it: " + r[1])
+	await go(a, tower.x, -40.0, 60)
+	await until(func() -> bool: return a.s.owner_region == Vector2i(0, -1), 3)
+	r = await act(a, "travel", [0, 0])
+	check(await until(func() -> bool: return a.s.owner_region == Vector2i.ZERO and Vector2(a.x - tower.x, a.z - tower.z).length() < 5 and a.y > top - 1, 5), "fast travel lands on the tower, on another server")
+	leave([a])
+
+## A locked house, and somebody who wants what is in it.
+func _raid() -> void:
+	kit = {"wood": 200, "stone": 80, "iron": 30, "shard": 8, "fiber": 8, "axe": 1}
+	ward = 6  # looked at every 6 s, so in force within 12
+	boot()
+	var a := bot("Asha")
+	var b := bot("Bram")
+	await landed(a)
+	await landed(b)
+	var c := _flat_cell(Cfg.PEACE + 25.0)
+	var px := c.x * 4.0 + 2.0
+	var pz := c.y * 4.0 + 2.0
+	var y := ceili(w.height(px, pz) * 2.0) + 1
+	var deck := y * 0.5
+	b.goal = [px + 1.0, pz - 6.0]
+	await go(a, px, pz - 4.5, 60)
+	await until(func() -> bool: return Vector2(b.x - px - 1.0, b.z - pz + 6.0).length() < 0.05, 60)
+	a.feet = deck; b.feet = deck
+	await create_timer(0.3).timeout
+	var ok: bool = (await act(a, "build", ["totem", px + 5.0, w.height(px + 5.0, pz - 4.0), pz - 4.0, 0.0]))[0]
+	for p: Array in [["foundation", c.x, c.y, 0, y], ["chest", px, deck, pz + 1.0, 0.0], ["wall", c.x, c.y, 1, y], ["wall", c.x + 1, c.y, 1, y], ["wall", c.x, c.y + 1, 0, y], ["doorway", c.x, c.y, 0, y], ["door", c.x, c.y, 0, y], ["floor", c.x, c.y, 0, y + 6]]:
+		var r := await act(a, "build", p)
+		if not r[0]: print("      ", p, r)
+		ok = ok and r[0]
+	check(ok, "a house with a door, a roof and a chest")
+	var g: Dictionary = b.s.regions[Vector2i.ZERO].structs
+	var door := Building.key("door", c.x, c.y, 0, y)
+	var left := Building.key("wall", c.x, c.y, 1, y)
+	var rear := Building.key("wall", c.x, c.y + 1, 0, y)
+	var chest := ""
+	await until(func() -> bool: return g.has(door) and g.has(Building.key("floor", c.x, c.y, 0, y + 6)), 2)
+	for id: String in g:
+		if g[id].t == "chest": chest = id
+	await go(a, px, pz - 3.0, 10)
+	await create_timer(0.3).timeout
+	var r := await act(a, "open", [0, 0, chest])
+	check(not r[0] and "way" in r[1], "not even its owner reaches the chest through a shut door")
+	r = await act(b, "open", [0, 0, door])
+	check(not r[0] and r[1] == "Locked", "a stranger finds the door locked")
+	r = await act(b, "upgrade", [0, 0, door])
+	check(not r[0] and b.inv("iron") == 30, "and can't work on it, nor is charged for trying")
+	# someone who ignores the walls their own client shows them
+	b.corrections = 0
+	b.goal = [px + 1.3, pz]
+	await create_timer(1.5).timeout
+	b.goal = null
+	check(b.corrections > 0 and a.seen[b.s.pid][1] < pz - 1.9, "nobody walks through a wall (%d corrections)" % b.corrections)
+	await go(b, px + 0.6, pz - 3.0, 5)
+	await create_timer(0.5).timeout
+	r = await act(b, "hit", ["struct", 0, 0, door])
+	check(not r[0] and "axe" in r[1] and g[door].hp == 120.0, "fists do nothing to a door: " + r[1])
+	await act(b, "hold", ["axe"])
+	await create_timer(0.35).timeout
+	r = await act(b, "hit", ["struct", 0, 0, door])
+	check(r[0] and await until(func() -> bool: return is_equal_approx(g[door].hp, 119.25), 2), "an axe bites, slowly (%.2f of 120)" % g[door].hp)
+	check(await until(func() -> bool: return a.log.any(func(l: String) -> bool: return "under attack" in l), 2), "and its owner hears of it")
+	r = await act(a, "upgrade", [0, 0, door])
+	check(not r[0] and "wait" in r[1], "a wall can't be mended while it is being struck")
+	# the owner's door, both ways
+	r = await act(a, "open", [0, 0, door])
+	check(r[0] and await until(func() -> bool: return g[door].get("open", false), 2), "it opens for its owner")
+	r = await act(a, "open", [0, 0, chest])
+	check(r[0], "and then the chest is in reach")
+	await go(a, px, pz, 5)
+	check(a.corrections == 0, "they walk in through it")
+	r = await act(a, "upgrade", [0, 0, rear])
+	check(r[0] and await until(func() -> bool: return g[rear].get("mat", 0) == 1 and g[rear].hp == 540.0 and a.inv("stone") == 52, 2), "stone makes the rear wall three times as strong (%d stone left)" % a.inv("stone"))
+	await act(a, "stash", [0, 0, chest, "shard", 5])
+	await go(a, px, pz - 3.0, 5)
+	await create_timer(0.3).timeout
+	r = await act(a, "open", [0, 0, door])
+	check(r[0] and await until(func() -> bool: return not g[door].get("open", true), 2), "and shut it behind them")
+	# powder
+	a.goal = [px + 9.0, pz - 9.0]
+	b.feet = null
+	await go(b, px + 5.0, pz - 3.0, 5)
+	await go(b, px + 5.0, pz + 5.0, 5)
+	await go(b, px, pz + 5.0, 5)
+	b.feet = deck
+	b.goal = [px, pz + 5.0]
+	await create_timer(0.3).timeout
+	var kx := px
+	var kz := pz + 2.7
+	r = await act(b, "build", ["keg", kx, w.height(kx, kz), kz, 0.0])
+	check(r[0], "a raider may set a keg on claimed land " + r[1])
+	var keg := func() -> String:
+		for id: String in g:
+			if g[id].t == "keg": return id
+		return ""
+	await until(func() -> bool: return keg.call() != "", 2)
+	await create_timer(0.35).timeout
+	r = await act(b, "hit", ["struct", 0, 0, keg.call()])
+	check(r[0] and await until(func() -> bool: return keg.call() == "", 2) and g[rear].hp == 540.0, "anyone can smash it before it goes off")
+	for i in 2:
+		r = await act(b, "build", ["keg", kx, w.height(kx, kz), kz, 0.0])
+		await until(func() -> bool: return keg.call() != "", 2)
+		await go(b, px, pz + 11.0, 4)
+		await until(func() -> bool: return keg.call() == "", 11)
+		await create_timer(0.2).timeout
+		if i == 0:
+			check(g.has(rear) and g[rear].hp < 300.0 and g.has(chest) and g[chest].hp == 120.0, "one keg cracks a stone wall (%.0f of 540), and what is behind it is unharmed" % (g[rear].hp if g.has(rear) else 0.0))
+			await go(b, px, pz + 5.0, 4)
+			await create_timer(0.3).timeout
+	check(not g.has(rear) and g.has(chest), "a second brings it down")
+	await go(b, px, pz + 3.0, 5)
+	await create_timer(0.3).timeout
+	b.last_box = {}
+	r = await act(b, "hit", ["struct", 0, 0, chest])
+	check(r[0], "and the raider is in")
+	# nobody home
+	var ls: float = g[left].hp
+	leave([a])
+	await create_timer(13.0).timeout
+	await go(b, px - 5.0, pz + 5.0, 5)
+	await go(b, px - 3.5, pz, 5)
+	await create_timer(0.35).timeout
+	r = await act(b, "hit", ["struct", 0, 0, left])
+	check(r[0] and await until(func() -> bool: return is_equal_approx(ls - g[left].hp, 0.75 * 0.35), 2), "with everyone away the house takes a third of the harm (%.2f)" % (ls - g[left].hp))
 	leave([b])
 
 ## What a hostile or unlucky client can do to a world.
@@ -522,6 +638,23 @@ func _audit() -> void:
 	b = bot("Bram")
 	check(await landed(b) and await until(func() -> bool: return b.s.me.get("hp", 999.0) < hp, 3), "and the blows count when you return")
 	leave([a, b])
+
+## The flattest dry building cell, clear of landmarks.
+func _flat_cell(clear := Cfg.COMMONS + 6.0) -> Vector2i:
+	var cell := Vector2i.ZERO
+	var flat := 1e9
+	for gz in range(6, 122, 2):
+		for gx in range(6, 122, 2):
+			var x := gx * 4.0 + 2.0
+			var z := gz * 4.0 + 2.0
+			if w.landmarks(Vector2i.ZERO).any(func(l: Dictionary) -> bool: return Vector2(x - l.x, z - l.z).length() < l.r + 12) or Cfg.from_spawn(x, z) < clear:
+				continue
+			var h := w.height(x, z)
+			var d := absf(w.height(x + 5, z) - h) + absf(w.height(x, z + 6) - h) + Vector2(x - 256, z - 256).length() * 0.004
+			if h > 2.0 and d < flat:
+				flat = d
+				cell = Vector2i(gx, gz)
+	return cell
 
 ## A z where the walk from x=430 to 610 stays on land.
 func _dry_line() -> float:

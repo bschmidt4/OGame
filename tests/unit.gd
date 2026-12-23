@@ -16,6 +16,7 @@ func _init() -> void:
 	check(Items.WORN.all(func(k: String) -> bool: return Items.SLOTS.has(Items.DEF[k].slot) and Items.RECIPES.any(func(r: Dictionary) -> bool: return r.out == k)), "everything that can be worn can be made")
 	check(Items.START.is_empty(), "people start with nothing")
 	_rivers()
+	_walls()
 	_looks()
 	_saves()
 	_fights()
@@ -139,6 +140,82 @@ func _rivers() -> void:
 			for lm: Dictionary in w.landmarks(Vector2i(i - 12, j - 12)):
 				if w.rivers.at(w, lm.x, lm.z)[0] < lm.r + 20.0: off += 1
 	check(off == 0, "no trees in the water, and no landmark flooded (%d)" % off)
+
+func _walls() -> void:
+	var w := WorldGen.new()
+	for far: int in [0, 750000000]:  # the same three billion metres out
+		var o := far * 4.0
+		var all := {}
+		var put := func(t: String, gx: int, gz: int, e: int, y: int, more := {}) -> String:
+			var s := {"t": t, "gx": gx + far, "gz": gz, "e": e, "y": y, "hp": 1.0}
+			s.merge(more)
+			all[Building.key(t, gx + far, gz, e, y)] = s
+			return Building.key(t, gx + far, gz, e, y)
+		put.call("foundation", 0, 0, 0, 20)
+		put.call("wall", 1, 0, 1, 20)
+		put.call("doorway", 0, 0, 0, 20)
+		put.call("window", 0, 1, 0, 20)
+		put.call("floor", 0, 0, 0, 26)
+		var see := func(ax: float, ay: float, az: float, bx: float, by: float, bz: float, body := false) -> bool:
+			return not Building.blocked(all, o + ax, ay, az, o + bx, by, bz, "", body)
+		check(not see.call(2.0, 11.5, 2.0, 6.0, 11.5, 2.0) and see.call(2.0, 14.0, 2.0, 6.0, 14.0, 2.0), "a wall blocks the view, and not above itself")
+		check(see.call(2.0, 11.0, -2.0, 2.0, 11.0, 2.0) and not see.call(3.5, 11.0, -2.0, 3.5, 11.0, 2.0), "a doorway is open in the middle only")
+		check(see.call(2.0, 11.6, 6.0, 2.0, 11.6, 2.0) and not see.call(2.0, 10.5, 6.0, 2.0, 10.5, 2.0), "a window lets a look through, not a leg")
+		check(not see.call(2.0, 14.0, 2.0, 2.0, 11.0, 2.0) and see.call(2.0, 14.0, 2.0, 2.0, 11.0, 2.0, true), "a floor hides what is under it")
+		var door: String = put.call("door", 0, 0, 0, 20, {"open": false})
+		check(not see.call(2.0, 11.0, -2.0, 2.0, 11.0, 2.0) and not see.call(2.0, 11.0, -0.2, 2.0, 11.0, 0.2, true), "a shut door closes it")
+		check(Building.reaches(all, o + 2.0, 11.5, -1.5, door), "and can itself be reached")
+		all[door].open = true
+		check(see.call(2.0, 11.0, -0.2, 2.0, 11.0, 0.2, true), "an open one lets people by")
+		check(Building.filled(all, o + 2.0, 8.5, 2.0) and not Building.filled(all, o + 2.0, 10.0, 2.0), "a raised floor can't be walked into from below")
+	# no step, long or short, from any side gets someone into a closed room, nor keeps them from walking round it
+	var cage: Node = load("res://server/region_server.gd").new()
+	for t: Array in [["foundation", 90, 90, 0], ["wall", 90, 90, 0], ["wall", 90, 90, 1], ["wall", 91, 90, 1], ["wall", 90, 91, 0]]:
+		cage.structs[Building.key(t[0], t[1], t[2], t[3], 20)] = {"t": t[0], "gx": t[1], "gz": t[2], "e": t[3], "y": 20, "hp": 1.0}
+	var got_in := 0
+	var kept_out := 0
+	for i in 4000:
+		var a := TAU * i / 4000.0 * 7.0
+		var r := 2.4 / maxf(absf(cos(a)), absf(sin(a)))
+		var p := {"x": 362.0 + cos(a) * r, "y": 10.0 + (i % 5) * 0.45, "z": 362.0 + sin(a) * r}
+		if not cage._walled(p, 362.0 + (w.rand01(i, 1, 3) - 0.5) * 3.8, 10.0, 362.0 + (w.rand01(i, 2, 3) - 0.5) * 3.8): got_in += 1
+		var b := a + 0.35  # on round the corner, a couple of metres at once
+		var r2 := 2.4 / maxf(absf(cos(b)), absf(sin(b)))
+		if cage._walled(p, 362.0 + cos(b) * r2, 10.0, 362.0 + sin(b) * r2): kept_out += 1
+	check(got_in == 0 and kept_out == 0, "4000 ways into a closed room, none works, and a late report on the way round it is fine (%d, %d)" % [got_in, kept_out])
+	cage.free()
+	# a wolf outside a house, and someone in it
+	var rs: Node = load("res://server/region_server.gd").new()
+	var g := Vector2(85, 91)
+	var ground := rs.world.height(g.x * 4 + 2, g.y * 4 + 2) as float
+	var y := ceili(ground * 2.0) + 1
+	rs.guests[7] = {"peer": 0, "x": g.x * 4 + 2.0, "y": y * 0.5, "z": g.y * 4 + 2.0}
+	var chase := func() -> float:  # how close it gets to the middle
+		rs.mobs.clear()
+		rs._spawn("wolf", g.x * 4 + 2.0, rs.world.height(g.x * 4 + 2.0, g.y * 4 - 7.0), g.y * 4 - 7.0)
+		var near := INF
+		for i in 80:
+			rs.frame += 1
+			rs._tick_mobs(0.0)
+			var m: Dictionary = rs.mobs.values()[0]
+			near = minf(near, Vector2(m.x - g.x * 4 - 2.0, m.z - g.y * 4 - 2.0).length())
+		return near
+	var free: float = chase.call()
+	rs.structs[Building.key("foundation", int(g.x), int(g.y), 0, y)] = {"t": "foundation", "gx": int(g.x), "gz": int(g.y), "e": 0, "y": y, "hp": 1.0}
+	var kept: float = chase.call()
+	check(free < 2.3 and kept > 2.3, "a wolf reaches someone in the open (%.1f m), and stays outside a house (%.1f m)" % [free, kept])
+	rs.free()
+	var s := {"t": "wall", "hp": 180.0}
+	var hits := func(k: String) -> int:
+		var n := Items.siege(s, Items.DEF[k].get("chop", 1), Items.DEF[k].get("mine", 1), Items.DEF[k].dmg)
+		return ceili(Items.full_hp(s) / n) if n > 0.0 else -1
+	check(hits.call("axe") == 240 and hits.call("iron_axe") == 120 and hits.call("ancient_blade") == -1, "wood takes 240 blows of a stone axe, and no sword gets through")
+	s["mat"] = 1
+	check(hits.call("pick") == 2160 and hits.call("iron_pick") == 720 and hits.call("iron_axe") == -1, "stone takes 720 of an iron pick")
+	s["mat"] = 2
+	check(hits.call("iron_pick") == -1 and ceili(Items.full_hp(s) / Items.BLAST) == 5, "iron takes five kegs and nothing else")
+	s.hp = Items.full_hp(s) * 0.5
+	check(Items.mend_cost(s) == {"iron": 1} and Items.next_tier({"t": "door"}) == 2 and Items.next_tier({"t": "chest"}) == -1, "mending costs half of what was lost")
 
 func _looks() -> void:
 	var fine := true

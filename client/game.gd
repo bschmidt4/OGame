@@ -191,6 +191,14 @@ func _welcomed(x: float, y: float, z: float) -> void:
 	view = WorldView.new()
 	view.session = session
 	add_child(view)
+	view.crumbled.connect(func(at: Vector3, mat: int) -> void:
+		var d := at.distance_to(player.position)
+		if d < 70.0:
+			view.content.add_child(Air.rubble(at + Vector3.UP, [Pieces.OAK, Pieces.ROCK, Pieces.STEEL][mat]))
+			sfx.play("fall", -5.0 - d * 0.3, randf_range(0.8, 1.0)))
+	view.swung.connect(func(at: Vector3) -> void:
+		var d := at.distance_to(player.position)
+		if d < 30.0: sfx.play("creak", -9.0 - d * 0.7, randf_range(0.9, 1.1)))
 	day.waters = [view.water.material_override, view.river_mat]
 	_quality(quality)
 	view.recentre(x, z)
@@ -311,6 +319,7 @@ func _process(dt: float) -> void:
 	if target_clock <= 0.0:  # walks every building nearby, so not every frame
 		target_clock = 0.1
 		target = _use_target() if spawned and piece == "" else {}
+		hud.aimed = _look_at_piece() if spawned else {}
 	hud.prompt = target.get("label", "")
 	_ghost()
 	hud.tick(dt)
@@ -498,6 +507,8 @@ func _event(m: Array) -> void:
 			if d < 50.0:
 				sfx.play("clink" if m[4] == "mine" else "thud", -6.0 - d * 0.5, randf_range(0.9, 1.1))
 				_burst(at, m[4])
+		"boom":
+			_boom(view.to_scene(m[1], m[2], m[3]))
 		"fell":
 			var k := "m%d,%d,%d" % [m[1], m[2], m[3]]
 			gone[k] = Time.get_ticks_msec()
@@ -510,6 +521,14 @@ func _event(m: Array) -> void:
 		"box":
 			hud.open_box(Vector2i(m[1], m[2]), m[3], m[4])
 			_capture(false)
+
+func _boom(at: Vector3) -> void:
+	var d := at.distance_to(player.position)
+	if d > 260.0:
+		return
+	sfx.play("boom", 2.0 - d * 0.14, randf_range(0.9, 1.05))
+	player.shake = maxf(player.shake, clampf(1.2 - d / 45.0, 0.0, 1.0))
+	view.content.add_child(Air.blast(at))
 
 func _burst(at: Vector3, kind: String) -> void:
 	var p := CPUParticles3D.new()
@@ -584,6 +603,29 @@ func _aim(reach: float) -> Dictionary:
 	var dir := -player.cam.global_basis.z
 	return player._ray(c, dir * (reach + c.distance_to(player.position + Vector3.UP * 1.4)), Player.SOLID)
 
+## The health of a built piece in view, while building, holding a tool, or when it has taken harm.
+func _look_at_piece() -> Dictionary:
+	var hit := _aim(5.0)
+	if not hit or not hit.collider.has_meta("struct"):
+		return {}
+	var m: Array = hit.collider.get_meta("struct")
+	var s: Dictionary = session.regions[m[0]].structs.get(m[1], {}) if session.regions.has(m[0]) else {}
+	if not s or not Items.BUILD.has(s.t):
+		return {}
+	var full := Items.full_hp(s)
+	var held: Dictionary = Items.DEF.get(session.me.held, {})
+	var hurt: bool = s.hp < full - 0.5
+	if not hurt and piece == "" and not (held.has("chop") or held.has("mine")):
+		return {}
+	var tip := ""
+	if hurt:
+		tip = "F mend: " + Items.label(Items.mend_cost(s))
+	elif Items.next_tier(s) > 0:
+		tip = "F strengthen: " + Items.label(Items.TIERS[Items.next_tier(s)].cost)
+	if s.t == "keg": tip = "Strike it to put it out"
+	var made: String = Items.TIERS[s.get("mat", 0)].name + " " if s.t in Items.GRID else ""
+	return {"name": (made + Items.BUILD[s.t].name.to_lower()).capitalize() if made else Items.BUILD[s.t].name, "hp": s.hp, "full": full, "tip": tip}
+
 func _use_target() -> Dictionary:
 	var here := player.position + Vector3.UP * 0.8
 	var best := {}
@@ -605,7 +647,7 @@ func _use_target() -> Dictionary:
 			continue
 		var m: Array = n.get_meta("struct")
 		var s: Dictionary = session.regions[m[0]].structs.get(m[1], {})
-		var label: String = {"chest": "Open the chest", "bed": "Rest here", "pack": "Search %s's pack" % s.get("by", "someone")}.get(s.get("t", ""), "")
+		var label: String = {"chest": "Open the chest", "bed": "Rest here", "door": "Shut the door" if s.get("open", false) else "Open the door", "pack": "Search %s's pack" % s.get("by", "someone")}.get(s.get("t", ""), "")
 		if label != "":
 			near = d
 			best = {"act": "open", "args": [m[0].x, m[0].y, m[1]], "label": label}
@@ -721,7 +763,7 @@ func _ghost() -> void:
 	ghost.rotation.y = WorldView.struct_yaw(plan.piece)
 	ghost.scale = Vector3.ONE * 1.01
 	ghost_mat.albedo_color = Color(0.35, 0.80, 1.0, 0.45) if plan.ok else Color(1.0, 0.32, 0.26, 0.42)
-	hud.hint = "%s: %s      click place   wheel choose   R turn   X demolish   F reinforce   B done" % [Items.BUILD[piece].name, Items.label(Items.BUILD[piece].cost)]
+	hud.hint = "%s: %s      click place   wheel choose   R turn   X demolish   F strengthen or mend   B done" % [Items.BUILD[piece].name, Items.label(Items.BUILD[piece].cost)]
 
 func _plan_piece() -> Dictionary:
 	var c := player.cam.global_position
@@ -742,6 +784,19 @@ func _plan_piece() -> Dictionary:
 	var all: Dictionary = session.regions[r].structs if session.regions.has(r) else {}
 	var ground := view.gen.height((gx + 0.5) * Cfg.CELL, (gz + 0.5) * Cfg.CELL)
 	var tries := []
+	if piece == "door":  # the doorway nearest to where we look
+		var best := {}
+		var off := 0.35
+		for id: String in all:
+			var s: Dictionary = all[id]
+			if s.t != "doorway" or all.has(Building.key("door", s.gx, s.gz, s.e, s.y)): continue
+			var q := Building.pos(s)
+			var to := view.to_scene(q[0], q[1] + 1.2, q[2]) - c
+			if to.length() > reach: continue
+			if to.normalized().distance_to(dir) < off:
+				off = to.normalized().distance_to(dir)
+				best = {"t": piece, "gx": s.gx, "gz": s.gz, "e": s.e, "y": s.y}
+		return {"piece": best, "ok": afford} if best else {}
 	if piece == "foundation":
 		var y := ceili(ground * 2.0) + 1
 		for v: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:

@@ -91,8 +91,8 @@ const LOOT := {
 
 ## Buildable pieces. "deploy" pieces stand freely; the rest snap to the grid.
 const BUILD := {
-	"foundation": {"name": "Foundation", "cost": {"wood": 6}, "hp": 250}, "wall": {"name": "Wall", "cost": {"wood": 4}, "hp": 180},
-	"doorway": {"name": "Doorway", "cost": {"wood": 4}, "hp": 180}, "window": {"name": "Window", "cost": {"wood": 4}, "hp": 180},
+	"foundation": {"name": "Foundation", "cost": {"wood": 6}, "hp": 750}, "wall": {"name": "Wall", "cost": {"wood": 4}, "hp": 180},
+	"doorway": {"name": "Doorway", "cost": {"wood": 4}, "hp": 180}, "door": {"name": "Door", "cost": {"wood": 6}, "hp": 120}, "window": {"name": "Window", "cost": {"wood": 4}, "hp": 180},
 	"floor": {"name": "Floor", "cost": {"wood": 4}, "hp": 150}, "stairs": {"name": "Stairs", "cost": {"wood": 5}, "hp": 150},
 	"roof": {"name": "Roof", "cost": {"wood": 4, "fiber": 2}, "hp": 150},
 	"campfire": {"name": "Campfire", "cost": {"wood": 6, "stone": 4}, "hp": 60, "deploy": true},
@@ -101,8 +101,45 @@ const BUILD := {
 	"chest": {"name": "Storage chest", "cost": {"wood": 12, "fiber": 4}, "hp": 120, "deploy": true},
 	"bed": {"name": "Bedroll", "cost": {"hide": 2, "fiber": 6}, "hp": 60, "deploy": true},
 	"totem": {"name": "Claim totem", "cost": {"wood": 20, "stone": 20}, "hp": 400, "deploy": true},
+	"keg": {"name": "Blast keg", "cost": {"wood": 8, "iron": 2, "shard": 2}, "hp": 20, "deploy": true},
 }
-const GRID := ["foundation", "wall", "doorway", "window", "floor", "stairs", "roof"]
+const GRID := ["foundation", "wall", "doorway", "door", "window", "floor", "stairs", "roof"]
+const STATIONS := ["campfire", "workbench", "furnace"]
+
+## What a piece is made of. Each step is stronger; only a blast gets through iron.
+const TIERS := [
+	{"name": "Wood", "hp": 1.0, "cost": {}}, {"name": "Stone", "hp": 3.0, "cost": {"stone": 8}}, {"name": "Iron", "hp": 8.0, "cost": {"iron": 4}},
+]
+const PURSE := {"wood": 20, "stone": 20, "iron": 6, "fiber": 8, "hide": 2, "shard": 2}  ## the most one repair or upgrade can cost
+const BLAST := 300.0        ## a keg: one wooden wall, two for stone, five for iron
+const FUSE := 8.0
+
+static func full_hp(s: Dictionary) -> float:
+	return BUILD[s.t].hp * TIERS[s.get("mat", 0)].hp if BUILD.has(s.t) else 1e9
+
+## The next material for a piece, or -1. Doors go from wood straight to iron.
+static func next_tier(s: Dictionary) -> int:
+	var m: int = s.get("mat", 0)
+	return -1 if s.t not in GRID or m == 2 else 2 if s.t == "door" else m + 1
+
+## What it takes to make a damaged piece whole again: half of what the damaged part cost.
+static func mend_cost(s: Dictionary) -> Dictionary:
+	var out := {}
+	var m: int = s.get("mat", 0)
+	var cost: Dictionary = TIERS[m].cost if m else BUILD[s.t].cost
+	for k: String in cost:
+		out[k] = ceili(cost[k] * 0.5 * clampf(1.0 - s.hp / full_hp(s), 0.0, 1.0))
+	return out
+
+## Damage one swing does to a built thing. Axes bite wood and picks bite stone, both slowly: a wooden
+## wall is about 90 seconds and three stone axes, a stone one five minutes with iron picks.
+static func siege(s: Dictionary, chop: int, mine: int, dmg: float) -> float:
+	if s.t not in GRID and s.t != "totem":
+		return dmg
+	match int(s.get("mat", 0)):
+		0: return chop * 0.375 if chop > 1 else 0.0
+		1: return 0.75 if mine > 2 else 0.25 if mine > 1 else 0.0
+	return 0.0
 
 static func has(inv: Dictionary, cost: Dictionary) -> bool:
 	for k: String in cost:

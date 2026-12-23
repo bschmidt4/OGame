@@ -50,6 +50,7 @@ var stamina_spent := false
 var wheel_show := 0.0
 var prompt := ""
 var hint := ""
+var aimed := {}  # the built piece being looked at: name, hp, full, tip
 var heading := 0.0
 var where := [0.0, 0.0]
 var temp := 15.0
@@ -452,6 +453,15 @@ func _paint() -> void:
 		paint.draw_style_box(_flat(PAPER, 5, 0), Rect2(p - Vector2(34, 17), Vector2(23, 23)))
 		paint.draw_string(f, p - Vector2(28, 0), "E", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.1, 0.12, 0.16))
 		paint.draw_string(f, p, prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, PAPER)
+	if aimed:
+		var mid := Vector2(sz.x * 0.5, sz.y * 0.5 - 92)
+		_text(paint, mid + Vector2(-150, -8), aimed.name, 14, PAPER, HORIZONTAL_ALIGNMENT_CENTER, 300)
+		var part := clampf(aimed.hp / aimed.full, 0.0, 1.0)
+		paint.draw_style_box(_flat(Color(INK, 0.7), 4, 0), Rect2(mid + Vector2(-62, 0), Vector2(124, 9)))
+		if part > 0.02:
+			paint.draw_style_box(_flat(Color(0.93, 0.36, 0.28).lerp(Color(0.56, 0.86, 0.46), part), 3, 0), Rect2(mid + Vector2(-60, 2), Vector2(120 * part, 5)))
+		if aimed.tip != "":
+			_text(paint, mid + Vector2(-200, 28), aimed.tip, 13, Color(PAPER, 0.8), HORIZONTAL_ALIGNMENT_CENTER, 400)
 	if hint != "":
 		_text(paint, Vector2(0, sz.y - 26), hint, 13, Color(PAPER, 0.75), HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 	if me.held != "":

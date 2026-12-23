@@ -226,3 +226,38 @@ func _build() -> void:
 	await wait(0.6)
 	await shot("build")
 	game.piece = ""
+
+
+## A meadow foot of a tall cliff, a brink to look out from, and a wide view of the range.
+func _cliff() -> void:
+	var best := [0.0, 0.0, 0.0, 0.0]
+	for i in 6000:
+		var x := 256.0 + (w.rand01(i, 1, 9) - 0.5) * 1500.0
+		var z := 256.0 + (w.rand01(i, 2, 9) - 0.5) * 1500.0
+		var h := w.raw_height(x, z)
+		if h < 3.0: continue
+		for k in 4:
+			var d := Vector2.from_angle(k * PI / 2 + 0.4)
+			var rise := w.raw_height(x + d.x * 45, z + d.y * 45) - h
+			if rise > best[0] and absf(w.raw_height(x + d.x * 18, z + d.y * 18) - h) < 4.0:
+				best = [rise, x, z, d.angle()]
+	print("cliff ", best)
+	await jump_to(best[1], best[2])
+	face(-best[3] - PI / 2, 0.14, 6.0)
+	await wait(0.6)
+	await shot("cliff")
+	var d := Vector2.from_angle(best[3])
+	for i in range(80, 10, -1):  # back up to the brink
+		if w.raw_height(best[1] + d.x * i, best[2] + d.y * i) > w.raw_height(best[1] + d.x * 80, best[2] + d.y * 80) - 3.0: continue
+		await jump_to(best[1] + d.x * (i + 6), best[2] + d.y * (i + 6))
+		break
+	face(-best[3] + PI / 2, -0.16, 6.0)
+	await wait(0.6)
+	await shot("brink")
+
+func _range() -> void:
+	await jump_to(256, 256)
+	for k in 4:
+		face(0.85 + k * PI / 2, -0.06, 6.0)
+		await wait(0.4)
+		await shot("range%d" % k)

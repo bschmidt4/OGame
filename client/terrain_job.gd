@@ -1,12 +1,13 @@
 class_name TerrainJob
 ## Runs on worker threads: turns a square of the world into mesh arrays and placements.
 
-const N := 33  # vertices per side at every level of detail
+const N := 65  # vertices per side at every level of detail
 
 static func tile(w: WorldGen, x0: float, z0: float, size: int) -> Dictionary:
 	var step := size / float(N - 1)
 	var g := w.height_grid(x0 - step, z0 - step, step, N + 2)
 	var cl := _climate_grid(w, x0, z0, size)
+	var dirt := _dirt(w, x0, z0, step, N) if size <= 256 else PackedFloat32Array()
 	var v := PackedVector3Array()
 	var nm := PackedVector3Array()
 	var col := PackedColorArray()
@@ -22,7 +23,10 @@ static func tile(w: WorldGen, x0: float, z0: float, size: int) -> Dictionary:
 			var o := j * N + i
 			v[o] = Vector3(i * step, h, j * step)
 			nm[o] = n
-			col[o] = WorldGen.ground_color(_lerp_grid(cl, i / float(N - 1), j / float(N - 1)), h, n.y)
+			var ck := _lerp_grid(cl, i / float(N - 1), j / float(N - 1))
+			var worn := dirt[o] if dirt else 0.0
+			col[o] = WorldGen.ground_color(ck, h, maxf(worn, WorldGen.scree(n.y, worn)))
+			col[o].a = WorldGen.rock_kind(ck, h)
 	var idx := PackedInt32Array()
 	for j in N - 1:
 		for i in N - 1:
@@ -54,19 +58,55 @@ static func tile(w: WorldGen, x0: float, z0: float, size: int) -> Dictionary:
 		for t in top:
 			faces[t] = v[idx[t]]
 		out["faces"] = faces
-	if size <= 256:
-		var props := {}  # kind -> [[key, Transform3D]]
+	# fire lakes: a level sheet wherever volcanic ground dips below it
+	if WorldGen.ashen(_lerp_grid(cl, 0.5, 0.5)) > 0.0 or range(25).any(func(i: int) -> bool: return WorldGen.ashen(cl[i]) > 0.3):
+		var fire := PackedVector3Array()
+		for j in N - 1:
+			for i in N - 1:
+				var o := j * N + i
+				if minf(minf(v[o].y, v[o + 1].y), minf(v[o + N].y, v[o + N + 1].y)) < Cfg.LAVA and WorldGen.ashen(_lerp_grid(cl, i / float(N - 1), j / float(N - 1))) > 0.45:
+					var a := Vector3(i * step, Cfg.LAVA, j * step)
+					var r := Vector3(step, 0, 0)
+					var d := Vector3(0, 0, step)
+					fire.append_array([a, a + r, a + r + d, a, a + r + d, a + d])
+		if fire:
+			out["fire"] = fire
+	if size <= 512:
+		var far := size > 128
+		var props := {}  # model -> [[key, Transform3D, Color]], or a MultiMesh buffer when far
 		var n := size / Cfg.CHUNK
 		var c := Vector2i(floori(x0 / Cfg.CHUNK), floori(z0 / Cfg.CHUNK))
 		for j in n:
 			for i in n:
 				for p: Dictionary in w.nodes(c.x + i, c.y + j):
-					if size > 128 and p.kind in ["berry", "mushroom", "flax"]:
+					if far and p.kind not in Foliage.FAR:
 						continue
-					var bs := Basis(Vector3.UP, p.rot).scaled(Vector3.ONE * p.s)
-					props.get_or_add(p.kind, []).append(["%d,%d,%d" % [c.x + i, c.y + j, p.i], Transform3D(bs, Vector3(p.x - x0, p.y - 0.05, p.z - z0))])
+					var t := Transform3D(Basis(Vector3.UP, p.rot).scaled(Vector3.ONE * p.s), Vector3(p.x - x0, p.y - 0.05, p.z - z0))
+					var ck := _lerp_grid(cl, clampf(t.origin.x / size, 0, 1), clampf(t.origin.z / size, 0, 1))
+					var col1 := Color.WHITE
+					if p.kind in ["rock", "ore", "boulder", "dome"]:
+						col1 = Color(WorldGen.ground_color(ck, p.y), WorldGen.rock_kind(ck, p.y))
+					elif p.kind not in ["cactus", "palm", "snag", "glowcap"]:  # no two trees quite the same, and snow settles on them
+						var k := fposmod(p.rot * 7.3, 1.0)
+						col1 = Color(0.86 + 0.22 * k, 0.90 + 0.12 * k, 0.86).lerp(Color(2.2, 2.0, 3.2), WorldGen.snowiness(ck, p.y) * 0.45).lerp(Color(0.16, 0.72, 1.35), WorldGen.gloaming(ck) * 0.8)
+					var m := Foliage.variant(p.kind, p.rot)
+					if far:
+						if not props.has(m): props[m] = PackedFloat32Array()
+						var b := t.basis
+						props[m].append_array([b.x.x, b.y.x, b.z.x, t.origin.x, b.x.y, b.y.y, b.z.y, t.origin.y, b.x.z, b.y.z, b.z.z, t.origin.z, col1.r, col1.g, col1.b, col1.a])
+					else:
+						props.get_or_add(m, []).append(["%d,%d,%d" % [c.x + i, c.y + j, p.i], t, col1])
 		out["props"] = props
+		out["far"] = far
 	return out
+
+## Worn, sandy patches: 0..1 over a grid.
+static func _dirt(w: WorldGen, x0: float, z0: float, step: float, n: int) -> PackedFloat32Array:
+	var a := w._noise_grid(x0, z0, step, n, 52.0, 61)
+	var b := w._noise_grid(x0, z0, step, n, 9.0, 62)
+	for i in a.size():
+		a[i] = smoothstep(0.40, 0.56, a[i] + b[i] * 0.3)
+	return a
 
 static func _climate_grid(w: WorldGen, x0: float, z0: float, size: int) -> PackedVector2Array:
 	var out := PackedVector2Array()
@@ -83,16 +123,29 @@ static func _lerp_grid(g: PackedVector2Array, u: float, t: float) -> Vector2:
 	return a.lerp(g[j * 5 + i + 5].lerp(g[j * 5 + i + 6], fx), t * 4.0 - j)
 
 const PATCH := 32
-const G := 17
+const G := 33
+const CLUMP := 1.6
 
-## A 32 m patch of grass: a MultiMesh buffer (12 transform floats and 4 colour floats each).
-static func grass(w: WorldGen, x0: float, z0: float, count: int) -> PackedFloat32Array:
-	var g := w.height_grid(x0, z0, 2.0, G)
+## A 32 m patch of ground cover: MultiMesh buffers by kind (12 transform and 4 colour floats each).
+static func grass(w: WorldGen, x0: float, z0: float, count: int) -> Dictionary:
+	var g := w.height_grid(x0, z0, 1.0, G)
+	var dirt := _dirt(w, x0, z0, 1.0, G)
 	var cl := _climate_grid(w, x0, z0, PATCH)
 	var lms := w.landmarks(Cfg.region_of(x0 + 1.0, z0 + 1.0))
-	var buf := PackedFloat32Array()
+	var out := {}
+	for k: String in ["grass", "clover", "bloom", "gleam", "fern", "fallen"]:
+		out[k] = PackedFloat32Array()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = w.hash2(int(x0), int(z0), 55)
+	# clumps: scattered centres, and every tuft takes after the one nearest to it
+	var cn := int(PATCH / CLUMP) + 2
+	var cc := PackedVector2Array()
+	var ch := PackedInt64Array()
+	for j in cn:
+		for i in cn:
+			var hs := w.hash2(int(x0 / CLUMP) + i - 1, int(z0 / CLUMP) + j - 1, 56)
+			cc.append(Vector2((i - 1 + float(hs & 0xFFF) / 4096.0) * CLUMP, (j - 1 + float((hs >> 12) & 0xFFF) / 4096.0) * CLUMP))
+			ch.append(hs >> 24)
 	for n in count:
 		var u := rng.randf()
 		var t := rng.randf()
@@ -105,33 +158,83 @@ static func grass(w: WorldGen, x0: float, z0: float, count: int) -> PackedFloat3
 		var fx := gx - i
 		var fz := gz - j
 		var a := g[j * G + i]; var b := g[j * G + i + 1]; var c := g[(j + 1) * G + i]; var d := g[(j + 1) * G + i + 1]
-		var h := lerpf(lerpf(a, b, fx), lerpf(c, d, fx), fz)
-		var sx := (b - a) * 0.5
-		var sz := (c - a) * 0.5
+		# the same two triangles the terrain mesh uses, so roots sit exactly on it
+		var h: float
+		if (i + j) & 1:
+			h = a + (b - a) * fx + (c - a) * fz if fx + fz < 1.0 else d + (c - d) * (1.0 - fx) + (b - d) * (1.0 - fz)
+		else:
+			h = a + (b - a) * fx + (d - b) * fz if fx > fz else a + (d - c) * fx + (c - a) * fz
+		var sx := b - a
+		var sz := c - a
 		var ny := 1.0 / sqrt(1.0 + sx * sx + sz * sz)
-		if h < 1.8 or ny < 0.80:
+		if h < 1.8 or ny < 0.77:
 			continue
 		var x := x0 + u * PATCH
 		var z := z0 + t * PATCH
 		var bare := false
 		for lm: Dictionary in lms:
-			var r: float = lm.r * (0.62 if lm.type in ["ruins", "camp"] else 0.9 if lm.type == "tower" else 0.75)
+			var r: float = lm.r * (0.62 if lm.type in ["ruins", "camp", "abbey"] else 0.9 if lm.type == "tower" else 0.75)
 			if absf(x - lm.x) < r and absf(z - lm.z) < r:
-				bare = true
-		if bare:
+				bare = lm.type not in ["ruins", "abbey"] or roll > 0.16
+		if bare or maxf(dirt[j * G + i], WorldGen.scree(ny, dirt[j * G + i])) > 0.25 + roll * 0.5:
 			continue
 		var ck := _lerp_grid(cl, u, t)
-		var cold := ck.x - maxf(h - 40.0, 0.0) / 120.0
-		var lush := 1.0 - smoothstep(0.26, 0.40, ck.x) * smoothstep(0.18, 0.05, ck.y)
-		lush *= 1.0 - smoothstep(-0.36, -0.48, cold)
+		var snow := WorldGen.snowiness(ck, h)
+		var gloam := WorldGen.gloaming(ck)
+		var lush := 1.0 - WorldGen.sandy(ck) * 0.985 - WorldGen.ashen(ck) * 0.96
+		if h < Cfg.LAVA + 7.0 and WorldGen.ashen(ck) > 0.05:  # nothing grows beside the fire
+			lush *= smoothstep(Cfg.LAVA + 1.5, Cfg.LAVA + 7.0, h) * 0.4
+		lush *= 1.0 - snow * 0.90
 		if roll > lush:
 			continue
-		# meadows ripple between short turf and tall grass
-		var s := 0.55 + 0.4 * roll + 0.55 * maxf(0.0, sin(x * 0.11) * sin(z * 0.13 + 1.0))
-		var col := WorldGen.ground_color(ck, h, ny)
-		if n % 9 == 0:  # dry stalks among the green
-			col = col.lerp(Color(0.80, 0.74, 0.42), 0.45)
+		var at := Vector2(u * PATCH, t * PATCH)
+		var ci := int(at.x / CLUMP)
+		var cj := int(at.y / CLUMP)
+		var best := 1e9
+		var who := 0
+		for k in 9:
+			var q := (cj + k / 3) * cn + ci + k % 3
+			if q < cc.size():
+				var e := cc[q].distance_squared_to(at)
+				if e < best:
+					best = e
+					who = q
+		var trait_ := ch[who]
+		var tall := 0.72 + 0.55 * float(trait_ & 0xFF) / 255.0
+		var lean := Vector2.from_angle(float((trait_ >> 8) & 0xFF) / 255.0 * TAU) * 0.22 - (cc[who] - at).normalized() * minf(sqrt(best), 1.0) * 0.12
+		var s := tall * (0.70 + 0.30 * fposmod(roll * 7.0, 1.0)) + 0.45 * maxf(0.0, sin(x * 0.11) * sin(z * 0.13 + 1.0))
+		var col := WorldGen.ground_color(ck, h) * (0.92 + 0.16 * float((trait_ >> 16) & 0xFF) / 255.0)
+		var kind := "grass"
+		if snow < 0.3 and lush > 0.6 and n % 23 == 0:
+			var v := fposmod(roll * 91.0, 1.0)
+			var drift := sin(x * 0.17 + 2.0) * sin(z * 0.15) + sin(x * 0.05 - z * 0.07)
+			s = 0.8 + 0.5 * v
+			if gloam > 0.4 and v < 0.45:
+				kind = "gleam"
+				col = Color(0.35, 0.85, 1.0) if v < 0.3 else Color(0.55, 1.0, 0.75)
+			elif ck.y > 0.14 and v < 0.42:
+				kind = "fern"
+				col = Color(0.36, 0.58, 0.20).lerp(Color(0.52, 0.70, 0.26), v * 2.0).lerp(Color(0.10, 0.50, 0.46), gloam)
+			elif ck.x < -0.12 and v < 0.8:
+				kind = "fallen"
+				col = [Color(0.92, 0.42, 0.12), Color(0.86, 0.62, 0.18), Color(0.70, 0.24, 0.12)][int(v * 97.0) % 3]
+			elif ck.y > 0.14 and v < 0.55:
+				kind = "fallen"
+				col = Color(0.80, 0.34, 0.12)
+			elif drift > 0.55:
+				kind = "bloom"
+				col = Color(0.42, 0.56, 1.0) if v < 0.72 else Color(1.0, 0.98, 0.94)
+			else:
+				kind = "clover"
+				col = col.lerp(Color(0.36, 0.66, 0.22), 0.6)
+		elif snow > 0.3:
+			col = Color(0.86, 0.86, 0.97) if n % 3 else Color(0.74, 0.70, 0.88)
+			s *= 0.9
+		elif n % 11 == 0:  # dry stalks among the green
+			col = col.lerp(Color(0.80, 0.74, 0.36), 0.4)
+		if kind != "grass":
+			lean = Vector2.ZERO
 		var cs := cos(turn) * s
 		var sn := sin(turn) * s
-		buf.append_array([cs, 0.0, sn, u * PATCH, 0.0, s, 0.0, h - 0.04, -sn, 0.0, cs, t * PATCH, col.r, col.g, col.b, 1.0])
-	return buf
+		out[kind].append_array([cs, lean.x * s, sn, u * PATCH, 0.0, s, 0.0, h - 0.03, -sn, lean.y * s, cs, t * PATCH, col.r, col.g, col.b, 1.0])
+	return out

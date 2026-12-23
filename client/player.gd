@@ -19,7 +19,7 @@ var pivot := Node3D.new()
 var cam := Camera3D.new()
 var yaw := 0.0
 var pitch := -0.18
-var zoom := 5.2
+var zoom := 5.6
 var mode := Avatar.IDLE   # reported to others as the animation
 var climbing := false
 var gliding := false
@@ -56,9 +56,9 @@ func _ready() -> void:
 	add_child(avatar)
 	pivot.top_level = true
 	add_child(pivot)
-	cam.fov = 62
+	cam.fov = 58
 	cam.near = 0.08
-	cam.far = 2600
+	cam.far = 5200
 	pivot.add_child(cam)
 	cam.make_current()
 
@@ -270,5 +270,5 @@ func update_camera(dt: float) -> void:
 	if hit:
 		want = maxf(pivot.position.distance_to(hit.position) - 0.3, 0.5)
 	cam.position.z = want if want < cam.position.z else lerpf(cam.position.z, want, 1.0 - exp(-dt * 5.0))
-	cam.fov = lerpf(cam.fov, 70.0 if mode in [Avatar.SPRINT, Avatar.GLIDE] else 62.0, 1.0 - exp(-dt * 4.0))
+	cam.fov = lerpf(cam.fov, 70.0 if mode in [Avatar.SPRINT, Avatar.GLIDE] else 58.0, 1.0 - exp(-dt * 4.0))
 	avatar.visible = cam.position.z > 0.9

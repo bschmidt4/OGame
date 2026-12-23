@@ -5,6 +5,7 @@ extends Node3D
 var sun := DirectionalLight3D.new()
 var env := Environment.new()
 var sky := ShaderMaterial.new()
+var water: ShaderMaterial  ## lent by the world view, to mirror the sky
 
 func _ready() -> void:
 	sky.shader = preload("res://client/shaders/sky.gdshader")
@@ -15,22 +16,26 @@ func _ready() -> void:
 	s.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	env.sky = s
 	env.background_mode = Environment.BG_SKY
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 0.35  # the sky lights what faces it; the rest is ours to tint
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_white = 5.0
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX  # keeps hues true where ACES bleaches them
+	env.tonemap_agx_contrast = 1.30
+	env.tonemap_agx_white = 9.0
+	env.tonemap_exposure = 1.18
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin = 40.0
-	env.fog_depth_end = 2100.0
-	env.fog_depth_curve = 0.75
+	env.fog_depth_begin = 60.0
+	env.fog_depth_end = 3600.0
+	env.fog_depth_curve = 0.62
 	env.fog_sky_affect = 0.0
+	env.fog_aerial_perspective = 0.25
 	env.glow_enabled = true
 	env.glow_intensity = 0.55
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 1.15
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 0.94
+	env.adjustment_saturation = 1.24
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -40,10 +45,32 @@ func _ready() -> void:
 	sun.shadow_blur = 1.2
 	add_child(sun)
 
+const LEVELS := ["low", "medium", "high", "ultra"]
+
+## low: bare. medium: contact shadows. high: bounced light as well. ultra: light through the air.
+func set_quality(q: int) -> void:
+	env.ssao_enabled = q >= 1
+	env.ssao_radius = 1.4
+	env.ssao_intensity = 2.2
+	env.ssao_light_affect = 0.12
+	env.ssil_enabled = q >= 2
+	env.ssil_radius = 6.0
+	env.ssil_intensity = 0.8
+	env.volumetric_fog_enabled = q >= 3
+	env.volumetric_fog_density = 0.004
+	env.volumetric_fog_anisotropy = 0.65
+	env.volumetric_fog_length = 160.0
+	env.volumetric_fog_sky_affect = 0.0
+	env.volumetric_fog_ambient_inject = 0.15
+	sun.directional_shadow_max_distance = [110.0, 170.0, 230.0, 300.0][q]
+	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM, true, 0.5, 2, 60.0, 260.0)
+	RenderingServer.environment_set_ssil_quality(RenderingServer.ENV_SSIL_QUALITY_MEDIUM, true, 0.5, 4, 60.0, 260.0)
+
 static func _mix(a: Color, b: Color, k: float) -> Color:
 	return a.lerp(b, clampf(k, 0, 1))
 
-func update(t: float, cold: float) -> void:
+## land: how much of each stranger land surrounds the player (see WorldGen.sandy, ashen, gloaming).
+func update(t: float, cold: float, sand := 0.0, ash := 0.0, gloam := 0.0) -> void:
 	var a := (t - 0.25) * TAU  # 0.25 sunrise, 0.5 noon, 0.75 sunset
 	var dir := Vector3(cos(a), sin(a), 0.42).normalized()
 	var up := dir.y
@@ -53,19 +80,37 @@ func update(t: float, cold: float) -> void:
 	var l := dir if up > -0.06 else -dir
 	sun.look_at_from_position(Vector3.ZERO, -l, Vector3.UP if absf(l.y) < 0.99 else Vector3.RIGHT)
 	sun.light_color = _mix(_mix(Color(1.0, 0.95, 0.84), Color(1.0, 0.66, 0.36), dusk), Color(0.55, 0.68, 1.0), night)
-	sun.light_energy = lerpf(0.30, 1.18, day) * lerpf(1.0, 0.55, smoothstep(0.09, 0.0, absf(up + 0.03)))
+	sun.light_energy = lerpf(0.30, 1.10, day) * lerpf(1.0, 0.55, smoothstep(0.09, 0.0, absf(up + 0.03)))
 	var zen := _mix(_mix(Color(0.05, 0.08, 0.20), Color(0.24, 0.53, 0.86), day), Color(0.36, 0.40, 0.66), dusk * 0.7)
 	var hor := _mix(_mix(Color(0.12, 0.18, 0.34), Color(0.74, 0.88, 0.94), day), Color(1.0, 0.68, 0.45), dusk * 0.8)
 	hor = _mix(hor, Color(0.88, 0.91, 0.96), cold * 0.5 * day)
+	var haze := _mix(hor, _mix(zen, Color(0.50, 0.68, 0.90), 0.6), 0.55 * day * (1.0 - dusk * 0.7))
+	var amb := _mix(_mix(Color(0.26, 0.34, 0.60), Color(0.66, 0.78, 0.92), day), Color(0.80, 0.62, 0.66), dusk * 0.5)
+	var lit := lerpf(0.25, 1.0, day)
+	var air := {Color(0.96, 0.86, 0.60): sand * 0.75, Color(0.86, 0.66, 0.30): ash * 0.85, Color(0.10, 0.30, 0.34): gloam * 0.88}
+	for c: Color in air:
+		var k: float = air[c]
+		var c1 := c * lit
+		haze = _mix(haze, c1, k)
+		hor = _mix(hor, c1, k)
+		zen = _mix(zen, c1.lerp(Color(0.62, 0.70, 0.66) * lit, 0.45) if c.r > 0.5 else c1 * 0.7, k * 0.85)
+		amb = _mix(amb, c1.lightened(0.25), k * 0.6)
+	sun.light_energy *= 1.0 - 0.62 * gloam
+	sun.light_color = _mix(sun.light_color, Color(0.55, 0.85, 0.95), gloam * 0.7)
+	env.fog_depth_end = 3600.0 * (1.0 - 0.55 * sand) * (1.0 - 0.62 * ash) * (1.0 - 0.80 * gloam)
+	env.fog_depth_begin = 60.0 * (1.0 - gloam * 0.8)
 	sky.set_shader_parameter("sun_dir", dir)
+	if water:
+		water.set_shader_parameter("zenith", zen)
+		water.set_shader_parameter("horizon", hor)
 	sky.set_shader_parameter("zenith", zen)
 	sky.set_shader_parameter("horizon", hor)
 	sky.set_shader_parameter("sun_color", sun.light_color)
 	sky.set_shader_parameter("night", night)
-	sky.set_shader_parameter("cloud_light", lerpf(0.22, 1.05, day))
-	env.ambient_light_color = _mix(_mix(Color(0.26, 0.34, 0.60), Color(0.66, 0.78, 0.95), day), Color(0.80, 0.62, 0.66), dusk * 0.5)
-	env.ambient_light_energy = lerpf(0.46, 0.60, day)
-	env.fog_light_color = hor
+	sky.set_shader_parameter("cloud_light", lerpf(0.22, 1.05, day) * (1.0 - 0.6 * gloam))
+	env.ambient_light_color = amb
+	env.ambient_light_energy = lerpf(0.50, 0.86, day)
+	env.fog_light_color = haze  # blue long before it is white, so ranges stand in layers
 	env.fog_light_energy = 1.0
 	env.fog_sun_scatter = 0.12 * day
-	env.fog_density = 0.92
+	env.fog_density = 0.86

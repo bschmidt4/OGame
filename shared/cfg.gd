@@ -1,8 +1,9 @@
 class_name Cfg
 ## Constants every process must agree on. Bump PROTO when messages change.
 
-const PROTO := 1
+const PROTO := 2
 const SEED := 20261223
+const TERRAIN := 2           ## bump when the generator changes shape: saved buildings would float
 const REGION := 512          ## metres per region side; each region is one server
 const CHUNK := 64            ## metres per terrain chunk (8x8 chunks per region)
 const INTEREST := 160.0      ## how far a client sees entities, and links to neighbours
@@ -11,6 +12,7 @@ const COORD_PORT := 7700     ## public; COORD_PORT+1 is the servers-only link
 const REGION_PORTS := 7710   ## first region port
 const REGION_PORT_COUNT := 400
 const WATER := 0.0
+const LAVA := 30.0          ## level of the fire lakes; only volcanic ground ever dips below it
 const DAY := 1440.0          ## seconds per in-game day
 const CELL := 4.0            ## building grid
 const STOREY := 3.0

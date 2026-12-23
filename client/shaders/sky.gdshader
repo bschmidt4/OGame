@@ -25,14 +25,18 @@ void sky() {
 		c = mix(c, vec3(0.92, 0.95, 1.0), smoothstep(0.9982, 0.9987, m) * night);
 		c += vec3(0.25, 0.35, 0.55) * pow(max(m, 0.0), 40.0) * night * 0.5;
 	}
-	// painted cumulus: flat undersides, bright tops
-	if (d.y > 0.015) {
-		vec2 uv = d.xz / (d.y + 0.16) * 0.11 + TIME * 0.0009;
-		float n = texture(paint, uv).r * 0.62 + texture(paint, uv * 2.7 + 0.3).r * 0.26 + texture(paint, uv * 7.0).r * 0.12;
-		float n2 = texture(paint, uv + sun_dir.xz * 0.018).r * 0.62 + texture(paint, uv * 2.7 + 0.3 + sun_dir.xz * 0.03).r * 0.26 + 0.06;
-		float cov = smoothstep(0.53, 0.60, n) * smoothstep(0.015, 0.14, d.y);
-		vec3 cloud = mix(mix(horizon, zenith, 0.35) * 0.9, vec3(1.0, 0.985, 0.95) * cloud_light, smoothstep(-0.03, 0.05, n - n2 + 0.02));
-		c = mix(c, cloud, cov * mix(0.92, 0.35, night));
+	// wind-drawn cloud: soft banks low down, torn wisps above
+	if (d.y > 0.0) {
+		vec2 uv = d.xz / (d.y + 0.22) * 0.13 + TIME * 0.0009;
+		vec2 warp = (texture(paint, uv * 1.3).rg - 0.5) * 0.035;
+		vec2 st = vec2(uv.x * 0.62 + uv.y * 0.35, uv.y * 1.25 - uv.x * 0.45) + warp;
+		float n = texture(paint, st).r * 0.55 + texture(paint, st * 2.6 + 0.3).r * 0.28 + texture(paint, st * 7.0 + warp).r * 0.17;
+		vec2 toward = sun_dir.xz * 0.03;
+		float n2 = texture(paint, st + toward).r * 0.55 + texture(paint, st * 2.6 + 0.3 + toward).r * 0.28 + 0.085;
+		float cov = smoothstep(0.49, 0.78, n) * smoothstep(0.0, 0.16, d.y);
+		vec3 shade = mix(mix(horizon, zenith, 0.45), vec3(0.62, 0.68, 0.76) * cloud_light, 0.45);
+		vec3 cloud = mix(shade, mix(vec3(1.0, 0.985, 0.96), sun_color, 0.35) * cloud_light, smoothstep(-0.07, 0.08, n - n2 + 0.015));
+		c = mix(c, cloud, cov * mix(0.88, 0.35, night));
 	}
 	COLOR = c;
 }

@@ -1,5 +1,6 @@
 class_name Meshes
-## All models are built in code: soft low-poly shapes with painted vertex colours.
+## Shared modelling tools, buildings and items. Everything is built in code; trees, rocks
+## and undergrowth live in Foliage.
 
 static var _cache := {}
 static var _mats := {}
@@ -33,24 +34,20 @@ static func toon(name: String, opts := {}) -> ShaderMaterial:
 
 static func plain() -> ShaderMaterial: return toon("plain")
 static func glowing() -> ShaderMaterial: return toon("glow", {"glow": 2.2, "rim": 0.0})
-static func masonry() -> ShaderMaterial: return toon("masonry", {"course": Vector2(1.5, 0.8), "paint_amount": 0.26, "paint_scale": 0.16, "local_space": true, "rim": 0.2})
+static func masonry() -> ShaderMaterial: return toon("masonry", {"moss": 0.8, "weather": 0.85, "course": Vector2(1.5, 0.8), "paint_amount": 0.34, "paint_scale": 0.16, "local_space": true, "rim": 0.2})
 static func carved() -> ShaderMaterial: return toon("carved", {"paint_amount": 0.26, "paint_scale": 0.3, "local_space": true, "rim": 0.25})
 static func timber() -> ShaderMaterial: return toon("timber", {"course": Vector2(0, 0.38), "paint_amount": 0.3, "paint_scale": 0.3, "local_space": true, "rim": 0.2})
-static func leafy() -> ShaderMaterial: return toon("leafy", {"paint_amount": 0.5, "paint_scale": 0.09, "local_space": true, "rim": 0.55, "sway": 0.14})
 
 # ---------------------------------------------------------------- primitives
 
 static func blob(st: SurfaceTool, c: Vector3, r: Vector3, col: Color, rough := 0.12, detail := 2, seed_ := 0, flat := false) -> void:
-	var key := "ico%d" % detail
-	if not _cache.has(key):
-		_cache[key] = _ico(detail)
-	var ico: Array = _cache[key]
-	var vs: PackedVector3Array = ico[0]
+	var ball := ico(detail)
+	var vs: PackedVector3Array = ball[0]
 	var out := PackedVector3Array()
 	for v in vs:
 		var k := 1.0 + rough * (sin(v.x * 5.1 + seed_) + sin(v.y * 4.3 + seed_ * 1.7) + sin(v.z * 5.7 + seed_ * 2.3)) * 0.6
 		out.append(c + v * r * k)
-	var idx: PackedInt32Array = ico[1]
+	var idx: PackedInt32Array = ball[1]
 	for t in range(0, idx.size(), 3):
 		var fn := Vector3.ZERO
 		if flat:
@@ -61,6 +58,12 @@ static func blob(st: SurfaceTool, c: Vector3, r: Vector3, col: Color, rough := 0
 			st.set_color(Color(col.r * sh, col.g * sh, col.b * sh))
 			st.set_normal(fn if flat else (vs[i] / r).normalized())
 			st.add_vertex(out[i])
+
+static func ico(detail: int) -> Array:
+	var key := "ico%d" % detail
+	if not _cache.has(key):
+		_cache[key] = _ico(detail)
+	return _cache[key]
 
 static func _ico(detail: int) -> Array:
 	var t := (1.0 + sqrt(5.0)) / 2.0
@@ -118,6 +121,45 @@ static func box(st: SurfaceTool, t: Transform3D, s: Vector3, col: Color) -> void
 			for i in [0, 2, 1, 0, 3, 2]:
 				st.set_color(col); st.set_normal(wn); st.add_vertex(c[i])
 
+## A convex polygon given counter-clockwise, extruded about z = 0. Returns its corners.
+static func hull(st: SurfaceTool, t: Transform3D, poly: Array, depth: float, col: Color) -> PackedVector3Array:
+	var pts := PackedVector3Array()
+	var n := poly.size()
+	for z: float in [depth * 0.5, -depth * 0.5]:
+		for p: Vector2 in poly:
+			pts.append(Vector3(p.x, p.y, z))
+	var tri := func(a: int, b: int, c: int) -> void:
+		var nm: Vector3 = (t.basis * (pts[c] - pts[a]).cross(pts[b] - pts[a])).normalized()
+		for i: int in [a, b, c]:
+			st.set_color(col); st.set_normal(nm); st.add_vertex(t * pts[i])
+	for i in range(1, n - 1):
+		tri.call(0, i + 1, i)
+		tri.call(n, n + i, n + i + 1)
+	for i in n:
+		var j := (i + 1) % n
+		tri.call(i, j, n + j)
+		tri.call(i, n + j, n + i)
+	return pts
+
+## An n-sided pillar standing on its origin, narrowing to `top` of its width (0 for a spire).
+static func prism(st: SurfaceTool, t: Transform3D, s: Vector3, n: int, top: float, col: Color) -> PackedVector3Array:
+	var pts := PackedVector3Array()
+	for i in n:
+		var a := TAU * i / n
+		var a2 := TAU * (i + 1) / n
+		var p := Vector3(cos(a) * s.x * 0.5, 0, sin(a) * s.z * 0.5)
+		var q := Vector3(cos(a2) * s.x * 0.5, 0, sin(a2) * s.z * 0.5)
+		var up := Vector3(0, s.y, 0)
+		var p1 := p * top + up
+		var q1 := q * top + up
+		pts.append_array([p, p1])
+		var tris := [[p, q, p1]] if top <= 0.0 else [[p, q1, p1], [p, q, q1], [up, p1, q1]]
+		for f: Array in tris:
+			var nm: Vector3 = (t.basis * (f[2] - f[0]).cross(f[1] - f[0])).normalized()
+			for v: Vector3 in f:
+				st.set_color(col); st.set_normal(nm); st.add_vertex(t * v)
+	return pts
+
 static func begin() -> SurfaceTool:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -141,28 +183,8 @@ static func node_mesh(kind: String) -> ArrayMesh:
 	if _cache.has(kind):
 		return _cache[kind]
 	var st := begin()
-	var bark := Color(0.43, 0.32, 0.24)
 	var mat := plain()
 	match kind:
-		"oak", "maple":
-			var g := Color(0.36, 0.58, 0.24) if kind == "oak" else Color(0.86, 0.47, 0.18)
-			var g2 := Color(0.46, 0.67, 0.28) if kind == "oak" else Color(0.93, 0.61, 0.22)
-			rod(st, Vector3(0, -0.5, 0), Vector3(0.1, 3.6, 0), 0.42, 0.24, bark, 8, false)
-			rod(st, Vector3(0.05, 2.4, 0), Vector3(1.4, 4.2, 0.4), 0.17, 0.09, bark, 6, false)
-			rod(st, Vector3(0.05, 2.8, 0), Vector3(-1.2, 4.4, -0.6), 0.16, 0.09, bark, 6, false)
-			var i := 0
-			for b: Array in [[Vector3(0, 5.6, 0), 2.1], [Vector3(1.6, 4.7, 0.5), 1.45], [Vector3(-1.5, 4.9, -0.6), 1.5], [Vector3(0.3, 4.6, -1.5), 1.35], [Vector3(-0.3, 4.7, 1.5), 1.4], [Vector3(0.7, 6.6, 0.5), 1.3]]:
-				i += 1
-				blob(st, b[0], Vector3(1, 0.78, 1) * b[1], g if i % 2 else g2, 0.13, 2, i)
-			mat = leafy()
-		"pine":
-			rod(st, Vector3(0, -0.5, 0), Vector3(0, 7, 0), 0.3, 0.08, bark, 7, false)
-			for i in 5:
-				var y := 1.8 + i * 1.35
-				var r := 2.1 - i * 0.36
-				var col := Color(0.20, 0.42, 0.29).lerp(Color(0.36, 0.56, 0.38), i / 5.0)
-				rod(st, Vector3(0, y, 0), Vector3(0, y + 2.3, 0), r, 0.05, col, 9)
-			mat = leafy()
 		"cactus":
 			var g := Color(0.42, 0.62, 0.36)
 			rod(st, Vector3(0, -0.4, 0), Vector3(0, 3.0, 0), 0.36, 0.32, g, 9)
@@ -172,21 +194,6 @@ static func node_mesh(kind: String) -> ArrayMesh:
 				rod(st, Vector3(0, y, 0), Vector3(0.85 * s, y + 0.1, 0), 0.2, 0.2, g, 7)
 				rod(st, Vector3(0.85 * s, y, 0), Vector3(0.9 * s, y + 1.1, 0), 0.21, 0.18, g, 7)
 				blob(st, Vector3(0.9 * s, y + 1.15, 0), Vector3.ONE * 0.18, Color(0.95, 0.5, 0.6), 0.02, 1)
-		"rock", "ore":
-			var c := Color(0.60, 0.58, 0.55) if kind == "rock" else Color(0.44, 0.43, 0.47)
-			blob(st, Vector3(0, 0.45, 0), Vector3(1.25, 0.95, 1.05), c, 0.2, 1, 3, true)
-			blob(st, Vector3(0.9, 0.2, 0.5), Vector3(0.6, 0.5, 0.6), c, 0.2, 1, 8, true)
-			if kind == "ore":
-				for i in 7:
-					var a := i * 2.4
-					var p := Vector3(cos(a) * 0.95, 0.5 + 0.55 * sin(i * 1.9), sin(a) * 0.85)
-					blob(st, p, Vector3.ONE * 0.2, Color(0.93, 0.56, 0.30), 0.3, 0, i, true)
-			mat = toon("rock", {"paint_amount": 0.35, "paint_scale": 0.3, "local_space": true})
-		"berry":
-			blob(st, Vector3(0, 0.45, 0), Vector3(0.8, 0.6, 0.8), Color(0.33, 0.53, 0.25), 0.16, 2, 2)
-			for i in 11:
-				var a := i * 2.4
-				blob(st, Vector3(cos(a) * 0.68, 0.42 + 0.32 * sin(i * 1.7), sin(a) * 0.68), Vector3.ONE * 0.1, Color(1.0, 0.72, 0.2), 0, 1)
 		"mushroom":
 			for m: Array in [[Vector3.ZERO, 1.0], [Vector3(0.35, 0, 0.2), 0.65], [Vector3(-0.2, 0, 0.35), 0.5]]:
 				rod(st, m[0], m[0] + Vector3(0, 0.35, 0) * m[1], 0.09 * m[1], 0.07 * m[1], Color(0.95, 0.9, 0.8), 6)
@@ -200,28 +207,6 @@ static func node_mesh(kind: String) -> ArrayMesh:
 				blob(st, top, Vector3.ONE * 0.075, Color(0.50, 0.66, 1.0), 0, 0)
 	_cache[kind] = finish(st, mat)
 	return _cache[kind]
-
-static func grass_tuft() -> ArrayMesh:
-	if _cache.has("grass"):
-		return _cache.grass
-	var st := begin()
-	for b in 4:
-		var a := b * 1.7
-		var side := Vector3(cos(a), 0, sin(a))
-		var o := Vector3(cos(a * 2.3), 0, sin(a * 2.3)) * 0.13
-		var h := 0.5 + 0.13 * (b % 3)
-		var lean := Vector3(-side.z, 0, side.x) * 0.12
-		var w := 0.042
-		var pts := [o - side * w, o + side * w, o - side * w * 0.8 + lean * 0.4 + Vector3(0, h * 0.55, 0), o + side * w * 0.8 + lean * 0.4 + Vector3(0, h * 0.55, 0), o + lean + Vector3(0, h, 0)]
-		for i in [0, 1, 2, 1, 3, 2, 2, 3, 4]:
-			st.set_color(Color.WHITE)
-			st.set_uv(Vector2(0, pts[i].y / 0.76))
-			st.set_normal(Vector3.UP)
-			st.add_vertex(pts[i])
-	var m := ShaderMaterial.new()
-	m.shader = preload("res://client/shaders/grass.gdshader")
-	_cache["grass"] = finish(st, m)
-	return _cache.grass
 
 # ---------------------------------------------------------------- built things
 

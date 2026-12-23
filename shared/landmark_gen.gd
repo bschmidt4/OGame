@@ -23,10 +23,36 @@ static func build(lm: Dictionary) -> Dictionary:
 		"ruins": _ruins(d, rng)
 		"stones": _stones(d, rng)
 		"camp": _camp(d, rng)
+		"abbey": _abbey(d, rng)
+		"rampart": _rampart(d, rng)
+		"mural": _mural(d, rng)
 	return d
 
 static func _box(d: Dictionary, p: Vector3, s: Vector3, mat: String, yaw := 0.0, climb := true, tilt := 0.0) -> void:
 	d.boxes.append({"p": p, "s": s, "mat": mat, "yaw": yaw, "climb": climb, "tilt": tilt})
+
+## A polygon (counter-clockwise, convex) pushed out to a thickness: gables, wedges, arch stones.
+static func _hull(d: Dictionary, p: Vector3, poly: Array, depth: float, mat: String, yaw := 0.0, climb := true) -> void:
+	d.boxes.append({"p": p, "s": Vector3(1, 1, depth), "mat": mat, "yaw": yaw, "climb": climb, "tilt": 0.0, "shape": "hull", "poly": poly})
+
+## shape is "spire" (pyramid of n sides), "column" or "stone"; p is the middle of its base.
+static func _round(d: Dictionary, shape: String, p: Vector3, s: Vector3, mat: String, n := 8, yaw := 0.0, climb := true) -> void:
+	d.boxes.append({"p": p, "s": s, "mat": mat, "yaw": yaw, "climb": climb, "tilt": 0.0, "shape": shape, "n": n})
+
+## A wall panel w wide and h high, standing on p, pierced by a pointed arch.
+static func _arch(d: Dictionary, p: Vector3, yaw: float, w: float, h: float, depth: float, ow: float, oh: float, mat: String, climb := true) -> void:
+	var spring := maxf(oh - ow * 0.95, oh * 0.35)
+	var pts := [Vector2(ow * 0.5, 0), Vector2(ow * 0.5, spring)]
+	for i in range(1, 5):  # two arcs that meet in a point
+		var a := (PI / 3) * i / 4.0
+		pts.append(Vector2(ow * cos(a) - ow * 0.5, spring + sin(a) / 0.8660254 * (oh - spring)))
+	for i in pts.size() - 1:
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[i + 1]
+		_hull(d, p, [Vector2(a.x, a.y), Vector2(w * 0.5, a.y), Vector2(w * 0.5, b.y), Vector2(b.x, b.y)], depth, mat, yaw, climb)
+		_hull(d, p, [Vector2(-w * 0.5, a.y), Vector2(-a.x, a.y), Vector2(-b.x, b.y), Vector2(-w * 0.5, b.y)], depth, mat, yaw, climb)
+	if h > oh:
+		_hull(d, p, [Vector2(-w * 0.5, oh), Vector2(w * 0.5, oh), Vector2(w * 0.5, h), Vector2(-w * 0.5, h)], depth, mat, yaw, climb)
 
 static func _elem(d: Dictionary, type: String, p: Vector3, puz: int, k: int, need: int, extra := {}) -> void:
 	var e := {"type": type, "p": p, "puz": puz, "k": k, "need": need}
@@ -287,7 +313,10 @@ static func _tower(d: Dictionary, rng: RandomNumberGenerator) -> void:
 	for i in levels:
 		var y := 0.9 + i * 8.0
 		var w := 7.2 - i * 0.32
-		_box(d, Vector3(0, y + 4, 0), Vector3(w, 8, w), "stone")
+		_box(d, Vector3(0, y + 4, 0), Vector3(w, 8, w), "bronze")
+		for sx: float in [-1.0, 1.0]:
+			for sz: float in [-1.0, 1.0]:
+				_round(d, "column", Vector3(sx * w * 0.5, y, sz * w * 0.5), Vector3(0.7, 8.0, 0.7), "stone", 8)
 		for k in 4:
 			var a := k * PI / 2
 			_box(d, Vector3(cos(a), 0, -sin(a)) * (w * 0.5 + 0.02) + Vector3(0, y + 4, 0), Vector3(0.12, 6.5, 0.5), "glow", a)
@@ -302,8 +331,14 @@ static func _tower(d: Dictionary, rng: RandomNumberGenerator) -> void:
 	for k in 4:
 		var a := TAU * k / 4 + PI / 4
 		_box(d, Vector3(cos(a) * 2.7, top + 2, sin(a) * 2.7), Vector3(0.35, 4, 0.35), "stone")
-	_box(d, Vector3(0, top + 4.2, 0), Vector3(5.2, 0.4, 5.2), "dark", PI / 4)
-	_box(d, Vector3(0, top + 6.0, 0), Vector3(1.1, 3.2, 1.1), "glow", PI / 4)
+		# a crown of horns around the lamp
+		var b := Vector3(cos(a), 0, sin(a))
+		_box(d, b * 3.3 + Vector3(0, top + 5.2, 0), Vector3(0.5, 2.6, 0.9), "bronze", -a, true)
+		_round(d, "spire", b * 3.3 + Vector3(0, top + 6.4, 0), Vector3(0.8, 3.4, 0.8), "gold", 4, -a)
+	_box(d, Vector3(0, top + 4.2, 0), Vector3(6.4, 0.5, 6.4), "bronze", PI / 4)
+	_box(d, Vector3(0, top + 4.7, 0), Vector3(4.6, 0.5, 4.6), "gold", PI / 4)
+	_round(d, "column", Vector3(0, top + 4.9, 0), Vector3(1.5, 3.0, 1.5), "glow", 8)
+	_round(d, "spire", Vector3(0, top + 7.9, 0), Vector3(3.0, 5.0, 3.0), "bronze", 8)
 	_elem(d, "beacon", Vector3(0, top, 1.6), -1, 0, 0)
 
 static func _ruins(d: Dictionary, rng: RandomNumberGenerator) -> void:
@@ -359,14 +394,188 @@ static func _camp(d: Dictionary, rng: RandomNumberGenerator) -> void:
 		var a := TAU * i / 26
 		var h := rng.randf_range(2.4, 3.4)
 		_box(d, Vector3(cos(a) * 14, h * 0.5 - 0.2, sin(a) * 14), Vector3(0.5, h, 0.5), "wood", a, true, rng.randf_range(-0.1, 0.1))
-	for i in 3:
+	for i in 3:  # hides thrown over a ridge pole
 		var a := 1.4 + i * 1.6
 		var p := Vector3(cos(a) * 8.5, 0, sin(a) * 8.5)
-		_box(d, p + Vector3(0, 1.3, 0), Vector3(3.6, 0.2, 4), "cloth", -a, true, 0.7)
-		_box(d, p + Vector3(0, 1.0, 0), Vector3(0.25, 2, 0.25), "wood", -a)
+		var yaw := -a - PI / 2
+		var bs := Basis(Vector3.UP, yaw)
+		for s: float in [-1.0, 1.0]:
+			_hull(d, p, [Vector2(s * 0.02, 2.75), Vector2(s * 0.12, 2.75), Vector2(s * 2.15, 0.05), Vector2(s * 2.0, 0.0)] if s < 0 else [Vector2(2.0, 0.0), Vector2(2.15, 0.05), Vector2(0.12, 2.75), Vector2(0.02, 2.75)], 4.2, "hide", yaw)
+			for e: float in [-1.0, 1.0]:
+				_box(d, p + bs * Vector3(s * 0.75, 1.55, e * 2.2), Vector3(0.14, 3.5, 0.14), "wood", yaw)
+				d.boxes[-1]["roll"] = s * 0.52
+		_box(d, p + Vector3(0, 2.78, 0), Vector3(0.16, 0.16, 5.4), "wood", yaw)
 		d.mobs.append({"kind": "grub", "p": p * 0.55, "leash": 28.0})
 	d.mobs.append({"kind": "brute", "p": Vector3(-2, 0, 0), "leash": 28.0})
 	_box(d, Vector3(0, 0.15, 0), Vector3(1.8, 0.3, 1.8), "dark", 0.4)
 	_box(d, Vector3(0, 0.5, 0), Vector3(0.5, 0.7, 0.5), "ember", 0.8)
 	d.lights.append(Vector3(0, 1.8, 0))
 	_elem(d, "chest", Vector3(-6, 0, -7), -1, 0, 0, {"loot": "camp", "clear": true})
+
+## A roofless abbey: a long nave of pointed windows, and a bell tower with a tall spire.
+static func _abbey(d: Dictionary, rng: RandomNumberGenerator) -> void:
+	var half := 7.0
+	var bay := 5.4
+	_box(d, Vector3(0, -0.15, -4), Vector3(19, 0.9, 37), "dark")
+	for i in 3:
+		_box(d, Vector3(0, -0.02 - i * 0.24, 23.2 + i * 0.7), Vector3(9 + i * 1.2, 0.5, 0.9), "stone")
+	# flagstones lead away from the door, more of them missing the further they go
+	for i in 34:
+		var z := 25.0 + rng.randf() * 9.0
+		_box(d, Vector3(rng.randf_range(-3.2, 3.2), 0.0, z), Vector3(rng.randf_range(0.9, 1.7), 0.14, rng.randf_range(0.8, 1.4)), "stone", rng.randf_range(-0.12, 0.12))
+	for i in 6:
+		var z := -19.0 + bay * (i + 0.5)
+		for s: float in [-1.0, 1.0]:
+			var h := 11.0 if rng.randf() < 0.62 or i == 5 else rng.randf_range(4.0, 8.5)
+			if h > 10.0:
+				_arch(d, Vector3(s * half, 0.3, z), PI / 2, bay, h, 0.9, 2.7, 8.6, "ashlar")
+				_box(d, Vector3(s * half, 0.95, z), Vector3(0.7, 1.5, 2.8), "ashlar")
+				_box(d, Vector3(s * half, 5.0, z), Vector3(0.22, 7.0, 0.22), "stone")  # mullion
+				_box(d, Vector3(s * half, h + 0.35, z), Vector3(1.3, 0.5, bay), "stone")
+			else:  # fallen in: stumps and rubble
+				for k in 4:
+					var hh := h * rng.randf_range(0.35, 1.0)
+					_box(d, Vector3(s * half, hh * 0.5 + 0.3, z + (k - 1.5) * bay / 4.0), Vector3(0.9, hh, bay / 4.0 + 0.02), "ashlar")
+				for k in 3:
+					_box(d, Vector3(s * (half + rng.randf_range(1.2, 3.0)), 0.4, z + rng.randf_range(-2, 2)), Vector3(1.3, 0.9, 1.0) * rng.randf_range(0.7, 1.2), "stone", rng.randf() * TAU, true, rng.randf_range(-0.4, 0.4))
+	for i in 7:  # stepped buttresses between the bays, each with a pinnacle
+		var z := -19.0 + bay * i
+		for s: float in [-1.0, 1.0]:
+			_box(d, Vector3(s * (half + 0.9), 4.6, z), Vector3(1.9, 9.4, 1.1), "stone")
+			_box(d, Vector3(s * (half + 1.6), 2.6, z), Vector3(1.9, 5.4, 1.2), "stone")
+			_box(d, Vector3(s * (half + 0.4), 11.4, z), Vector3(1.1, 1.8, 1.1), "stone")
+			_round(d, "spire", Vector3(s * (half + 0.4), 12.3, z), Vector3(1.4, 3.0, 1.4), "slate", 4, PI / 4)
+		if i in [0, 1, 2, 4]:  # ribs that once carried the roof
+			_arch(d, Vector3(0, 0.3, z), 0.0, half * 2 + 0.6, 13.6, 0.7, half * 2 - 1.5, 12.8, "ashlar")
+	# east wall with its great window
+	_arch(d, Vector3(0, 0.3, -19.4), 0.0, half * 2, 11.2, 1.0, 6.4, 10.0, "ashlar")
+	_box(d, Vector3(0, 1.6, -19.4), Vector3(6.6, 2.8, 0.7), "ashlar")
+	for x: float in [-1.6, 0.0, 1.6]:
+		_box(d, Vector3(x, 5.5, -19.4), Vector3(0.24, 7.0 - absf(x), 0.24), "stone")
+	_hull(d, Vector3(0, 11.5, -19.4), [Vector2(-half - 0.4, 0), Vector2(half + 0.4, 0), Vector2(0, 6.2)], 1.0, "ashlar")
+	for s: float in [-1.0, 1.0]:  # what is left of the roof
+		_box(d, Vector3(s * 3.75, 14.35, -13.6), Vector3(9.6, 0.35, 11.6), "slate", 0.0)
+		d.boxes[-1]["roll"] = -s * 0.70
+	# bell tower over the west door
+	var tz := 17.6
+	var w := 10.0
+	_arch(d, Vector3(0, 0.3, tz + w * 0.5 - 0.6), 0.0, w, 12.0, 1.2, 4.2, 7.6, "ashlar")
+	_arch(d, Vector3(0, 0.3, tz - w * 0.5 + 0.6), 0.0, w, 12.0, 1.2, 4.2, 7.6, "ashlar")
+	_box(d, Vector3(0, 9.6, tz + w * 0.5 + 0.1), Vector3(5.4, 0.4, 0.6), "stone")
+	for s: float in [-1.0, 1.0]:
+		_box(d, Vector3(s * (w * 0.5 - 0.6), 6.3, tz), Vector3(1.2, 12.0, w), "ashlar")
+	for tier in 2:
+		var y := 12.3 + tier * 8.5
+		var tw := w - 0.7 - tier * 0.7
+		_box(d, Vector3(0, y + 0.1, tz), Vector3(tw + 1.3, 0.6, tw + 1.3), "stone")
+		for k in 4:
+			var a := k * PI / 2
+			var out := Vector3(sin(a), 0, cos(a)) * (tw * 0.5 - 0.45)
+			_arch(d, Vector3(0, y + 0.4, tz) + out, a, tw, 8.1, 0.9, 2.3, 6.6, "ashlar")
+			_box(d, Vector3(0, y + 3.4, tz) + out, Vector3(0.24, 6.0, 0.24), "stone", a)
+	var top := 29.4
+	_box(d, Vector3(0, top, tz), Vector3(w, 0.7, w), "stone")
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			_box(d, Vector3(sx * 5.0, 6.2, tz + sz * 5.0), Vector3(1.5, 12.4, 1.5), "stone")
+			_box(d, Vector3(sx * 4.6, 20.8, tz + sz * 4.6), Vector3(1.2, 17.0, 1.2), "stone")
+			_box(d, Vector3(sx * 4.5, top + 1.5, tz + sz * 4.5), Vector3(1.3, 2.6, 1.3), "stone")
+			_round(d, "spire", Vector3(sx * 4.5, top + 2.8, tz + sz * 4.5), Vector3(1.7, 5.6, 1.7), "slate", 4, PI / 4)
+	_round(d, "spire", Vector3(0, top + 0.3, tz), Vector3(7.6, 24.0, 7.6), "slate", 8, PI / 8)
+	for k in 4:  # gablets at the foot of the spire
+		var a := k * PI / 2
+		_hull(d, Vector3(0, top + 0.3, tz) + Vector3(sin(a), 0, cos(a)) * 2.7, [Vector2(-1.3, 0), Vector2(1.3, 0), Vector2(1.3, 2.4), Vector2(0, 5.0), Vector2(-1.3, 2.4)], 1.4, "slate", a)
+	# the way through: five bells in the nave, a coffer at the altar
+	_box(d, Vector3(0, 0.55, -15.6), Vector3(6, 0.6, 4), "stone")
+	_seq(d, rng, 0, Vector3(0, 0.3, -4.0), Vector3(-6.4, 0.3, -9.6), 3.4, 4, 0)
+	d.clues[0].yaw = PI / 2
+	_elem(d, "chest", Vector3(0, 0.85, -15.6), -1, 0, 1, {"loot": "abbey"})
+	d.mobs.append({"kind": "sentinel", "p": Vector3(0, 0.3, 6), "leash": 5.0})
+	for z: float in [-14.0, -2.0, 8.0]:
+		d.lights.append(Vector3(0, 4.2, z))
+
+## A length of some vast old wall: arched below, crenellated above, broken in the middle.
+static func _rampart(d: Dictionary, rng: RandomNumberGenerator) -> void:
+	var yaw := float(rng.randi_range(0, 1)) * PI / 2
+	var b := Basis(Vector3.UP, yaw)
+	var bay := 7.4
+	var bays := 8
+	var gone := rng.randi_range(2, 5)
+	for i in bays:
+		var x := (i - (bays - 1) * 0.5) * bay
+		if i == gone:  # rubble, and a way across
+			for k in 9:
+				var h := rng.randf_range(0.8, 4.5)
+				_box(d, b * Vector3(x + rng.randf_range(-3.4, 3.4), h * 0.4, rng.randf_range(-3.5, 3.5)), Vector3(rng.randf_range(1.4, 2.6), h, rng.randf_range(1.2, 2.4)), "ashlar", yaw + rng.randf_range(-0.6, 0.6), true, rng.randf_range(-0.3, 0.3))
+			continue
+		_arch(d, b * Vector3(x, -0.6, 0), yaw, bay, 8.6, 5.0, 4.4, 6.8, "ashlar")
+		_box(d, b * Vector3(x, 8.25, 0), Vector3(bay, 0.5, 6.2), "stone", yaw)
+		# upper storey: blind arches on both faces
+		_box(d, b * Vector3(x, 10.75, 0), Vector3(bay, 4.5, 3.8), "dark", yaw)
+		for s: float in [-1.0, 1.0]:
+			_arch(d, b * Vector3(x, 8.5, s * 2.15), yaw, bay, 4.5, 0.5, 4.8, 3.9, "ashlar")
+		_box(d, b * Vector3(x, 13.2, 0), Vector3(bay, 0.45, 6.0), "stone", yaw)
+		for s: float in [-1.0, 1.0]:
+			for k in 3:
+				if rng.randf() < 0.72:
+					_box(d, b * Vector3(x + (k - 1) * 2.45, 14.1, s * 2.6), Vector3(1.5, 1.4, 0.6), "ashlar", yaw)
+	for i in bays + 1:  # piers; every fourth is a tower
+		var x := (i - bays * 0.5) * bay
+		var big := i % 4 == 0
+		var w := 5.6 if big else 1.9
+		var z := 7.6 if big else 6.6
+		var h := (rng.randf_range(17.0, 20.0) if big else 13.4) * (0.72 if i in [gone, gone + 1] else 1.0)
+		_box(d, b * Vector3(x, h * 0.5 - 0.6, 0), Vector3(w, h, z), "ashlar", yaw)
+		_box(d, b * Vector3(x, 0.4, 0), Vector3(w + 0.8, 2.4, z + 0.8), "stone", yaw)
+		if big:
+			for y: float in [8.3, 13.3]:
+				if y < h - 1.5:
+					_box(d, b * Vector3(x, y, 0), Vector3(w + 0.9, 0.6, z + 0.9), "stone", yaw)
+			for s: float in [-1.0, 1.0]:
+				_arch(d, b * Vector3(x, 0.8, s * (z * 0.5 + 0.2)), yaw, 4.6, 6.8, 0.5, 2.2, 5.8, "stone")
+				for sx: float in [-1.0, 1.0]:
+					_round(d, "column", b * Vector3(x + sx * w * 0.5, 0, s * z * 0.5), Vector3(1.0, h - 0.8, 1.0), "stone", 8, yaw)
+			_box(d, b * Vector3(x, h - 0.4, 0), Vector3(w + 1.5, 0.7, z + 1.5), "stone", yaw)
+			for sx: float in [-1.0, 1.0]:
+				for s: float in [-1.0, 1.0]:
+					_box(d, b * Vector3(x + sx * w * 0.42, h + 0.7, s * z * 0.42), Vector3(1.3, 1.6, 1.3), "ashlar", yaw)
+			if i == 4:
+				_elem(d, "chest", b * Vector3(x, h - 0.05, 0), -1, 0, 0, {"loot": "ruins"})
+	for i in 5:  # torn banners on the open side
+		var p := b * Vector3(rng.randf_range(-24, 24), 0, rng.randf_range(9, 15) * (1.0 if i % 2 else -1.0))
+		if i < 3:
+			_box(d, p + Vector3(0, 3.2, 0), Vector3(0.16, 7.0, 0.16), "wood", yaw, true, 0.12)
+			_hull(d, p + b * Vector3(0.1, 2.6, 0.45), [Vector2(0, 0.9), Vector2(1.3, 0.0), Vector2(1.5, 3.5), Vector2(0, 4.0)], 0.06, "cloth", yaw)
+		else:
+			_box(d, p + Vector3(0, 0.6, 0), Vector3(2.2, 1.6, 1.4), "ashlar", rng.randf() * TAU, true, 0.3)
+	for s: float in [-1.0, 1.0]:
+		d.mobs.append({"kind": "grub", "p": b * Vector3(s * 9.0, 0, 9.0), "leash": 26.0})
+
+## A mound of dark rock with a painted door in it, and lamps that never go out.
+static func _mural(d: Dictionary, rng: RandomNumberGenerator) -> void:
+	_box(d, Vector3(0, -0.2, 2.0), Vector3(9, 0.5, 15), "dark")
+	for s: float in [-1.0, 1.0]:  # the chamber behind the door
+		_box(d, Vector3(s * 3.3, 3.5, -5.0), Vector3(1.2, 7.4, 8.6), "dark", 0.0, false)
+	_box(d, Vector3(0, 3.5, -9.0), Vector3(7.6, 7.4, 1.0), "dark", 0.0, false)
+	_box(d, Vector3(0, 7.4, -4.8), Vector3(7.6, 1.0, 8.8), "dark", 0.0, false)
+	_arch(d, Vector3(0, 0, -0.3), 0.0, 7.4, 8.8, 1.2, 4.9, 7.4, "dark", false)
+	for r: Array in [[-7.4, -2.6, 4.3, 8.8], [7.5, -3.0, 4.4, 9.6], [0.0, -13.0, 6.5, 11.5], [-7.8, -9.0, 5.4, 10.0], [7.9, -9.6, 5.4, 9.0], [-11.2, 0.2, 2.7, 4.2], [11.0, -0.4, 2.5, 3.4], [-4.1, -0.9, 1.3, 8.4], [4.2, -0.9, 1.3, 8.8], [0.3, -5.6, 5.4, 0.0]]:
+		if r[3] > 0.0:
+			_round(d, "stone", Vector3(r[0], -1.0, r[1]), Vector3(r[2], r[3], r[2] * 0.92), "rock", rng.randi() % 1000, rng.randf() * TAU)
+		else:
+			_round(d, "stone", Vector3(r[0], 9.0, r[1]), Vector3(r[2], 3.6, r[2] * 0.94), "rock", rng.randi() % 1000, 0.0)
+	for s: float in [-1.0, 1.0]:
+		for z: float in [3.0, 8.5]:
+			var p := Vector3(s * (4.6 if z < 5.0 else 5.6), 0, z)
+			_round(d, "column", p, Vector3(0.62, 0.35, 0.62), "metal", 8)
+			_round(d, "column", p + Vector3(0, 0.3, 0), Vector3(0.24, 1.0, 0.24), "metal", 8)
+			_round(d, "column", p + Vector3(0, 1.25, 0), Vector3(0.5, 0.14, 0.5), "metal", 8)
+			_round(d, "column", p + Vector3(0, 1.38, 0), Vector3(0.22, 0.5, 0.22), "glow", 8)
+			_round(d, "spire", p + Vector3(0, 1.86, 0), Vector3(0.56, 0.5, 0.56), "metal", 8)
+			_round(d, "spire", p + Vector3(0, 2.2, 0), Vector3(0.2, 0.55, 0.2), "glow", 4)
+			d.lights.append(p + Vector3(0, 1.7, 0.3))
+	d.gates.append({"p": Vector3(0, 0, -0.5), "yaw": 0.0, "puz": 0, "look": "mural", "w": 4.9, "h": 7.4})
+	_seq(d, rng, 0, Vector3(0, 0, 6.4), Vector3(-10.4, 0, 9.6), 2.7, 5, 0)
+	d.clues[0].yaw = 0.6
+	_elem(d, "chest", Vector3(0, 0.05, -6.0), -1, 0, 1, {"loot": "mural"})
+	d.lights.append(Vector3(0, 4.5, -5.0))

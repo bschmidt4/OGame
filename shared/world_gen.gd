@@ -3,8 +3,8 @@ class_name WorldGen
 ## so terrain is never sent or stored: only what players change is.
 ## Uses 64-bit integer lattice noise, so it stays exact far beyond where 32-bit noise breaks up.
 
-enum { MEADOW, FOREST, AUTUMN, DESERT, SNOW }
-const BIOME_NAMES := ["Greenreach Meadows", "Mosswood", "Emberleaf Hills", "Sunscour Desert", "Palewind Heights"]
+enum { MEADOW, FOREST, AUTUMN, DESERT, SNOW, ASH, GLOAM }
+const BIOME_NAMES := ["Greenreach Meadows", "Mosswood", "Emberleaf Hills", "Sunscour Desert", "Palewind Heights", "Cinderreach", "Gloamhollow"]
 
 const K1 := 0x1E3779B97F4A7C15
 const K2 := 0x3F58476D1CE4E5B9
@@ -95,35 +95,151 @@ func _noise_grid(x0: float, z0: float, step: float, n: int, w: float, salt: int)
 			k += 1
 	return out
 
-# name -> [wavelength, salt]; order matters to _shape()
-const LAYERS := [[3200.0, 1], [1300.0, 2], [240.0, 3], [110.0, 4], [45.0, 5], [2100.0, 6], [640.0, 7], [290.0, 8], [90.0, 9], [900.0, 10]]
+# [wavelength, salt]; order matters to _shape()
+const LAYERS := [[3200.0, 1], [1300.0, 2], [270.0, 3], [110.0, 4], [38.0, 5], [2100.0, 6], [820.0, 7], [310.0, 8], [120.0, 9], [640.0, 10], [170.0, 11], [1500.0, 12], [19.0, 13],
+	[3600.0, 21], [800.0, 22], [2600.0, 23], [600.0, 24]]
 
-## Combines the noise layers into a height: rolling hills, ridged mountains, stepped plateaus.
-func _shape(x: float, z: float, c1: float, c2: float, h1: float, h2: float, h3: float, m: float, r1: float, r2: float, r3: float, t: float) -> float:
-	var base := 15.0 + (c1 + 0.5 * c2) * 34.0
+## Combines the noise layers into a height: rolling meadows, sheer escarpments with grassy
+## tops, and jagged ranges. v holds one value per layer.
+func _shape(x: float, z: float, v: PackedFloat32Array, octaves := 3) -> float:
 	var dx := x - Cfg.SPAWN.x
 	var dz := z - Cfg.SPAWN.y
-	var home := exp(-(dx * dx + dz * dz) / 490000.0)
-	base = lerpf(base, maxf(base, 24.0), home)
-	var h := base + h1 * 10.0 + h2 * 4.0 + h3 * 1.2
-	var mm := smoothstep(0.12, 0.6, m)
+	var d2 := dx * dx + dz * dz
+	var base := 14.0 + (v[0] + 0.5 * v[1]) * 36.0
+	base = lerpf(base, maxf(base, 15.0), exp(-d2 / 640000.0))
+	var c := _climate(d2, v[13], v[14], v[15], v[16])
+	var sand := sandy(c)
+	var ash := ashen(c)
+	var calm := 1.0 - 0.7 * sand
+	var h := base + v[2] * 12.0 + (v[3] * 5.5 + v[4] * 0.8) * calm
+	if sand > 0.0:  # dunes: long crests, steeper on the lee side
+		var crest := 1.0 - absf(v[8] * 0.9 + v[10] * 1.1 + v[3] * 0.25)
+		h += sand * crest * crest * crest * 9.0
+
+	# escarpments: the same step is a cliff in one place and a walkable ramp further along
+	var q := v[9] + v[10] * 0.24 + v[4] * 0.035 + 0.62 * exp(-d2 / 26000.0)
+	if q > 0.06:
+		var width := lerpf(0.05, 0.42, smoothstep(0.02, 0.42, v[2]))
+		width = lerpf(width, 0.05, sand)  # desert steps stand as sheer mesas
+		var lift := lerpf(15.0, 44.0, smoothstep(-0.35, 0.5, v[11])) * (1.0 + 0.5 * sand)
+		var s1 := smoothstep(0.06, 0.06 + width, q)
+		var s2 := smoothstep(0.38, 0.38 + width * 0.8, q) * (1.0 - exp(-d2 / 40000.0))
+		h += s1 * lift + s2 * lift * 0.75
+		# buttresses and gullies, only on the face itself
+		h += (s1 * (1.0 - s1) + s2 * (1.0 - s2)) * (v[12] * 5.0 + v[4] * 6.0) * 4.0 * smoothstep(0.2, 0.07, width)
+
+	# mountains; a range always rises north-west of the starting valley
+	var m := v[5]
+	if d2 < 1.6e7:
+		var d := sqrt(d2)
+		m += 0.75 * smoothstep(800.0, 1500.0, d) * (1.0 - smoothstep(2600.0, 3900.0, d)) * smoothstep(0.1, 0.75, (-dx * 0.62 - dz * 0.78) / maxf(d, 1.0))
+	var mm := smoothstep(0.12, 0.62, m)
 	if mm > 0.0:
-		var a := 1.0 - absf(r1)
-		var b := 1.0 - absf(r2)
-		h += mm * (a * a * 110.0 + b * b * 35.0 + r3 * 8.0 - 20.0)
-	var tm := smoothstep(0.1, 0.35, t)
-	if tm > 0.0:
-		var q := h / 16.0
-		var f := floorf(q)
-		h = lerpf(h, (f + smoothstep(0.35, 0.65, q - f)) * 16.0, tm)
+		# ridgelines bend with the finer noise, and rise and fall into separate peaks
+		var a := 1.0 - minf(absf(v[6] + v[7] * 0.42 + v[8] * 0.16) * 1.35, 1.0)
+		var b := 1.0 - minf(absf(v[7] + v[8] * 0.35) * 1.4, 1.0)
+		var peak := lerpf(0.35, 1.25, smoothstep(-0.45, 0.5, v[9] + v[10] * 0.4))
+		h += mm * (a * a * a * 200.0 * peak + b * b * (18.0 + 75.0 * a * peak) + v[8] * 7.0 + v[12] * 1.2 - 22.0)
+		if octaves > 0:  # which way water would run: the slope of the two ridge terms above
+			var n6 := _slope(x, z, 820.0, 7)
+			var n7 := _slope(x, z, 310.0, 8)
+			var g := (n6 + n7 * 0.42) * (-600.0 * peak * a * a * 1.35 * signf(v[6] + v[7] * 0.42 + v[8] * 0.16))
+			g += n7 * (-2.0 * b * (18.0 + 75.0 * a * peak) * 1.4 * signf(v[7] + v[8] * 0.35))
+			h += mm * _erode(x, z, g, octaves)
+	if ash > 0.0:  # scorched highland, with basins of fire that never reach its rim
+		h = lerpf(h, maxf(h, Cfg.LAVA + 7.0 + v[3] * 3.0) + absf(v[8]) * 9.0 + absf(v[4]) * 2.5, smoothstep(0.0, 0.5, ash))
+		h = lerpf(h, Cfg.LAVA - 3.0, smoothstep(0.55, 0.95, ash) * smoothstep(0.05, 0.17, v[7] + v[8] * 0.35 + v[4] * 0.04))
 	return h if h > 0.0 else h * 0.6
+
+## Gradient of noise(x, z, w, salt).
+func _slope(x: float, z: float, w: float, salt: int) -> Vector2:
+	var u := x / w
+	var v := z / w
+	var ix := floori(u)
+	var iz := floori(v)
+	var fx := u - ix
+	var fz := v - iz
+	var g00 := _dirs[hash2(ix, iz, salt) & 31]
+	var g10 := _dirs[hash2(ix + 1, iz, salt) & 31]
+	var g01 := _dirs[hash2(ix, iz + 1, salt) & 31]
+	var g11 := _dirs[hash2(ix + 1, iz + 1, salt) & 31]
+	var sx := fx * fx * fx * (fx * (fx * 6.0 - 15.0) + 10.0)
+	var sz := fz * fz * fz * (fz * (fz * 6.0 - 15.0) + 10.0)
+	var tx := 30.0 * fx * fx * (fx * (fx - 2.0) + 1.0)
+	var tz := 30.0 * fz * fz * (fz * (fz - 2.0) + 1.0)
+	var a := g00.x * fx + g00.y * fz
+	var b := g10.x * (fx - 1.0) + g10.y * fz
+	var c := g01.x * fx + g01.y * (fz - 1.0)
+	var d := g11.x * (fx - 1.0) + g11.y * (fz - 1.0)
+	var lo := g00.lerp(g10, sx)
+	var g := lo.lerp(g01.lerp(g11, sx), sz)
+	g.x += lerpf(b - a, d - c, sz) * tx
+	g.y += (lerpf(c, d, sx) - lerpf(a, b, sx)) * tz
+	return g * (1.5 / w)
+
+## Branching gullies without simulating water: stripes that run down the slope g, each octave
+## following the slope left by the one before. Every point stands alone, so tiles always meet.
+## (The idea is Clay John's and Rune Skovbo Johansen's; this is our own code.)
+func _erode(x: float, z: float, g: Vector2, octaves: int) -> float:
+	var out := 0.0
+	var wave := 128.0
+	var amp := 21.0
+	for o in octaves:
+		var steep := g.length()
+		if steep < 0.02:
+			break
+		var t := Vector2(-g.y, g.x) / steep
+		var cell := wave * 1.15
+		var u := x / cell
+		var v := z / cell
+		var ix := floori(u)
+		var iz := floori(v)
+		var fx := u - ix
+		var fz := v - iz
+		var sx := fx * fx * (3.0 - 2.0 * fx)
+		var sz := fz * fz * (3.0 - 2.0 * fz)
+		var c := 0.0
+		var s := 0.0
+		for k in 4:  # the four nearest cells, each with its own straight stripes
+			var i := k & 1
+			var j := k >> 1
+			var hs := hash2(ix + i, iz + j, 91 + o)
+			var px := (fx - i + float(hs & 0xFF) / 255.0 - 0.5) * cell
+			var pz := (fz - j + float((hs >> 8) & 0xFF) / 255.0 - 0.5) * cell
+			var ph := (px * t.x + pz * t.y) * TAU / wave
+			var w := (sx if i else 1.0 - sx) * (sz if j else 1.0 - sz)
+			c += cos(ph) * w
+			s += sin(ph) * w
+		var r := maxf(sqrt(c * c + s * s), 0.4)
+		c /= r
+		s /= r
+		var m := smoothstep(0.10, 0.75, steep)
+		# sharp crests between broad, rounded gullies
+		out += amp * m * (0.55 - 1.5 * sqrt(maxf(0.5 - 0.5 * c, 0.0004)))
+		g += t * (signf(-s) * minf(absf(s) * 2.0, 1.0) * m * amp / wave * 2.2)
+		wave *= 0.5
+		amp *= 0.5
+	return out
+
+static func _climate(d2: float, a: float, b: float, c: float, d: float) -> Vector2:
+	return Vector2(a + 0.3 * b, c + 0.4 * d) * (1.0 - exp(-d2 / 640000.0)) * 1.25
+
+## How strongly each of the stranger lands shows here, 0..1.
+static func sandy(c: Vector2) -> float:
+	return smoothstep(0.24, 0.36, c.x) * smoothstep(0.16, 0.04, c.y)
+
+static func ashen(c: Vector2) -> float:
+	return smoothstep(0.24, 0.36, c.x) * smoothstep(0.02, 0.16, c.y)
+
+static func gloaming(c: Vector2) -> float:
+	return smoothstep(0.36, 0.46, c.y) * smoothstep(0.26, 0.16, c.x) * smoothstep(-0.42, -0.32, c.x)
 
 ## Terrain before landmarks flatten their sites.
 func raw_height(x: float, z: float) -> float:
 	var v := PackedFloat32Array()
 	for l: Array in LAYERS:
 		v.append(noise(x, z, l[0], l[1]))
-	return _shape(x, z, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9])
+	return _shape(x, z, v)
 
 func height(x: float, z: float) -> float:
 	var h := raw_height(x, z)
@@ -145,15 +261,19 @@ func height_grid(x0: float, z0: float, step: float, n: int) -> PackedFloat32Arra
 	var g: Array[PackedFloat32Array] = []
 	for l: Array in LAYERS:
 		g.append(_noise_grid(x0, z0, step, n, l[0], l[1]))
-	var g0 := g[0]; var g1 := g[1]; var g2 := g[2]; var g3 := g[3]; var g4 := g[4]
-	var g5 := g[5]; var g6 := g[6]; var g7 := g[7]; var g8 := g[8]; var g9 := g[9]
+	var count := g.size()
+	var octaves := 3 if step < 12.0 else 2 if step < 24.0 else 1
+	var v := PackedFloat32Array()
+	v.resize(count)
 	var out := PackedFloat32Array()
 	out.resize(n * n)
 	var k := 0
 	for j in n:
 		var z := z0 + j * step
 		for i in n:
-			out[k] = _shape(x0 + i * step, z, g0[k], g1[k], g2[k], g3[k], g4[k], g5[k], g6[k], g7[k], g8[k], g9[k])
+			for l in count:
+				v[l] = g[l][k]
+			out[k] = _shape(x0 + i * step, z, v, octaves)
 			k += 1
 	var end := (n - 1) * step
 	var ra := Cfg.region_of(x0, z0)
@@ -175,34 +295,54 @@ func height_grid(x0: float, z0: float, step: float, n: int) -> PackedFloat32Arra
 func climate(x: float, z: float) -> Vector2:
 	var dx := x - Cfg.SPAWN.x
 	var dz := z - Cfg.SPAWN.y
-	var away := 1.0 - exp(-(dx * dx + dz * dz) / 640000.0)
-	return Vector2(noise(x, z, 3600.0, 21) + 0.3 * noise(x, z, 800.0, 22), noise(x, z, 2600.0, 23) + 0.4 * noise(x, z, 600.0, 24)) * away * 1.25
+	return _climate(dx * dx + dz * dz, noise(x, z, 3600.0, 21), noise(x, z, 800.0, 22), noise(x, z, 2600.0, 23), noise(x, z, 600.0, 24))
 
 static func biome_from(c: Vector2, h: float) -> int:
-	if c.x - maxf(h - 40.0, 0.0) / 120.0 < -0.5:
+	if c.x - maxf(h - 60.0, 0.0) / 150.0 < -0.48:
 		return SNOW
-	if c.x > 0.38 and c.y < 0.1:
-		return DESERT
+	if c.x > 0.30:
+		return DESERT if c.y < 0.1 else ASH
+	if gloaming(c) > 0.5:
+		return GLOAM
 	if c.y > 0.22:
 		return FOREST
 	if c.x < -0.12 and c.y < 0.1:
 		return AUTUMN
 	return MEADOW
 
+## True where (x, y, z) touches one of the fire lakes.
+func in_lava(x: float, y: float, z: float) -> bool:
+	return y < Cfg.LAVA + 0.1 and y > Cfg.LAVA - 6.0 and ashen(climate(x, z)) > 0.5
+
 func biome(x: float, z: float) -> int:
 	return biome_from(climate(x, z), height(x, z))
 
-## Ground colour. ny is the surface normal's y (1 = flat).
-static func ground_color(c: Vector2, h: float, ny: float) -> Color:
-	var g := Color(0.46, 0.56, 0.28)
-	g = g.lerp(Color(0.62, 0.62, 0.32), smoothstep(-0.05, -0.4, c.y) * 0.7)
-	g = g.lerp(Color(0.25, 0.43, 0.24), smoothstep(0.1, 0.4, c.y))
-	g = g.lerp(Color(0.64, 0.53, 0.25), smoothstep(-0.05, -0.2, c.x) * smoothstep(0.18, 0.05, c.y))
-	g = g.lerp(Color(0.90, 0.76, 0.50), smoothstep(0.28, 0.42, c.x) * smoothstep(0.18, 0.05, c.y))
-	g = g.lerp(Color(0.91, 0.94, 0.99), smoothstep(-0.38, -0.55, c.x - maxf(h - 40.0, 0.0) / 120.0))
-	g = g.lerp(Color(0.89, 0.81, 0.60), smoothstep(2.6, 1.0, h))
-	var rock := Color(0.56, 0.52, 0.47).lerp(Color(0.72, 0.52, 0.36), smoothstep(0.28, 0.42, c.x))
-	return g.lerp(rock, smoothstep(0.80, 0.62, ny))
+## Colour of the ground cover. dirt is 0..1; bare rock is the terrain shader's job.
+static func ground_color(c: Vector2, h: float, dirt := 0.0) -> Color:
+	var g := Color(0.44, 0.59, 0.21)
+	g = g.lerp(Color(0.63, 0.67, 0.27), smoothstep(-0.05, -0.4, c.y) * 0.75)
+	g = g.lerp(Color(0.28, 0.48, 0.18), smoothstep(0.1, 0.4, c.y))
+	g = g.lerp(Color(0.64, 0.55, 0.22), smoothstep(-0.05, -0.2, c.x) * smoothstep(0.18, 0.05, c.y))
+	g = g.lerp(Color(0.12, 0.42, 0.33), gloaming(c))
+	g = g.lerp(Color(0.78, 0.61, 0.36), dirt * 0.85)
+	g = g.lerp(Color(0.84, 0.70, 0.50), sandy(c))
+	g = g.lerp(Color(0.40, 0.33, 0.27), ashen(c))
+	g = g.lerp(Color(0.87, 0.89, 0.97), snowiness(c, h))
+	return g.lerp(Color(0.88, 0.81, 0.62), smoothstep(2.6, 1.0, h))
+
+## Bare sandy earth where a grassy slope is nearly too steep to hold turf.
+static func scree(ny: float, dirt: float) -> float:
+	return smoothstep(0.93, 0.86, ny) * (0.45 + dirt * 0.55)
+
+static func snowiness(c: Vector2, h: float) -> float:
+	return smoothstep(-0.38, -0.55, c.x - maxf(h - 60.0, 0.0) / 150.0)
+
+## Which rock lies underneath: 0 blue ice, 0.25 teal, 0.5 grey stone, 0.75 scorched, 1 red sandstone.
+static func rock_kind(c: Vector2, h: float) -> float:
+	var k := 0.5 - 0.25 * gloaming(c) + 0.25 * ashen(c) + 0.5 * sandy(c)
+	return k * smoothstep(-0.60, -0.42, c.x - maxf(h - 60.0, 0.0) / 230.0)
+
+const SITE_R := {"ruins": 24.0, "stones": 13.0, "camp": 17.0, "vault": 32.0, "tower": 10.0, "abbey": 34.0, "rampart": 35.0, "mural": 19.0}
 
 ## Landmark sites of a region: [{q, type, x, z, y, r, seed}]. Always well inside the region,
 ## so every puzzle and dungeon belongs to exactly one server.
@@ -217,18 +357,34 @@ func landmarks(r: Vector2i) -> Array:
 		var s := hash2(r.x * 2 + (q & 1), r.y * 2 + (q >> 1), 77)
 		var x := float(r.x) * Cfg.REGION + (q & 1) * 256 + 80 + float((s >> 8) % 96)
 		var z := float(r.y) * Cfg.REGION + (q >> 1) * 256 + 80 + float((s >> 20) % 96)
-		var type: String = ["", "ruins", "stones", "camp", "vault", "camp", "ruins", "stones"][(s >> 32) & 7]
+		var type: String = ["", "ruins", "ruins", "stones", "stones", "camp", "camp", "camp", "vault", "vault", "abbey", "rampart", "rampart", "mural"][(s >> 32) % 14]
 		# at most one tower, in about half of all regions
 		if q == (hash2(r.x, r.y, 78) & 7):
 			type = "tower"
 		if r == Vector2i.ZERO:
-			type = ["stones", "vault", "tower", "camp"][q]
+			type = ["abbey", "vault", "tower", "camp"][q]
 		if type == "":
 			continue
+		var c := climate(x, z)
+		if type in ["ruins", "stones"] and gloaming(c) > 0.5:
+			type = "mural"
+		# sit at the average height of the ground, and keep off cliffs
+		var rad: float = SITE_R[type]
 		var y := raw_height(x, z)
-		if y < 2.5:
+		var low := y
+		var high := y
+		for k in 8:
+			var a := TAU * k / 8.0
+			var e := raw_height(x + cos(a) * rad, z + sin(a) * rad)
+			y += e
+			low = minf(low, e)
+			high = maxf(high, e)
+		y /= 9.0
+		if ashen(c) > 0.4 and low < Cfg.LAVA + 1.5:
 			continue
-		out.append({"q": q, "type": type, "x": x, "z": z, "y": snappedf(y, 0.5), "r": {"ruins": 24.0, "stones": 13.0, "camp": 17.0, "vault": 32.0, "tower": 10.0}[type], "seed": s})
+		if y < 2.5 or (high - low > 15.0 and r != Vector2i.ZERO):
+			continue
+		out.append({"q": q, "type": type, "x": x, "z": z, "y": snappedf(y, 0.5), "r": rad, "seed": s, "turf": ground_color(c, y), "rock": rock_kind(c, y)})
 	_lock.lock()
 	if _lm.size() > 4000:
 		_lm.clear()
@@ -243,7 +399,7 @@ func nodes(cx: int, cz: int) -> Array:
 	var z0 := float(cz) * Cfg.CHUNK
 	var lms := landmarks(Cfg.region_of(x0 + 1.0, z0 + 1.0))
 	var cl := climate(x0 + 32.0, z0 + 32.0)
-	# groves and clearings, so trees gather instead of spreading evenly
+	# groves and clearings: trees gather instead of spreading evenly
 	for j in 8:
 		for i in 8:
 			var gx := cx * 8 + i
@@ -267,23 +423,29 @@ func nodes(cx: int, cz: int) -> Array:
 			if h < 1.2:
 				continue
 			var b := biome_from(cl, h)
-			var tree_p: float = [0.16, 0.62, 0.34, 0.05, 0.26][b] + grove * 0.45
+			if b == ASH and h < Cfg.LAVA + 0.8:
+				continue
+			var tree_p: float = [0.10, 0.60, 0.34, 0.05, 0.20, 0.09, 0.42][b] + grove * [0.5, 0.5, 0.5, 0.22, 0.5, 0.1, 0.5][b]
 			if u < tree_p:
-				kind = ["oak", "oak", "maple", "cactus", "pine"][b]
-				if b == FOREST and (s >> 50) & 3 == 0:
+				kind = ["oak", "oak", "maple", "palm" if (s >> 52) & 3 else "cactus", "pine", "snag", "oak" if (s >> 52) & 1 else "glowcap"][b]
+				if b == FOREST and (s >> 50) & 3 == 0 or b < DESERT and h > 62.0:
 					kind = "pine"
-			elif u < tree_p + 0.07:
+			elif u < tree_p + 0.045:
 				kind = "rock"
+			elif u < tree_p + (0.16 if b == ASH else 0.07):
+				kind = "dome" if b == DESERT else "boulder"
 			elif u < tree_p + (0.115 if h > 45.0 or b >= DESERT else 0.085):
 				kind = "ore"
 			elif u > 0.93:
-				kind = "berry" if b != DESERT else ""
-			elif u > 0.86:
-				kind = "mushroom" if b == FOREST or b == AUTUMN else "flax"
+				kind = "berry" if b < DESERT or b == SNOW else ""
+			elif u > 0.80 and u < 0.86 and b < DESERT:
+				kind = "shrub"
+			elif u >= 0.86:
+				kind = "mushroom" if b in [FOREST, AUTUMN, GLOAM] else "flax" if b != ASH else ""
 			if kind == "":
 				continue
 			var slope := absf(height(x + 1.5, z) - h) + absf(height(x, z + 1.5) - h)
-			if slope > 2.0 and kind != "ore" and kind != "rock":
+			if slope > 2.0 and kind not in ["ore", "rock", "boulder", "dome"] or slope > 4.5:
 				continue
 			out.append({"i": j * 8 + i, "kind": kind, "x": x, "y": h, "z": z, "rot": float((s >> 40) & 0xFF) / 255.0 * TAU, "s": 0.8 + float((s >> 48) & 0xFF) / 255.0 * 0.5})
 	return out

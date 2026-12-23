@@ -1,30 +1,60 @@
 shader_type spatial;
-render_mode specular_disabled, cull_disabled, shadows_disabled;
+render_mode specular_disabled, cull_disabled, shadows_disabled, depth_draw_always;
+// Clear shallows over a bent view of the bed, a deep blue-green body, and sky lying on the
+// swell at low angles. Foam is drawn only where the water actually gets thin.
 
 uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
-uniform sampler2D paint : repeat_enable, filter_linear_mipmap;
-uniform vec4 shallow : source_color = vec4(0.32, 0.78, 0.76, 1.0);
-uniform vec4 deep : source_color = vec4(0.05, 0.30, 0.46, 1.0);
+uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear_mipmap;
+uniform sampler2D paint : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform sampler2D swell_n : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform vec4 shallow : source_color = vec4(0.30, 0.70, 0.66, 1.0);
+uniform vec4 deep : source_color = vec4(0.03, 0.22, 0.34, 1.0);
+uniform vec3 zenith : source_color = vec3(0.2, 0.5, 0.85);
+uniform vec3 horizon : source_color = vec3(0.75, 0.88, 0.95);
 varying vec3 wpos;
 
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 
-void fragment() {
-	float raw = texture(depth_tex, SCREEN_UV).r;
-	vec4 v = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw, 1.0);
-	float thick = max(-v.z / v.w + VERTEX.z, 0.0);
-	vec2 p = wpos.xz / 32.0;
-	float n = texture(paint, p + TIME * 0.011).r + texture(paint, p * 2.0 - TIME * vec2(0.017, 0.009)).r;
-	float body = smoothstep(0.0, 9.0, thick);
-	vec3 c = mix(shallow.rgb, deep.rgb, body);
-	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
-	c = mix(c, vec3(0.55, 0.76, 0.9), fres * 0.55);
-	// drawn-on foam at the shore and glints on the swell
-	float shore = 1.0 - smoothstep(0.15, 0.8, thick + (n - 1.0) * 1.4 + sin(TIME * 0.9 + n * 6.0) * 0.12);
-	float glint = smoothstep(1.32, 1.36, n) * 0.28;
-	ALBEDO = mix(c, vec3(1.0), clamp(shore * 0.85 + glint, 0.0, 1.0));
-	ALPHA = clamp(0.5 + body * 0.45 + shore + fres * 0.3, 0.0, 0.97);
-	ROUGHNESS = 1.0;
+float bed(vec2 uv, mat4 inv) {
+	vec4 v = inv * vec4(uv * 2.0 - 1.0, textureLod(depth_tex, uv, 0.0).r, 1.0);
+	return -v.z / v.w;
 }
 
-void light() { DIFFUSE_LIGHT += (0.55 + 0.45 * clamp(dot(NORMAL, LIGHT), 0.0, 1.0)) * ATTENUATION * LIGHT_COLOR / PI; }
+void fragment() {
+	float dist = length(VERTEX);
+	vec2 a = texture(swell_n, wpos.xz / 32.0 + TIME * vec2(0.011, 0.007)).rg;
+	vec2 b = texture(swell_n, wpos.xz / 8.0 - TIME * vec2(0.021, 0.013)).rg;
+	vec2 c = texture(swell_n, wpos.xz / 128.0 + TIME * vec2(-0.003, 0.004)).rg;
+	vec2 tilt = (a - 0.5) * 0.9 + (b - 0.5) * 0.7 * (1.0 - smoothstep(10.0, 90.0, dist)) + (c - 0.5) * 0.9;
+	vec3 n = normalize(vec3(-tilt.x * 0.55, 1.0, -tilt.y * 0.55));
+	vec3 view = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+
+	float thick = max(bed(SCREEN_UV, INV_PROJECTION_MATRIX) + VERTEX.z, 0.0);
+	vec2 bent = SCREEN_UV + n.xz * 0.05 * clamp(thick * 0.4, 0.0, 1.0);
+	float thick2 = bed(bent, INV_PROJECTION_MATRIX) + VERTEX.z;
+	if (thick2 < 0.0) { bent = SCREEN_UV; thick2 = thick; } // never smear things standing in front
+	vec3 under = textureLod(screen_tex, bent, 0.0).rgb;
+	vec3 body = mix(shallow.rgb, deep.rgb, 1.0 - exp(-thick2 * 0.16));
+	float murk = 1.0 - exp(-thick2 * 0.32);
+
+	float fres = 0.03 + 0.97 * pow(1.0 - clamp(dot(n, view), 0.0, 1.0), 5.0);
+	fres = min(fres, 0.72);
+	vec3 r = reflect(-view, n);
+	vec3 sky = mix(horizon, zenith, 1.0 - pow(1.0 - clamp(r.y, 0.0, 1.0), 3.0));
+
+	float lace = texture(paint, wpos.xz / 8.0 + TIME * 0.012).r * 0.6 + texture(paint, wpos.xz / 2.0 - TIME * 0.02).r * 0.4;
+	float lap = sin(TIME * 0.8 + texture(paint, wpos.xz / 64.0).r * 18.0) * 0.18;
+	float shore = (1.0 - smoothstep(0.0, 1.1, thick + lap)) * smoothstep(0.40, 0.58, lace + (0.6 - thick) * 0.35);
+
+	ALBEDO = mix(body, vec3(0.92, 0.96, 0.96), shore * 0.9) * mix(murk, 1.0, shore) * (1.0 - fres * (1.0 - shore));
+	EMISSION = under * (1.0 - murk) * (1.0 - fres) * (1.0 - shore) + sky * fres * (1.0 - shore);
+	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	ROUGHNESS = 1.0;
+	ALPHA = 1.0;
+}
+
+void light() {
+	float d = 0.45 + 0.55 * clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+	DIFFUSE_LIGHT += d * ATTENUATION * LIGHT_COLOR / PI;
+	SPECULAR_LIGHT += pow(max(dot(NORMAL, normalize(LIGHT + VIEW)), 0.0), 320.0) * 5.0 * ATTENUATION * LIGHT_COLOR;
+}

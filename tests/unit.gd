@@ -36,8 +36,19 @@ func _init() -> void:
 		lo = minf(lo, h); hi = maxf(hi, h)
 		if h > 0: land += 1; b[w.biome(x, z)] = b.get(w.biome(x, z), 0) + 1
 	print("      land %d%%, height %.0f..%.0f, biomes %s" % [land / 30, lo, hi, b])
-	check(land > 1500 and b.size() == 5, "mostly land, and every biome occurs")
+	check(land > 1500 and b.size() == 7, "mostly land, and every biome occurs")
 	check(w.height(256, 256) > 5, "spawn is dry (%.1f)" % w.height(256, 256))
+	# fire stays in its basins: no other land dips below its level near one
+	var fire := 0
+	var spill := 0
+	for i in 9000:
+		var x := (w.rand01(i, 3, 5) - 0.5) * 60000
+		var z := (w.rand01(i, 4, 5) - 0.5) * 60000
+		var a := WorldGen.ashen(w.climate(x, z))
+		var h := w.height(x, z)
+		if w.in_lava(x, h, z): fire += 1
+		if a > 0.44 and a < 0.52 and h < Cfg.LAVA: spill += 1
+	check(fire > 60 and spill == 0, "%d of 9000 points lie in fire lakes, and none reaches the rim (%d)" % [fire, spill])
 	_vaults(w)
 	_far(w)
 	_building()
@@ -66,7 +77,7 @@ func _vaults(w: WorldGen) -> void:
 					bad += 1
 				var d := LandmarkGen.build(lm)
 				var st := LandmarkGen.init_state(d)
-				if lm.type == "stones":
+				if lm.type in ["stones", "abbey", "mural"]:
 					bad += 0 if _solve(d, st, 0) else 1
 				if lm.type != "vault":
 					continue

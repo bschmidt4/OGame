@@ -440,7 +440,7 @@ static func render_map(w: WorldGen, x0: float, z0: float) -> Image:
 				var k0 := cl[k].lerp(cl[k + 1], u).lerp(cl[k + n].lerp(cl[k + n + 1], u), v)
 				var dx := h[j * (MAP_PX + 1) + i + 1] - a
 				var dz := h[(j + 1) * (MAP_PX + 1) + i] - a
-				c = WorldGen.ground_color(k0, a, 1.0).lerp(Color(0.93, 0.87, 0.72), 0.30)
+				c = WorldGen.ground_color(k0, a).lerp(Color(0.93, 0.87, 0.72), 0.30)
 				c = c * clampf(1.0 - (dx + dz) * 0.030, 0.62, 1.22)
 				if int(a / 20.0) != int((a + dx) / 20.0) or int(a / 20.0) != int((a + dz) / 20.0):
 					c = c * 0.86
@@ -488,7 +488,7 @@ func _paint_map() -> void:
 			_text(map_view, p + Vector2(0, 14), Names.region(world, r), 10, Color(PAPER, 0.9), HORIZONTAL_ALIGNMENT_CENTER, cell)
 			for lm: Dictionary in world.landmarks(r):
 				var q := _map_pos(lm.x, lm.z)
-				var col: Color = {"vault": Color(1.0, 0.62, 0.2), "tower": TEAL, "camp": Color(0.95, 0.35, 0.3), "ruins": Color(0.92, 0.9, 0.82), "stones": Color(0.75, 0.6, 1.0)}[lm.type]
+				var col: Color = {"vault": Color(1.0, 0.62, 0.2), "tower": TEAL, "camp": Color(0.95, 0.35, 0.3), "ruins": Color(0.92, 0.9, 0.82), "stones": Color(0.75, 0.6, 1.0), "abbey": Color(0.45, 0.62, 1.0), "rampart": Color(0.80, 0.80, 0.70), "mural": Color(0.25, 0.85, 0.80)}[lm.type]
 				map_view.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -5), q + Vector2(5, 0), q + Vector2(0, 5), q + Vector2(-5, 0)]), Color(0, 0, 0, 0.6))
 				map_view.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -3.5), q + Vector2(3.5, 0), q + Vector2(0, 3.5), q + Vector2(-3.5, 0)]), col)
 	for t: Array in _towers():
@@ -502,7 +502,7 @@ func _paint_map() -> void:
 	var p := _map_pos(where[0], where[1])
 	var f := Vector2(-sin(heading), -cos(heading))
 	map_view.draw_colored_polygon(PackedVector2Array([p + f * 11, p + f.rotated(2.5) * 8, p + f.rotated(-2.5) * 8]), Color(1.0, 0.85, 0.25))
-	_text(map_view, Vector2(10, map_view.size.y - 12), "Click a ringed tower to travel    ◆ orange vault  blue tower  red camp  white ruins  violet stones", 11)
+	_text(map_view, Vector2(10, map_view.size.y - 12), "Click a ringed tower to travel    ◆ orange vault  blue tower  red camp  white ruins  violet stones  light blue abbey  grey rampart  teal painted door", 11)
 
 func _map_click(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:

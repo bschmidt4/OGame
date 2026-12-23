@@ -56,6 +56,15 @@ func _ready() -> void:
 	secret = Crypto.new().generate_random_bytes(32).hex_encode()
 	OS.set_environment("OGAME_SECRET", secret)
 	var s := Store.load_file(data_dir + "/world.dat")
+	if s and s.get("terrain", 1) != Cfg.TERRAIN:
+		# the land itself changed, so what stood on it no longer fits: set the old world aside
+		var old := "%s-terrain%d-%d" % [data_dir.trim_suffix("/"), s.get("terrain", 1), int(Time.get_unix_time_from_system())]
+		if DirAccess.rename_absolute(data_dir, old) != OK:
+			push_error("this world was made by an older generator, and could not be moved to " + old)
+			get_tree().quit(1)
+			return
+		print("the land has changed shape since this world was saved; the old one is kept in ", old)
+		s = {}
 	if s:
 		if s.seed != Cfg.SEED:
 			push_error("saved world uses seed %d, this build uses %d" % [s.seed, Cfg.SEED])
@@ -90,7 +99,7 @@ func _process(_dt: float) -> void:
 	inner.poll()
 
 func _save() -> void:
-	if dirty and Store.save(data_dir + "/world.dat", {"seed": Cfg.SEED, "players": players, "alliances": alliances, "claims": claims, "next_id": next_id}):
+	if dirty and Store.save(data_dir + "/world.dat", {"seed": Cfg.SEED, "terrain": Cfg.TERRAIN, "players": players, "alliances": alliances, "claims": claims, "next_id": next_id}):
 		dirty = false
 
 func _tick() -> void:

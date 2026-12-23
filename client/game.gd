@@ -29,6 +29,9 @@ var swing_at := 0
 var wait_time := 0.0
 var climate := Vector2.ZERO
 var climate_clock := 0.0
+var quality := 2
+var lands := [0.0, 0.0, 0.0]  # sand, ash, gloam around the player
+var air := Air.new()
 var force_time := -1.0  # tests pin the clock
 
 func _ready() -> void:
@@ -40,6 +43,8 @@ func _ready() -> void:
 		cfg.save(ID_FILE)
 	day = Daylight.new()
 	add_child(day)
+	quality = clampi(int(cfg.get_value("video", "quality", 2)), 0, 3)
+	add_child(air)
 	day.update(0.36, 0)
 	_show_menu("")
 
@@ -76,11 +81,20 @@ func _show_menu(why: String) -> void:
 		view.session = idle
 		view.add_child(idle)
 		add_child(view)
+		day.water = view.water.material_override
+		_quality(quality)
 		var c := Camera3D.new()
-		c.far = 2600
+		c.far = 5200
 		c.position = Vector3(330, view.gen.height(330, 330) + 16.0, 330)
 		c.rotation = Vector3(-0.10, 0.9, 0)
 		view.add_child(c)
+
+func _quality(q: int) -> void:
+	quality = q
+	day.set_quality(q)
+	get_viewport().msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_4X][q]
+	if view and view.grass_density != [0.35, 0.65, 1.0, 1.25][q]:
+		view.set_grass([0.35, 0.65, 1.0, 1.25][q])
 
 func begin(name_: String, address: String, host: bool) -> void:
 	cfg.set_value("id", "name", name_)
@@ -135,6 +149,8 @@ func _welcomed(x: float, y: float, z: float) -> void:
 	view = WorldView.new()
 	view.session = session
 	add_child(view)
+	day.water = view.water.material_override
+	_quality(quality)
 	view.recentre(x, z)
 	player = Player.new()
 	view.content.add_child(player)
@@ -224,7 +240,12 @@ func _process(dt: float) -> void:
 		climate_clock = 0.5
 		climate = view.gen.climate(px, pz)
 	var t := force_time if force_time >= 0.0 else Cfg.day_time(session.now())
-	day.update(t, smoothstep(-0.2, -0.6, climate.x))
+	# the air changes over a few seconds, not at a line on the ground
+	var k := 1.0 - exp(-dt * 0.7) if air.settled else 1.0
+	lands = [lerpf(lands[0], WorldGen.sandy(climate), k), lerpf(lands[1], WorldGen.ashen(climate), k), lerpf(lands[2], WorldGen.gloaming(climate), k)]
+	air.settled = spawned
+	day.update(t, smoothstep(-0.2, -0.6, climate.x), lands[0], lands[1], lands[2])
+	air.update(player.position, lands, WorldGen.snowiness(climate, player.position.y), t, day.env.fog_light_color)
 	sfx.ambient(dt, player.velocity.length() / 22.0 + clampf(player.position.y / 180.0, 0, 0.6))
 	hud.stamina = player.stamina
 	hud.stamina_max = player.max_stamina
@@ -519,9 +540,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		var tools: Array = [""] + session.me.inv.keys().filter(func(k: String) -> bool: return Items.DEF[k].has("dmg"))
 		session.act("hold", [tools[(tools.find(session.me.held) + 1) % tools.size()]])
 	elif e.is_action_pressed("grass"):
-		var levels := [1.0, 0.45, 0.0]
-		view.set_grass(levels[(levels.find(view.grass_density) + 1) % 3])
-		hud.toast("Grass: " + ["full", "light", "off"][levels.find(view.grass_density)])
+		_quality((quality + 1) % 4)
+		hud.toast("Picture quality: " + Daylight.LEVELS[quality])
+		cfg.set_value("video", "quality", quality)
+		cfg.save(ID_FILE)
 	elif e.is_action_pressed("demolish") or e.is_action_pressed("reinforce"):
 		var hit := _aim(5.0)
 		if hit and hit.collider.has_meta("struct"):

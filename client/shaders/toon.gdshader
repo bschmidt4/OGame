@@ -6,6 +6,9 @@ uniform vec4 tint : source_color = vec4(1.0);
 uniform sampler2D paint : hint_default_white, repeat_enable, filter_linear_mipmap;
 uniform float paint_amount = 0.0;
 uniform float paint_scale = 0.03125; // 32 m: divides the 1024 m origin shift, so it never jumps
+uniform vec3 paint_stretch = vec3(1.0);
+uniform float moss = 0.0;
+uniform float weather = 0.0;
 uniform vec2 course = vec2(0.0); // stone or plank size in metres; x = 0 draws rows only
 uniform bool local_space = false;
 uniform float rim = 0.35;
@@ -30,13 +33,15 @@ void vertex() {
 
 void fragment() {
 	vec3 c = lin(COLOR.rgb) * tint.rgb;
+	float grown = 0.0;
 	if (paint_amount > 0.0) {
 		vec3 b = pow(abs(wnrm), vec3(4.0));
 		b /= b.x + b.y + b.z;
-		vec3 p = wpos * paint_scale;
+		vec3 p = wpos * paint_stretch * paint_scale;
 		float n = texture(paint, p.zy).r * b.x + texture(paint, p.xz).r * b.y + texture(paint, p.xy).r * b.z;
 		float m = texture(paint, p.zy * 4.0).r * b.x + texture(paint, p.xz * 4.0).r * b.y + texture(paint, p.xy * 4.0).r * b.z;
 		c *= 1.0 + ((n - 0.5) * 1.3 + (m - 0.5) * 0.7) * paint_amount;
+		grown = smoothstep(0.52, 0.72, n * 0.55 + m * 0.35 + wnrm.y * 0.28 - max(wpos.y, 0.0) * 0.012) * moss;
 	}
 	if (course.y > 0.0) { // drawn joints, softened with distance
 		vec2 uv;
@@ -55,6 +60,15 @@ void fragment() {
 		float fade = 1.0 - smoothstep(0.15, 0.6, max(px.x * step(0.01, course.x), px.y));
 		c *= mix(1.0, (0.93 + 0.14 * (course.x > 0.0 ? tone : 0.5)) * (1.0 - joint * 0.38), fade);
 	}
+	if (weather > 0.0) { // rain streaks down the faces, soot under ledges, lichen anywhere
+		float side = 1.0 - abs(wnrm.y);
+		vec2 q = vec2(dot(wpos, normalize(cross(vec3(0.0, 1.0, 0.0), wnrm + vec3(0.001)))), wpos.y);
+		float streak = texture(paint, vec2(q.x * 0.16, q.y * 0.012)).r * 0.6 + texture(paint, vec2(q.x * 0.55, q.y * 0.03)).r * 0.4;
+		c *= mix(1.0, mix(0.50, 1.18, smoothstep(0.32, 0.66, streak)), weather * side);
+		float lichen = texture(paint, q * 0.21 + 0.37).r;
+		c = mix(c, c * vec3(0.86, 1.0, 0.72), smoothstep(0.42, 0.62, lichen) * weather);
+	}
+	c = mix(c, vec3(0.12, 0.20, 0.035), grown);
 	ALBEDO = c;
 	EMISSION = c * glow;
 	ROUGHNESS = 1.0;

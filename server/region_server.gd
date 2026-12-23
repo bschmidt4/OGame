@@ -297,6 +297,8 @@ func _tick_player(p: Dictionary, now: float) -> void:
 	if p.dirty and frame % 2 == 0:
 		p.dirty = false
 		_tell(p, ["me", {"hp": p.hp, "max_hp": p.max_hp, "hunger": p.hunger, "stam": p.stam, "inv": p.inv, "wear": p.wear, "held": p.held, "towers": p.towers, "seen": p.seen, "dead": p.dead, "temp": p.get("temp", 15.0), "bed": p.bed}])
+	if not p.dead and not p.leaving and (frame + p.pid) % 5 == 0 and world.in_lava(p.x, p.y, p.z):
+		_hurt(p, 14.0, "the fire")
 	if p.dead or p.leaving or (frame + p.pid) % 30 != 0:
 		return
 	# every three seconds
@@ -305,7 +307,7 @@ func _tick_player(p: Dictionary, now: float) -> void:
 		p.seen.append(key)
 	p.hunger = maxf(p.hunger - 0.12, 0.0)
 	var h := world.height(p.x, p.z)
-	var t := 17.0 + world.climate(p.x, p.z).x * 28.0 - maxf(h - 40.0, 0.0) * 0.14
+	var t := 17.0 + world.climate(p.x, p.z).x * 28.0 - maxf(h - 40.0, 0.0) * 0.14 + WorldGen.ashen(world.climate(p.x, p.z)) * 18.0
 	if Cfg.is_night(Cfg.day_time(now)):
 		t -= 9.0
 	if p.inv.has("cloak"): t += 18.0
@@ -339,7 +341,7 @@ func _hurt(p: Dictionary, dmg: float, by: String) -> void:
 	p.held = ""
 	if drop:
 		_drop_pack(p.x, p.y, p.z, drop, p.pid, p.name)
-	up.send(1, ["news", "%s was slain by %s" % [p.name, by] if by not in ["hunger", "the cold", "a fall", "the deep"] else "%s was taken by %s" % [p.name, by]])
+	up.send(1, ["news", "%s was slain by %s" % [p.name, by] if by not in ["hunger", "the cold", "a fall", "the deep", "the fire"] else "%s was taken by %s" % [p.name, by]])
 
 func _drop_pack(x: float, y: float, z: float, inv: Dictionary, owner: int, who: String) -> void:
 	_put_struct("d:%d" % next_id, {"t": "pack", "x": x, "h": y, "z": z, "yaw": 0.0, "hp": 1e9, "owner": owner, "by": who, "inv": inv, "at": Time.get_unix_time_from_system()})
@@ -843,7 +845,7 @@ func _populate(now: float) -> void:
 		if Cfg.region_of(x, z) != region:
 			continue
 		var h := world.height(x, z)
-		if h < 1.5 or lms.values().any(func(l: Dictionary) -> bool: return Vector2(x - l.site.x, z - l.site.z).length() < l.site.r + 8.0):
+		if h < 1.5 or world.in_lava(x, h - 1.0, z) or lms.values().any(func(l: Dictionary) -> bool: return Vector2(x - l.site.x, z - l.site.z).length() < l.site.r + 8.0):
 			continue
 		var b := WorldGen.biome_from(world.climate(x, z), h)
 		var u := randf()
@@ -905,7 +907,7 @@ func _tick_mobs(_now: float) -> void:
 		if m.has("q") and Vector2(x - m.hx, z - m.hz).length() > m.leash:
 			continue
 		var y: float = m.y if m.kind == "sentinel" else world.height(x, z)
-		if y < 0.2 or absf(y - m.y) > speed * TICK * 1.8 + 0.1:  # deep water or a cliff
+		if y < 0.2 or y < Cfg.LAVA + 0.2 and world.in_lava(x, y, z) or absf(y - m.y) > speed * TICK * 1.8 + 0.1:  # deep water or a cliff
 			m.goal = null
 			continue
 		m.x = x; m.y = y; m.z = z

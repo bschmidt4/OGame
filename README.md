@@ -36,15 +36,18 @@ Port 7701 is for the servers only and listens on localhost.
 | Tab / M | satchel and crafting / map (click a woken tower to travel) |
 | B | build: click places, wheel chooses, R turns, X demolishes, F reinforces with stone |
 | Enter | chat. `/found NAME`, `/invite PLAYER`, `/join ALLIANCE`, `/leave`, `/a TEXT`, `/who` |
-| G / Esc | grass detail / free the mouse |
+| G / Esc | picture quality (low, medium, high, ultra) / free the mouse |
 
 ## What is in the world
 
-- **Land** in five biomes, with mountains, stepped cliffs, lakes and seas. It is a pure
-  function of the seed, so it has no edge and takes no storage.
+- **Land** in seven biomes: meadow, forest, autumn hills, snow, dune desert with red mesas,
+  volcanic ground with lakes of fire, and a twilight hollow of glowing plants. Between them run
+  cliffs, plateaus and eroded mountain ranges. It is a pure function of the seed, so it has no
+  edge and takes no storage.
 - **Landmarks**, each generated from its own seed: vaults (dungeons of locked rooms), climbable
-  towers, stone circles, ruins and enemy camps. Vaults are built so they can always be solved.
-- **Survival**: gathering, crafting, cooking, hunger, cold, tool wear, wildlife, death packs.
+  towers, ruined abbeys, great walls, painted doors in the rock, stone circles, ruins and enemy
+  camps. Every puzzle is built so it can be solved.
+- **Survival**: gathering, crafting, cooking, hunger, cold, lava, tool wear, wildlife, death packs.
 - **Bases**: snap-together pieces that need support, storage, beds, and claim totems. Unclaimed
   buildings decay in three days. Anyone can attack a building, claimed or not.
 - **Alliances** share claims, storage, chat and map positions, and can't hurt each other.
@@ -74,6 +77,26 @@ Port 7701 is for the servers only and listens on localhost.
 | `server/` | `coordinator.gd`, `region_server.gd` |
 | `client/` | rendering, movement, HUD. All models, shaders and sounds are made in code |
 | `tests/` | see below |
+
+## How it looks
+
+Everything is modelled, painted and shaded in code.
+
+- **Terrain**: noise shaped into hills, sheer steps and ranges, then cut by branching gullies
+  that follow the slope (`_erode` in `shared/world_gen.gd`). Rock, strata, ice, moss and sand
+  ripples are drawn per pixel in `client/shaders/ground.gdshader`.
+- **Plants**: leaf cards with crown-shaped normals; grass grows in clumps that share height,
+  lean and tint (`client/foliage.gd`, `client/terrain_job.gd`).
+- **Light**: `client/daylight.gd` tints sky, haze and ambient light for the hour and the land
+  you stand in. `client/air.gd` adds pollen, snow, blown sand, embers, fireflies and mist.
+- **Changing the land**: raise `TERRAIN` in `shared/cfg.gd`. A world saved on older land is
+  moved aside, never deleted, and a new one begins.
+
+Preview places without starting a server:
+
+```bash
+godot --path . -s tests/look.gd -- --out /tmp --scenes meadow,desert,ash,gloam,abbey,rampart,mural
+```
 
 ## Tests
 

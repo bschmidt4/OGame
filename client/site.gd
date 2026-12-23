@@ -3,8 +3,10 @@ extends Node3D
 ## A landmark in the scene: its stonework, puzzle pieces, gates, chests and clues.
 
 const MATS := {
-	"stone": Color(0.70, 0.67, 0.60), "dark": Color(0.47, 0.46, 0.47), "gold": Color(0.80, 0.64, 0.36),
+	"stone": Color(0.56, 0.55, 0.49), "dark": Color(0.38, 0.38, 0.38), "gold": Color(0.80, 0.64, 0.36),
 	"wood": Color(0.55, 0.40, 0.27), "cloth": Color(0.72, 0.36, 0.28), "glow": Color(0.36, 0.86, 1.0), "ember": Color(1.0, 0.52, 0.16),
+	"ashlar": Color(0.47, 0.47, 0.42), "slate": Color(0.25, 0.27, 0.32), "bronze": Color(0.44, 0.30, 0.19), "metal": Color(0.22, 0.42, 0.50),
+	"hide": Color(0.70, 0.58, 0.42), "rock": Color.WHITE,
 }
 const BLUE := Color(0.36, 0.86, 1.0)
 const ORANGE := Color(1.0, 0.58, 0.20)
@@ -24,64 +26,88 @@ func setup(r: Vector2i, l: Dictionary) -> void:
 	lm = l
 	def = LandmarkGen.build(l)
 	state = LandmarkGen.init_state(def)
-	var solid := Meshes.begin()
-	var bright := Meshes.begin()
-	var timber := Meshes.begin()
-	var any_timber := false
-	var any_glow := false
+	var st := {}  # material -> SurfaceTool
+	for k: String in ["solid", "bright", "timber", "rock", "ivy"]:
+		st[k] = Meshes.begin()
+	var used := {}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = l.seed
 	var climb := StaticBody3D.new()
 	climb.collision_layer = 1
 	var smooth := StaticBody3D.new()
 	smooth.collision_layer = 2
 	var i := 0
+	var vines := 0
+	var lush: float = l.rock < 0.6 and l.rock > 0.15
 	for b: Dictionary in def.boxes:
 		i += 1
-		var t := Transform3D(Basis(Vector3.UP, b.yaw) * Basis(Vector3.RIGHT, b.tilt), b.p)
+		var t := Transform3D(Basis(Vector3.UP, b.yaw) * Basis(Vector3.RIGHT, b.tilt) * Basis(Vector3.BACK, b.get("roll", 0.0)), b.p)
 		var c: Color = MATS[b.mat]
+		var into := "solid"
 		if b.mat in ["glow", "ember"]:
-			Meshes.box(bright, t, b.s, c)
-			any_glow = true
-		else:
+			into = "bright"
+		elif b.mat in ["wood", "cloth", "hide"]:
+			into = "timber"
+		elif b.mat == "rock":
+			into = "rock"
+			c = Color(l.turf, l.rock)
+		if into in ["solid", "timber"]:
 			c = c * (0.93 + 0.14 * fposmod(i * 0.618, 1.0))
-			if b.mat != "cloth" and b.mat != "wood" and b.p.y < 2.5:  # moss creeps up from the ground
-				c = c.lerp(Color(0.48, 0.58, 0.34), 0.22)
-			var wooden: bool = b.mat in ["wood", "cloth"]
-			any_timber = any_timber or wooden
-			Meshes.box(timber if wooden else solid, t, b.s, c)
+		used[into] = true
 		var cs := CollisionShape3D.new()
-		var sh := BoxShape3D.new()
-		sh.size = b.s
-		cs.shape = sh
+		match b.get("shape", "box"):
+			"box":
+				Meshes.box(st[into], t, b.s, c)
+				var sh := BoxShape3D.new()
+				sh.size = b.s
+				cs.shape = sh
+			"hull":
+				cs.shape = _convex(Meshes.hull(st[into], t, b.poly, b.s.z, c))
+			"spire", "column":
+				cs.shape = _convex(Meshes.prism(st[into], t, b.s, b.n, 0.0 if b.shape == "spire" else 1.0, c))
+			"stone":
+				var r2 := RandomNumberGenerator.new()
+				r2.seed = b.n
+				var from := Meshes.begin()
+				Foliage.stone(from, r2, Vector3.ZERO, Vector3(b.s.x, b.s.y, b.s.z), 3, c, 0.25)
+				var m := from.commit()
+				st[into].append_from(m, 0, t)
+				cs.shape = m.create_convex_shape(true, true)
 		cs.transform = t
 		(climb if b.climb else smooth).add_child(cs)
-	var mi := MeshInstance3D.new()
-	mi.mesh = Meshes.finish(solid, Meshes.masonry())
-	add_child(mi)
-	if any_timber:
-		var mt := MeshInstance3D.new()
-		mt.mesh = Meshes.finish(timber, Meshes.timber())
-		add_child(mt)
-	if any_glow:
-		var mg := MeshInstance3D.new()
-		mg.mesh = Meshes.finish(bright, Meshes.glowing())
-		add_child(mg)
+		# ivy takes hold of old outdoor stone
+		if lush and vines < 46 and into == "solid" and b.get("shape", "box") == "box" and b.s.y > 2.6 and b.mat != "bronze" and lm.type not in ["vault", "mural"] and rng.randf() < 0.42:
+			vines += 1
+			_ivy(st.ivy, rng, t, b.s)
+			used["ivy"] = true
+	var mats := {"solid": Meshes.masonry(), "bright": Meshes.glowing(), "timber": Meshes.timber(), "rock": Foliage.ground(0.6), "ivy": Foliage.leaves("broad", 0.0)}
+	for k: String in used:
+		var mi := MeshInstance3D.new()
+		mi.mesh = Meshes.finish(st[k], mats[k])
+		add_child(mi)
 	bodies = [climb, smooth]
 	for g: Dictionary in def.gates:
 		var body := StaticBody3D.new()
 		body.collision_layer = 2
-		var gm := MeshInstance3D.new()
-		var list := [[Vector3.ZERO, Vector3(LandmarkGen.DOOR_W, LandmarkGen.DOOR_H, 0.35), Color(0.42, 0.42, 0.46)]]
-		for k in 3:
-			list.append([Vector3(0, -1.1 + k * 1.1, 0), Vector3(LandmarkGen.DOOR_W, 0.14, 0.45), Color(0.80, 0.64, 0.36)])
-		gm.mesh = Meshes.boxes(list, Meshes.carved())
-		body.add_child(gm)
-		body.add_child(_glow_box(Vector3(0, 0.3, 0), Vector3(0.7, 0.7, 0.5), ORANGE, PI / 4))
+		var gw: float = g.get("w", LandmarkGen.DOOR_W)
+		var gh: float = g.get("h", LandmarkGen.DOOR_H)
+		body.set_meta("h", gh)
+		if g.get("look", "") == "mural":
+			_painted_door(body, gw, gh)
+		else:
+			var gm := MeshInstance3D.new()
+			var list := [[Vector3.ZERO, Vector3(gw, gh, 0.35), Color(0.42, 0.42, 0.46)]]
+			for k in 3:
+				list.append([Vector3(0, -1.1 + k * 1.1, 0), Vector3(gw, 0.14, 0.45), Color(0.80, 0.64, 0.36)])
+			gm.mesh = Meshes.boxes(list, Meshes.carved())
+			body.add_child(gm)
+			body.add_child(_glow_box(Vector3(0, 0.3, 0), Vector3(0.7, 0.7, 0.5), ORANGE, PI / 4))
 		var cs := CollisionShape3D.new()
 		var sh := BoxShape3D.new()
-		sh.size = Vector3(LandmarkGen.DOOR_W, LandmarkGen.DOOR_H, 0.4)
+		sh.size = Vector3(gw, gh, 0.4)
 		cs.shape = sh
 		body.add_child(cs)
-		body.position = g.p + Vector3(0, LandmarkGen.DOOR_H * 0.5, 0)
+		body.position = g.p + Vector3(0, gh * 0.5, 0)
 		body.rotation.y = g.yaw
 		add_child(body)
 		gates.append(body)
@@ -94,7 +120,7 @@ func setup(r: Vector2i, l: Dictionary) -> void:
 		o.position = p
 		o.omni_range = 9.0
 		o.light_energy = 1.1
-		o.light_color = Color(0.62, 0.86, 1.0) if lm.type == "vault" else Color(1.0, 0.68, 0.36)
+		o.light_color = Color(0.62, 0.86, 1.0) if lm.type == "vault" else Color(0.40, 0.85, 1.0) if lm.type == "mural" else Color(1.0, 0.68, 0.36)
 		o.distance_fade_enabled = true
 		o.distance_fade_begin = 45.0
 		o.distance_fade_length = 15.0
@@ -105,6 +131,61 @@ func setup(r: Vector2i, l: Dictionary) -> void:
 	if lm.type == "camp":
 		add_child(fire(Vector3(0, 0.7, 0), 0.8))
 	refresh(false)
+
+static func _convex(points: PackedVector3Array) -> ConvexPolygonShape3D:
+	var c := ConvexPolygonShape3D.new()
+	c.points = points
+	return c
+
+## A curtain of leaves over the top edge of one face of a block.
+static func _ivy(out: SurfaceTool, rng: RandomNumberGenerator, t: Transform3D, s: Vector3) -> void:
+	var on_x := s.z > s.x if rng.randf() < 0.8 else s.z < s.x
+	var sg := 1.0 if rng.randf() < 0.5 else -1.0
+	var n := Vector3(sg, 0, 0) if on_x else Vector3(0, 0, sg)
+	var side := Vector3(0, 0, 1) if on_x else Vector3(1, 0, 0)
+	var wide := s.z if on_x else s.x
+	var deep := s.x if on_x else s.z
+	var hang := minf(s.y * rng.randf_range(0.3, 0.8), 4.5)
+	var at := rng.randf_range(-0.3, 0.3) * wide
+	for i in 22:
+		var u := rng.randf()
+		var p := n * (deep * 0.5 + rng.randf_range(0.02, 0.20)) + side * clampf(at + rng.randf_range(-1.0, 1.0) * minf(1.3, wide * 0.5) * (1.0 - u * 0.6), -wide * 0.5, wide * 0.5) + Vector3(0, s.y * 0.5 - u * u * hang + 0.1, 0)
+		var f := (n + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(0.0, 0.7), rng.randf_range(-0.5, 0.5))).normalized()
+		var x := f.cross(Vector3.UP).normalized().rotated(f, rng.randf() * TAU) * rng.randf_range(0.30, 0.52)
+		var c := Color(0.22, 0.42, 0.14).lerp(Color(0.52, 0.66, 0.22), rng.randf())
+		Foliage.card(out, t * p, t.basis * x, t.basis * x.cross(f), (t.basis * n + Vector3(0, 0.5, 0)).normalized(), c, 0.8)
+
+## The painted door: a pointed slab with a stepped emblem in light, mirrored about its middle.
+func _painted_door(body: Node3D, w: float, h: float) -> void:
+	var st := Meshes.begin()
+	var spring := h - w * 0.95
+	var pts := [Vector2(-w * 0.5, -h * 0.5), Vector2(w * 0.5, -h * 0.5)]
+	for i in 5:
+		var a := (PI / 3) * i / 4.0
+		pts.append(Vector2(w * cos(a) - w * 0.5, spring + sin(a) / 0.8660254 * (h - spring) - h * 0.5))
+	for i in range(3, -1, -1):
+		pts.append(Vector2(-pts[i + 2].x, pts[i + 2].y))
+	Meshes.hull(st, Transform3D.IDENTITY, pts, 0.4, Color(0.10, 0.30, 0.62))
+	var m := MeshInstance3D.new()
+	m.mesh = Meshes.finish(st, Meshes.toon("painted", {"course": Vector2(1.1, 0.42), "paint_amount": 0.9, "paint_scale": 0.5, "local_space": true, "glow": 0.55, "rim": 0.0}))
+	body.add_child(m)
+	var lines := Meshes.begin()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = lm.seed
+	for row in 15:
+		var y := -h * 0.42 + row * 0.37
+		var reach := w * 0.44 * (1.0 if y < spring - h * 0.5 else sqrt(clampf((h * 0.5 - y) / (h - spring), 0.0, 1.0)) * 0.9)
+		var x := rng.randf_range(0.0, 0.35)
+		while x < reach - 0.2:
+			var l := minf(rng.randf_range(0.25, 0.9), reach - x)
+			for s: float in [-1.0, 1.0]:
+				Meshes.box(lines, Transform3D(Basis.IDENTITY, Vector3(s * (x + l * 0.5), y, 0.2)), Vector3(l, 0.07, 0.05), Color(0.42, 0.72, 0.95))
+				if rng.randf() < 0.4 and row < 12:
+					Meshes.box(lines, Transform3D(Basis.IDENTITY, Vector3(s * (x + l), y + 0.18, 0.2)), Vector3(0.07, 0.40, 0.05), Color(0.30, 0.62, 0.90))
+			x += l + rng.randf_range(0.2, 0.7)
+	var ml := MeshInstance3D.new()
+	ml.mesh = Meshes.finish(lines, Meshes.toon("painted_lines", {"glow": 0.8, "rim": 0.0}))
+	body.add_child(ml)
 
 func _glow_box(p: Vector3, s: Vector3, c: Color, tilt := 0.0) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
@@ -185,7 +266,7 @@ func _element(e: Dictionary) -> Dictionary:
 			out.head.add_child(_glow_box(Vector3(0, 1.95, -0.26), Vector3(0.34, 0.08, 0.04), BLUE))
 			n.add_child(out.head)
 		"chest":
-			var c := MATS.gold if e.loot in ["vault", "stones"] else Meshes.WOOD
+			var c := MATS.gold if e.loot in ["vault", "stones", "abbey", "mural"] else Meshes.WOOD
 			n.add_child(_mesh([[Vector3(0, 0.35, 0), Vector3(1.2, 0.7, 0.8), c * 0.9], [Vector3(0, 0.35, 0.41), Vector3(0.24, 0.3, 0.06), Color(0.95, 0.85, 0.5)]]))
 			out.lid = Node3D.new()
 			out.lid.position = Vector3(0, 0.7, -0.4)
@@ -270,7 +351,7 @@ func refresh(animate: bool) -> void:
 	for g in gates.size():
 		var y: float = gates[g].get_meta("y") if gates[g].has_meta("y") else gates[g].position.y
 		gates[g].set_meta("y", y)
-		var to := y + (-LandmarkGen.DOOR_H - 0.2 if state.puz[def.gates[g].puz].done else 0.0)
+		var to := y + (-float(gates[g].get_meta("h")) - 0.3 if state.puz[def.gates[g].puz].done else 0.0)
 		if animate and absf(gates[g].position.y - to) > 0.1:
 			create_tween().tween_property(gates[g], "position:y", to, 2.2).set_trans(Tween.TRANS_QUAD)
 		elif not animate:

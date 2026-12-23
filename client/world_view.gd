@@ -4,8 +4,8 @@ extends Node3D
 ## Positions are 64-bit world metres; scene coordinates are relative to `ox, oz`, which jumps
 ## by 1024 m when the player strays, so distance never costs precision.
 
-const ROOT := 512
-const VIEW := 2100.0
+const ROOT := 1024
+const VIEW := 3600.0
 var builds_per_frame := 3  ## finished tiles added per frame, to keep frames smooth
 
 var gen := WorldGen.new()
@@ -30,13 +30,14 @@ var ground_mat: ShaderMaterial
 
 func _ready() -> void:
 	add_child(content)
-	ground_mat = Meshes.toon("ground", {"paint_amount": 0.34, "rim": 0.0})
+	ground_mat = Foliage.ground()
 	var p := PlaneMesh.new()
 	p.size = Vector2(VIEW * 2.4, VIEW * 2.4)
 	water.mesh = p
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://client/shaders/water.gdshader")
 	m.set_shader_parameter("paint", Meshes.paint())
+	m.set_shader_parameter("swell_n", Foliage.noise_tex("swell_n"))
 	water.material_override = m
 	water.position.y = Cfg.WATER
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -160,6 +161,17 @@ func _finish_tile(k: Vector3i, d: Dictionary) -> void:
 	content.add_child(n)
 	var t := {"node": n, "body": null, "keys": []}
 	tiles[k] = t
+	if d.has("fire"):
+		var fa := []
+		fa.resize(Mesh.ARRAY_MAX)
+		fa[Mesh.ARRAY_VERTEX] = d.fire
+		var fm := ArrayMesh.new()
+		fm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, fa)
+		fm.surface_set_material(0, Foliage.lava())
+		var fi := MeshInstance3D.new()
+		fi.mesh = fm
+		fi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.add_child(fi)
 	if d.has("faces"):
 		var body := StaticBody3D.new()
 		body.collision_layer = 1
@@ -171,23 +183,29 @@ func _finish_tile(k: Vector3i, d: Dictionary) -> void:
 		body.add_child(cs)
 		n.add_child(body)
 		t.body = body
-	for kind: String in d.get("props", {}):
-		var list: Array = d.props[kind]
+	for m: String in d.get("props", {}):
+		if d.far:  # only looked at, never touched
+			_scatter(n, Foliage.model(m, true), d.props[m])
+			continue
+		var kind := m.get_slice("#", 0)
+		var list: Array = d.props[m]
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = Meshes.node_mesh(kind)
+		mm.use_colors = true
+		mm.mesh = Foliage.model(m)
 		mm.instance_count = list.size()
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
-		if k.z > 128:
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		n.add_child(mi)
 		for i in list.size():
 			var key: String = list[i][0]
 			var e := {"mm": mm, "i": i, "t": list[i][1], "shape": null, "kind": kind, "tile": k}
-			if t.body != null and kind not in ["berry", "mushroom", "flax"]:
+			if t.body != null and kind not in ["berry", "mushroom", "flax", "shrub"]:
 				var cs := CollisionShape3D.new()
-				if kind in ["rock", "ore"]:
+				if kind in ["boulder", "dome"]:
+					cs.shape = _hull(m)
+					cs.transform = e.t
+				elif kind in ["rock", "ore"]:
 					var s := SphereShape3D.new()
 					s.radius = 1.0 * e.t.basis.get_scale().x
 					cs.shape = s
@@ -205,8 +223,28 @@ func _finish_tile(k: Vector3i, d: Dictionary) -> void:
 				node_at[key] = e
 			t.keys.append(key)
 			mm.set_instance_transform(i, _hidden(e) if _is_gone(key) else e.t)
+			mm.set_instance_color(i, list[i][2])
 			if e.shape and _is_gone(key):
 				e.shape.disabled = true
+
+static var _hulls := {}
+static func _hull(m: String) -> Shape3D:
+	if not _hulls.has(m):
+		_hulls[m] = Foliage.model(m).create_convex_shape(true, true)
+	return _hulls[m]
+
+func _scatter(parent: Node3D, mesh: Mesh, buf: PackedFloat32Array) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = mesh
+	mm.instance_count = buf.size() / 16
+	mm.buffer = buf
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
 
 func _hidden(e: Dictionary) -> Transform3D:
 	return Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), e.t.origin - Vector3(0, 3, 0))
@@ -260,14 +298,14 @@ func _plan_grass(x: float, z: float) -> void:
 	var c := Vector2i(floori(x / 32.0), floori(z / 32.0))
 	var want := {}
 	if grass_density > 0.0:
-		for j in range(-3, 4):
-			for i in range(-3, 4):
+		for j in range(-4, 5):
+			for i in range(-4, 5):
 				var k := c + Vector2i(i, j)
-				if Vector2(maxf(absf(x - k.x * 32.0 - 16.0) - 16.0, 0), maxf(absf(z - k.y * 32.0 - 16.0) - 16.0, 0)).length() < 80.0:
+				if Vector2(maxf(absf(x - k.x * 32.0 - 16.0) - 16.0, 0), maxf(absf(z - k.y * 32.0 - 16.0) - 16.0, 0)).length() < 94.0:
 					want[k] = true
 	for k: Vector2i in want:
 		if not grass.has(k) and not grass_jobs.has(k):
-			var n := int(4200 * grass_density)
+			var n := int(8200 * grass_density)
 			grass_jobs[k] = WorkerThreadPool.add_task(func() -> void:
 				var b := TerrainJob.grass(gen, k.x * 32.0, k.y * 32.0, n)
 				lock.lock()
@@ -276,8 +314,9 @@ func _plan_grass(x: float, z: float) -> void:
 	for k: Vector2i in grass.keys():
 		if want.has(k) and grass[k]:  # thin out with distance
 			var d := Vector2(maxf(absf(x - k.x * 32.0 - 16.0) - 16.0, 0), maxf(absf(z - k.y * 32.0 - 16.0) - 16.0, 0)).length()
-			var mm: MultiMesh = grass[k].multimesh
-			mm.visible_instance_count = int(mm.instance_count * lerpf(1.0, 0.28, smoothstep(6.0, 50.0, d)))
+			for c1: MultiMeshInstance3D in grass[k].get_children():
+				var mm := c1.multimesh
+				mm.visible_instance_count = int(mm.instance_count * lerpf(1.0, 0.22, smoothstep(4.0, 60.0, d)))
 		if not want.has(k):
 			if grass[k]:
 				grass[k].queue_free()
@@ -290,24 +329,19 @@ func set_grass(density: float) -> void:
 			grass[k].queue_free()
 	grass.clear()
 
-func _finish_grass(k: Vector2i, buf: PackedFloat32Array) -> void:
+func _finish_grass(k: Vector2i, bufs: Dictionary) -> void:
 	WorkerThreadPool.wait_for_task_completion(grass_jobs[k])
 	grass_jobs.erase(k)
-	grass[k] = null
-	if buf.is_empty():
-		return
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.mesh = Meshes.grass_tuft()
-	mm.instance_count = buf.size() / 16
-	mm.buffer = buf
-	var mi := MultiMeshInstance3D.new()
-	mi.multimesh = mm
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.position = to_scene(k.x * 32.0, 0, k.y * 32.0)
-	content.add_child(mi)
-	grass[k] = mi
+	var n := Node3D.new()
+	n.position = to_scene(k.x * 32.0, 0, k.y * 32.0)
+	content.add_child(n)
+	for kind: String in bufs:
+		if bufs[kind]:
+			var mi := _scatter(n, Foliage.clutter(kind), bufs[kind])
+			if kind != "grass":
+				mi.visibility_range_end = 70.0
+				mi.visibility_range_end_margin = 6.0
+	grass[k] = n
 
 # ---------------------------------------------------------------- landmarks and buildings
 

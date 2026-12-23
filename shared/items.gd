@@ -41,6 +41,9 @@ const NODES := {
 	"maple": {"hp": 8, "tool": "chop", "drop": {"wood": 3}, "back": 900}, "cactus": {"hp": 4, "tool": "chop", "drop": {"fiber": 2}, "back": 900},
 	"rock": {"hp": 8, "tool": "mine", "drop": {"stone": 3}, "back": 1200},
 	"ore": {"hp": 10, "tool": "mine", "drop": {"iron_ore": 1, "stone": 1}, "back": 1800, "must": true},
+	"palm": {"hp": 8, "tool": "chop", "drop": {"wood": 3, "fiber": 1}, "back": 900}, "snag": {"hp": 6, "tool": "chop", "drop": {"wood": 2}, "back": 900},
+	"glowcap": {"hp": 5, "drop": {"mushroom": 3, "fiber": 1}, "back": 900}, "dome": {"hp": 24, "tool": "mine", "drop": {"stone": 3}, "back": 2400},
+	"boulder": {"hp": 24, "tool": "mine", "drop": {"stone": 3}, "back": 2400}, "shrub": {"hp": 1, "drop": {"wood": 1, "fiber": 1}, "back": 600},
 	"berry": {"hp": 1, "drop": {"berry": 4}, "back": 600}, "mushroom": {"hp": 1, "drop": {"mushroom": 2}, "back": 600},
 	"flax": {"hp": 1, "drop": {"fiber": 3}, "back": 600},
 }
@@ -55,6 +58,7 @@ const MOBS := {
 }
 
 const LOOT := {
+	"abbey": {"shard": 3, "iron": 4, "stew": 1}, "mural": {"shard": 3, "iron": 5},
 	"small": {"shard": 1, "iron_ore": 4, "berry": 5}, "ruins": {"iron_ore": 6, "fiber": 8, "stew": 1},
 	"stones": {"shard": 2, "iron": 3}, "camp": {"iron": 4, "meat": 3, "hide": 3}, "vault": {"core": 1, "shard": 4, "iron": 5},
 }

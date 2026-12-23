@@ -1,5 +1,6 @@
 class_name Store
-## Crash-safe state files: written beside the target, then renamed over it.
+## Crash-safe state files: written beside the target, checked, then renamed over it. The version
+## before is kept as .bak, and is what loads if the newest one turns out to be damaged.
 
 static func save(path: String, data: Dictionary) -> bool:
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
@@ -7,13 +8,35 @@ static func save(path: String, data: Dictionary) -> bool:
 	if f == null:
 		push_error("cannot write %s: %s" % [path, error_string(FileAccess.get_open_error())])
 		return false
-	f.store_var(data)
+	var whole := f.store_var(data)
+	f.flush()
+	whole = whole and f.get_error() == OK
 	f.close()
+	if not whole:  # a full disk must not replace a good save with half of one
+		push_error("could not write all of %s: is the disk full?" % path)
+		DirAccess.remove_absolute(path + ".tmp")
+		return false
+	if FileAccess.file_exists(path):
+		DirAccess.rename_absolute(path, path + ".bak")
 	return DirAccess.rename_absolute(path + ".tmp", path) == OK
 
 static func load_file(path: String) -> Dictionary:
+	var v := _read(path)
+	if v:
+		return v
+	var older := _read(path + ".bak")
+	if FileAccess.file_exists(path):  # there, but unreadable: put it aside, never write over it
+		var aside := "%s.damaged-%d" % [path, int(Time.get_unix_time_from_system())]
+		DirAccess.rename_absolute(path, aside)
+		printerr("%s was damaged and is kept as %s; %s" % [path, aside, "using the save before it" if older else "there is no older save"])
+	return older
+
+static func _read(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return {}
 	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null or f.get_length() < 8 or f.get_32() + 4 > f.get_length():  # its first four bytes say how long it is
+		return {}
+	f.seek(0)
 	var v: Variant = f.get_var()
 	return v if v is Dictionary else {}

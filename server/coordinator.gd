@@ -484,10 +484,22 @@ func _chat(pid: int, text: String) -> void:
 					al.leader = al.members[0]
 				me.ally = 0
 				_realm()
+		"/kick":
+			var o: int = by_name.get(arg.to_lower(), 0)
+			if not al or al.leader != pid:
+				tell.call("Only an alliance's leader can do that.")
+			elif o == pid or o not in al.members:
+				tell.call("%s is not one of your members." % arg)
+			else:
+				al.members.erase(o)
+				players[o].ally = 0
+				_say(o, "info", "", "You were put out of %s." % al.name)
+				tell.call("%s is no longer in %s." % [players[o].name, al.name])
+				_realm()
 		"/who":
 			tell.call("%d online: %s" % [online.size(), ", ".join(online.keys().slice(0, 30).map(func(o: int) -> String: return players[o].name))])
 		_:
-			tell.call("/a TEXT  /found NAME  /invite PLAYER  /join ALLIANCE  /leave  /who")
+			tell.call("/a TEXT  /found NAME  /invite PLAYER  /join ALLIANCE  /leave  /kick PLAYER  /who")
 
 func _ally_map() -> Dictionary:
 	var out := {}

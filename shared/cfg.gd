@@ -19,6 +19,11 @@ const STOREY := 3.0
 const CLAIM_R := 28.0
 const REACH := 5.5
 const SPAWN := Vector2(256, 256)
+const PEACE := 60.0          ## no fighting between players this close to where everyone wakes
+const COMMONS := 40.0        ## and no building, so nobody can wall the newcomers in
+
+static func from_spawn(x: float, z: float) -> float:
+	return Vector2(x - SPAWN.x, z - SPAWN.y).length()
 
 static func region_of(x: float, z: float) -> Vector2i:
 	return Vector2i(floori(x / REGION), floori(z / REGION))

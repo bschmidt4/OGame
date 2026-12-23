@@ -129,6 +129,7 @@ func _run() -> void:
 		"travel": await _travel()
 		"build": await _build()
 		"quest": await _quest()
+		"audit": await _audit()
 	check(await until(func() -> bool: return not OS.is_process_running(coord), 25), "the world shuts down cleanly when empty")
 	print("%s (%d failures)" % ["FAILED" if fails else "ALL PASSED", fails])
 	_wipe(dir)
@@ -221,7 +222,7 @@ func _build() -> void:
 		for gx in range(6, 122, 2):
 			var x := gx * 4.0 + 2.0
 			var z := gz * 4.0 + 2.0
-			if w.landmarks(Vector2i.ZERO).any(func(l: Dictionary) -> bool: return Vector2(x - l.x, z - l.z).length() < l.r + 12):
+			if w.landmarks(Vector2i.ZERO).any(func(l: Dictionary) -> bool: return Vector2(x - l.x, z - l.z).length() < l.r + 12) or Cfg.from_spawn(x, z) < Cfg.COMMONS + 6.0:
 				continue
 			var h := w.height(x, z)
 			var d := absf(w.height(x + 5, z) - h) + absf(w.height(x, z + 6) - h) + Vector2(x - 256, z - 256).length() * 0.004
@@ -410,6 +411,114 @@ func _clothes(a: Bot) -> void:
 	check(not b.s.me.gear.has("head"), "can't wear what you don't have")
 	await act(a, "wear", ["flax_shirt"])
 	leave([b])
+
+## What a hostile or unlucky client can do to a world.
+func _audit() -> void:
+	kit = {"wood": 60, "stone": 30, "fiber": 30, "hide": 8, "torch": 1}
+	boot()
+	var a := bot("Asha")
+	var b := bot("Bram")
+	await landed(a)
+	await landed(b)
+	var r := await act(a, "build", ["campfire", 250.0, w.height(250.0, 250.0), 250.0, 0.0])
+	check(not r[0] and "everyone" in r[1], "nobody can build where newcomers wake")
+	var line := _dry_line()
+	b.goal = [401.5, line]
+	await go(a, 400.0, line, 60)
+	await until(func() -> bool: return absf(b.x - 401.5) < 0.1 and absf(b.z - line) < 0.1, 60)
+	a.goal = null
+	b.goal = null
+	await create_timer(0.4).timeout
+
+	# nonsense on both links
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var words := ["act", "mv", "hello", "chat", "need", "login", "adopt", "realm", "pfx", "quit", "ready", "", "save", "handoff"]
+	var deeds := ["hit", "build", "demolish", "upgrade", "use", "open", "stash", "craft", "eat", "hold", "wear", "strip", "travel", "nonsense"]
+	var junk := func(depth: int, me_: Callable) -> Variant:
+		match rng.randi() % (12 if depth < 3 else 9):
+			0: return rng.randi_range(-5, 5)
+			1: return -9223372036854775807
+			2: return 9223372036854775807
+			3: return [NAN, INF, -INF, 1e300, -0.5][rng.randi() % 5]
+			4: return ["", "wood", "torch", "totem", "chest", "node", "mob", "player", "struct", "d:1", "0,0,0", "core", "body"][rng.randi() % 13]
+			5: return null
+			6: return true
+			7: return PackedByteArray([1, 2, 3])
+			8: return "x".repeat(rng.randi() % 3000)
+			9: return {"a": me_.call(depth + 1, me_)}
+			_: return range(rng.randi() % 5).map(func(_i: int) -> Variant: return me_.call(depth + 1, me_))
+	var had: Dictionary = a.s.me.inv.duplicate()
+	var here: Link = a.s.regions[Vector2i.ZERO].link
+	for i in 1500:
+		var m := [words[rng.randi() % words.size()]]
+		if i % 2:
+			m = ["act", 900000 + i, deeds[rng.randi() % deeds.size()], range(rng.randi() % 6).map(func(_i: int) -> Variant: return junk.call(1, junk))]
+		else:
+			for k in rng.randi() % 6: m.append(junk.call(0, junk))
+		(here if i % 4 else a.s.hub).send(1, m)
+		if i % 50 == 0:
+			var raw := PackedByteArray()
+			for k in 40: raw.append(rng.randi() % 256)
+			here.enet.set_target_peer(1)
+			here.enet.put_packet(raw)
+			await process_frame
+	await create_timer(1.0).timeout
+	r = await act(a, "craft", [0])
+	check(r[0] and b.s.regions[Vector2i.ZERO].open and b.s.epoch == 1, "1500 garbage messages: both servers still up and answering")
+	check(a.s.me.inv.keys().all(func(k: String) -> bool: return a.s.me.inv[k] > 0 and a.s.me.inv[k] <= had.get(k, 0) + 1), "and nothing was conjured out of them")
+	r = await act(a, "hold", ["wood"])
+	check(not r[0], "every request is answered, and a log is no weapon")
+
+	# a torch put away gives no light or warmth
+	var spot := Vector2(401.0, line + 2.0)
+	await act(a, "hold", ["torch"])
+	r = await act(a, "build", ["chest", spot.x, w.height(spot.x, spot.y), spot.y, 0.0])
+	var find := func(t: String) -> String:
+		var g: Dictionary = a.s.regions[Vector2i.ZERO].structs
+		for id: String in g:
+			if g[id].t == t: return id
+		return ""
+	await until(func() -> bool: return find.call("chest") != "", 2)
+	await act(a, "stash", [0, 0, find.call("chest"), "torch", 1])
+	check(await until(func() -> bool: return a.s.me.held == "" and a.inv("torch") == 0, 2), "a tool put in a chest is no longer in the hand")
+
+	# a bed that was destroyed is no place to wake
+	r = await act(b, "build", ["bed", 403.0, w.height(403.0, line), line, 0.0])
+	await until(func() -> bool: return find.call("bed") != "", 2)
+	r = await act(b, "open", [0, 0, find.call("bed")])
+	await until(func() -> bool: return b.s.me.bed != null, 2)
+	await act(b, "fall", [500.0])
+	await until(func() -> bool: return b.s.me.dead, 2)
+	b.s.act("respawn", [])
+	check(r[0] and await until(func() -> bool: return not b.s.me.dead and Vector2(b.x - 403, b.z - line).length() < 3, 3), "wakes at their bedroll")
+	b.x = 403.0; b.z = line
+	await create_timer(0.3).timeout
+	var bed: String = find.call("bed")
+	for i in 20:
+		if find.call("bed") == "": break
+		await act(a, "hit", ["struct", 0, 0, bed])
+		await create_timer(0.34).timeout
+	await act(b, "fall", [500.0])
+	await until(func() -> bool: return b.s.me.dead, 2)
+	b.s.act("respawn", [])
+	check(await until(func() -> bool: return not b.s.me.dead and Vector2(b.x - 256, b.z - 256).length() < 5 and b.s.me.bed == null, 3), "a smashed bedroll sends them back to Dawnrest")
+
+	# leaving in the middle of a fight
+	await go(b, 401.5, line, 60)
+	b.goal = null
+	await create_timer(0.4).timeout
+	await act(a, "hit", ["player", 0, 0, str(b.s.pid)])
+	await create_timer(0.4).timeout
+	var hp: float = b.s.me.hp
+	var who := b.s.pid
+	leave([b])
+	await create_timer(1.5).timeout
+	r = await act(a, "hit", ["player", 0, 0, str(who)])
+	check(r[0], "signing out mid-fight leaves you standing there")
+	b = bot("Bram")
+	check(await landed(b) and await until(func() -> bool: return b.s.me.get("hp", 999.0) < hp, 3), "and the blows count when you return")
+	leave([a, b])
 
 ## A z where the walk from x=430 to 610 stays on land.
 func _dry_line() -> float:

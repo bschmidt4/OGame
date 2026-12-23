@@ -15,6 +15,7 @@ func _init() -> void:
 	check(Items.total(suit, "armour") == 50 and Items.total({}, "armour") == 0, "the best armour stops half of a blow")
 	check(Items.WORN.all(func(k: String) -> bool: return Items.SLOTS.has(Items.DEF[k].slot) and Items.RECIPES.any(func(r: Dictionary) -> bool: return r.out == k)), "everything that can be worn can be made")
 	check(Items.START.is_empty(), "people start with nothing")
+	_saves()
 	var w := WorldGen.new()
 	var w2 := WorldGen.new()
 	# grid and point sampling agree, near and very far from the origin
@@ -69,6 +70,21 @@ func _init() -> void:
 	quit(1 if fails else 0)
 
 ## Plays every vault: walk only through open gates, and solve with what was reachable so far.
+func _saves() -> void:
+	var d := OS.get_cache_dir().path_join("ogame-unit-%d" % randi())
+	var f := d + "/a.dat"
+	Store.save(f, {"n": 1})
+	Store.save(f, {"n": 2})
+	check(Store.load_file(f) == {"n": 2}, "a save reads back")
+	var bytes := FileAccess.get_file_as_bytes(f)
+	var cut := FileAccess.open(f, FileAccess.WRITE)
+	cut.store_buffer(bytes.slice(0, bytes.size() - 6))
+	cut.close()
+	check(Store.load_file(f) == {"n": 1}, "a damaged save falls back to the one before")
+	check(Array(DirAccess.get_files_at(d)).any(func(n: String) -> bool: return "damaged" in n), "and is kept, not overwritten")
+	for n: String in DirAccess.get_files_at(d): DirAccess.remove_absolute(d.path_join(n))
+	DirAccess.remove_absolute(d)
+
 func _vaults(w: WorldGen) -> void:
 	var types := {}
 	var seen := 0

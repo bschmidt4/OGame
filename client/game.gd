@@ -605,7 +605,7 @@ func _plan_piece() -> Dictionary:
 	if Items.BUILD[piece].has("deploy"):
 		if not hit or hit.normal.y < 0.7:
 			return {}
-		return {"piece": {"t": piece, "x": x, "h": p.y, "z": z, "yaw": player.yaw + turn * PI / 2}, "ok": afford}
+		return {"piece": {"t": piece, "x": x, "h": p.y, "z": z, "yaw": player.yaw + turn * PI / 2}, "ok": afford and Cfg.from_spawn(x, z) >= Cfg.COMMONS}
 	var gx := floori(x / Cfg.CELL)
 	var gz := floori(z / Cfg.CELL)
 	var r := Cfg.region_of(x, z)
@@ -643,7 +643,7 @@ func _plan_piece() -> Dictionary:
 			tries.append({"t": piece, "gx": cx, "gz": cz, "e": e, "y": y})
 	for t: Dictionary in tries:
 		if Building.supported(all, t, ground) and not all.has(Building.key(t.t, t.gx, t.gz, t.e, t.y)):
-			return {"piece": t, "ok": afford and not Building.on_border(t.gx, t.gz)}
+			return {"piece": t, "ok": afford and not Building.on_border(t.gx, t.gz) and Cfg.from_spawn(x, z) >= Cfg.COMMONS}
 	return {"piece": tries[0], "ok": false} if tries else {}
 
 func _place_piece() -> void:

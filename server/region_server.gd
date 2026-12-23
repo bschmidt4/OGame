@@ -9,6 +9,7 @@ extends Node
 const TICK := 0.1
 const IDLE_QUIT := 40.0
 const SITE_RESET := 2700.0
+const LINGER := 20.0          # leaving mid-fight leaves you standing there this long
 const DECAY_SECS := 259200.0  # unclaimed buildings last three days
 
 var world := WorldGen.new()
@@ -42,6 +43,8 @@ var idle := 0.0
 var frame := 0
 var peaceful := false
 var trust := false
+var answered := false
+var settled := false  # claims were checked against what really stands here
 var away := 0.0     # seconds this region was asleep; decay waits until claims are known
 
 func _ready() -> void:
@@ -120,6 +123,9 @@ func _tick_second(now: float) -> void:
 		up.send(1, ["pos", players.values().map(func(p: Dictionary) -> Array: return [p.pid, p.x, p.z])], false)
 	for k: String in nodes.keys():
 		if nodes[k].until > 0.0 and now >= nodes[k].until:
+			if _built_over(_node(k)):
+				nodes[k].until = now + 300.0
+				continue
 			nodes.erase(k)
 			dirty = true
 			_all(["node", k, true])
@@ -129,6 +135,17 @@ func _tick_second(now: float) -> void:
 			dirty = true
 			_all(["site", q, sites[q]])
 	_populate(now)
+
+## Trees and rocks never grow back through someone's floor.
+func _built_over(n: Dictionary) -> bool:
+	if n.is_empty():
+		return false
+	for s: Dictionary in structs.values():
+		if s.t != "pack":
+			var at := Building.pos(s)
+			if absf(at[0] - n.x) < 3.5 and absf(at[2] - n.z) < 3.5:
+				return true
+	return false
 
 # ---------------------------------------------------------------- links
 
@@ -150,10 +167,13 @@ func _client_msg(peer: int, m: Array) -> void:
 		if not good or m[2] < Time.get_unix_time_from_system():
 			pub.kick(peer)
 			return
+		if guests.has(m[1]):  # signed in from somewhere else: the old link loses its say
+			peers.erase(guests[m[1]].peer)
 		peers[peer] = m[1]
 		guests[m[1]] = {"peer": peer, "x": INF, "y": 0.0, "z": INF}
 		pub.send(peer, ["snap", _public_structs(), nodes.keys().filter(func(k: String) -> bool: return nodes[k].until > 0.0), sites, found_by, _names()])
 		if players.has(m[1]):
+			players[m[1]].lone = 0.0
 			_own(players[m[1]])
 		return
 	var pid: int = peers.get(peer, 0)
@@ -166,7 +186,9 @@ func _client_msg(peer: int, m: Array) -> void:
 			var g: Dictionary = guests[pid]
 			g.x = float(m[1]); g.y = float(m[2]); g.z = float(m[3])
 			if players.has(pid):
-				_move(players[pid], g.x, g.y, g.z, m[4], m[5])
+				var p: Dictionary = players[pid]
+				_move(p, g.x, g.y, g.z, m[4], m[5])
+				g.x = p.x; g.y = p.y; g.z = p.z  # believe what was checked, not what was claimed
 		"act":  # seq, name, args
 			if not Link.ok(m, [TYPE_INT, TYPE_STRING, TYPE_ARRAY]):
 				return
@@ -180,6 +202,9 @@ func _coord_msg(_peer: int, m: Array) -> void:
 		"realm":
 			claims = m[1]
 			ally = m[2]
+			if not settled:
+				settled = true
+				_settle_claims()
 			if away > 0.0:
 				_decay(away)
 				away = 0.0
@@ -187,7 +212,7 @@ func _coord_msg(_peer: int, m: Array) -> void:
 		"adopt":  # pid, epoch, name, state
 			var p: Dictionary = m[4].duplicate(true)
 			p.merge({"gear": {}})  # saved before clothes existed
-			p.merge({"pid": m[1], "epoch": m[2], "name": m[3], "leaving": false, "anim": 0, "allow": 20.0, "allow_y": 12.0, "moved": Time.get_ticks_msec(), "swing": 0, "dirty": true, "gone": false, "corr": 0}, true)
+			p.merge({"pid": m[1], "epoch": m[2], "name": m[3], "leaving": false, "anim": 0, "allow": 20.0, "allow_y": 12.0, "moved": Time.get_ticks_msec(), "swing": 0, "dirty": true, "gone": false, "corr": 0, "blow": 0.0, "lone": 0.0}, true)
 			players[m[1]] = p
 			up.send(1, ["adopted", m[1], m[2]])
 			if found_by == "":
@@ -197,6 +222,8 @@ func _coord_msg(_peer: int, m: Array) -> void:
 					up.send(1, ["news", "%s discovered %s" % [p.name, Names.region(world, region)]])
 			_all(["names", _names()])
 			_own(p)
+			if p.get("waking", false):
+				_wake(p)
 		"drop":
 			if players.has(m[1]) and players[m[1]].epoch == m[2]:
 				players.erase(m[1])
@@ -206,8 +233,13 @@ func _coord_msg(_peer: int, m: Array) -> void:
 				players[m[1]].leaving = false
 		"gone":
 			if players.has(m[1]) and not players[m[1]].leaving:
-				up.send(1, ["release", m[1], players[m[1]].epoch, _state(players[m[1]])])
-				players.erase(m[1])
+				var p: Dictionary = players[m[1]]
+				var now := Time.get_unix_time_from_system()
+				if not p.dead and now - p.blow < LINGER:
+					p.lone = now + LINGER
+					p.anim = 0
+				else:
+					_release(p)
 		"world":
 			var op: Dictionary = m[1]
 			var fx := _world(op)
@@ -223,6 +255,24 @@ func _coord_msg(_peer: int, m: Array) -> void:
 			up.close()
 			pub.close()
 			get_tree().quit()
+
+func _release(p: Dictionary) -> void:
+	up.send(1, ["release", p.pid, p.epoch, _state(p)])
+	players.erase(p.pid)
+
+## After a crash the last few seconds are gone here but not in the coordinator's list of claims.
+func _settle_claims() -> void:
+	for k: String in claims.keys():
+		var part := k.split(",")
+		if part.size() == 3 and part[0] == str(region.x) and part[1] == str(region.y) and not structs.has(part[2]):
+			up.send(1, ["unclaim", k])
+			claims.erase(k)
+	for id: String in structs:
+		var s: Dictionary = structs[id]
+		var k := "%d,%d,%s" % [region.x, region.y, id]
+		if s.t == "totem" and not claims.has(k):
+			up.send(1, ["claim", k, s.x, s.z, s.owner])
+			claims[k] = {"x": s.x, "z": s.z, "owner": s.owner}
 
 func _names() -> Dictionary:
 	var out := {}
@@ -244,7 +294,7 @@ func _public_structs() -> Dictionary:
 # ---------------------------------------------------------------- players
 
 const BARE := 13.0  ## how warm mild daylight feels on bare skin
-const RUNTIME := ["pid", "epoch", "name", "leaving", "anim", "allow", "allow_y", "moved", "swing", "dirty", "gone", "corr"]
+const RUNTIME := ["pid", "epoch", "name", "leaving", "anim", "allow", "allow_y", "moved", "swing", "dirty", "gone", "corr", "blow", "lone"]
 
 func _state(p: Dictionary) -> Dictionary:
 	var s := p.duplicate(true)
@@ -294,7 +344,23 @@ func _teleport(p: Dictionary, x: float, y: float, z: float) -> void:
 	else:
 		_own(p)
 
+## Someone respawning at a bed finds out here, where the bed stood, whether it still does.
+func _wake(p: Dictionary) -> void:
+	p.erase("waking")
+	for s: Dictionary in structs.values():
+		if s.t == "bed" and s.owner == p.pid and Vector3(s.x - p.bed[0], s.h - p.bed[1], s.z - p.bed[2]).length() < 0.5:
+			return
+	p.bed = null
+	_tell(p, ["toast", "Your bedroll is gone"])
+	_teleport(p, Cfg.SPAWN.x, world.height(Cfg.SPAWN.x, Cfg.SPAWN.y) + 0.5, Cfg.SPAWN.y)
+
 func _tick_player(p: Dictionary, now: float) -> void:
+	if p.lone > 0.0 and now >= p.lone:
+		_release(p)
+		return
+	if p.held != "" and not p.inv.has(p.held):  # stored, broken or used up
+		p.held = ""
+		p.dirty = true
 	if p.dirty and frame % 2 == 0:
 		p.dirty = false
 		_tell(p, ["me", {"hp": p.hp, "max_hp": p.max_hp, "hunger": p.hunger, "stam": p.stam, "inv": p.inv, "gear": p.gear, "wear": p.wear, "held": p.held, "towers": p.towers, "seen": p.seen, "dead": p.dead, "temp": p.get("temp", 15.0), "bed": p.bed}])
@@ -343,6 +409,7 @@ func _hurt(p: Dictionary, dmg: float, by: String, blow := false) -> void:
 		Items.give(drop, {item: 1})
 	p.inv = {}
 	p.gear = {}
+	p.wear = {}
 	p.held = ""
 	if drop:
 		_drop_pack(p.x, p.y, p.z, drop, p.pid, p.name)
@@ -371,6 +438,7 @@ func _station(p: Dictionary, t: String, r := 5.0) -> bool:
 # ---------------------------------------------------------------- actions, player side
 
 func _res(p: Dictionary, seq: int, good: bool, text := "") -> void:
+	answered = true
 	_tell(p, ["res", seq, good, text])
 
 func _tool(p: Dictionary) -> Dictionary:
@@ -379,7 +447,14 @@ func _tool(p: Dictionary) -> Dictionary:
 func _args(a: Array, types: Array) -> bool:
 	return Link.ok([""] + a, types)
 
+## Every request gets exactly one answer, or the client would wait for it forever.
 func _act(p: Dictionary, seq: int, name_: String, a: Array) -> void:
+	answered = false
+	_do(p, seq, name_, a)
+	if not answered:
+		_res(p, seq, false)
+
+func _do(p: Dictionary, seq: int, name_: String, a: Array) -> void:
 	if p.dead and name_ != "respawn":
 		_res(p, seq, false, "")
 		return
@@ -478,9 +553,10 @@ func _act(p: Dictionary, seq: int, name_: String, a: Array) -> void:
 			p.dirty = true
 			_res(p, seq, true, it.name)
 		"hold":
-			if _args(a, [TYPE_STRING]) and (a[0] == "" or p.inv.has(a[0])):
+			if _args(a, [TYPE_STRING]) and (a[0] == "" or p.inv.has(a[0]) and Items.DEF[a[0]].has("dmg")):
 				p.held = a[0]
 				p.dirty = true
+				_res(p, seq, true)
 		"wear":  # item: put it on, swapping with whatever was there
 			if not _args(a, [TYPE_STRING]) or not p.inv.has(a[0]) or not Items.DEF[a[0]].has("slot"):
 				return
@@ -511,7 +587,10 @@ func _act(p: Dictionary, seq: int, name_: String, a: Array) -> void:
 			p.hunger = maxf(p.hunger, 60.0)
 			p.dirty = true
 			if p.bed != null:
+				p.waking = true
 				_teleport(p, p.bed[0], p.bed[1] + 0.6, p.bed[2])
+				if not p.leaving:
+					_wake(p)
 			else:
 				_teleport(p, Cfg.SPAWN.x, world.height(Cfg.SPAWN.x, Cfg.SPAWN.y) + 0.5, Cfg.SPAWN.y)
 		"travel":
@@ -524,6 +603,7 @@ func _act(p: Dictionary, seq: int, name_: String, a: Array) -> void:
 			_res(p, seq, true)
 
 func _send_op(p: Dictionary, seq: int, to: Vector2i, act: String, d: Dictionary) -> void:
+	answered = true  # now or when the other server replies
 	var op := {"act": act, "seq": seq, "by": {"pid": p.pid, "name": p.name, "x": p.x, "y": p.y, "z": p.z}, "d": d}
 	if to == region:
 		var fx := _world(op)
@@ -677,8 +757,9 @@ func _hit_player(by: Dictionary, d: Dictionary) -> Dictionary:
 		return _no()
 	if _friend(p.pid, by.pid):
 		return _no("They are your ally")
-	if Vector2(p.x - Cfg.SPAWN.x, p.z - Cfg.SPAWN.y).length() < 60.0:
+	if minf(Cfg.from_spawn(p.x, p.z), Cfg.from_spawn(by.x, by.z)) < Cfg.PEACE:
 		return _no("Dawnrest is a place of peace")
+	p.blow = Time.get_unix_time_from_system()
 	_hurt(p, d.dmg, by.name, true)
 	_all(["thud", p.x, p.y + 1.0, p.z, "flesh"])
 	return {"ok": true, "wear": d.tool}
@@ -702,6 +783,8 @@ func _build(by: Dictionary, d: Dictionary) -> Dictionary:
 	var at := Building.pos(p)
 	if not _near(by, at[0], at[1], at[2], 11.0):
 		return _no("Too far away", d)
+	if Cfg.from_spawn(at[0], at[2]) < Cfg.COMMONS:
+		return _no("Dawnrest belongs to everyone: build a little further out", d)
 	for lm: Dictionary in world.landmarks(region):
 		if Vector2(at[0] - lm.x, at[2] - lm.z).length() < lm.r + 5.0:
 			return _no("The ancient ground refuses you", d)
@@ -726,7 +809,7 @@ func _build(by: Dictionary, d: Dictionary) -> Dictionary:
 			p["inv"] = {}
 		if p.t == "totem":
 			up.send(1, ["claim", "%d,%d,%s" % [region.x, region.y, id], p.x, p.z, by.pid])
-			claims[id] = {"x": p.x, "z": p.z, "owner": by.pid}
+			claims["%d,%d,%s" % [region.x, region.y, id]] = {"x": p.x, "z": p.z, "owner": by.pid}
 	else:
 		if Building.on_border(p.gx, p.gz):
 			return _no("A ley line runs here: build a few steps away", d)

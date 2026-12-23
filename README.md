@@ -35,7 +35,7 @@ Port 7701 is for the servers only and listens on localhost.
 | Q | next tool or weapon |
 | Tab / M | satchel, clothes and crafting / map (click a woken tower to travel) |
 | B | build: click places, wheel chooses, R turns, X demolishes, F reinforces with stone |
-| Enter | chat. `/found NAME`, `/invite PLAYER`, `/join ALLIANCE`, `/leave`, `/a TEXT`, `/who` |
+| Enter | chat. `/found NAME`, `/invite PLAYER`, `/join ALLIANCE`, `/leave`, `/kick PLAYER`, `/a TEXT`, `/who` |
 | G / Esc | picture quality (low, medium, high, ultra) / free the mouse |
 
 ## What is in the world

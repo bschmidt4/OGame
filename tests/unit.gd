@@ -62,6 +62,7 @@ func _init() -> void:
 		if w.in_lava(x, h, z): fire += 1
 		if a > 0.44 and a < 0.52 and h < Cfg.LAVA: spill += 1
 	check(fire > 60 and spill == 0, "%d of 9000 points lie in fire lakes, and none reaches the rim (%d)" % [fire, spill])
+	_tears(w)
 	_vaults(w)
 	_far(w)
 	_building()
@@ -288,6 +289,36 @@ func _saves() -> void:
 	for n: String in DirAccess.get_files_at(d): DirAccess.remove_absolute(d.path_join(n))
 	DirAccess.remove_absolute(d)
 
+## Walks lines across the land looking for places where it is torn: a step that stays however close you look.
+func _tears(w: WorldGen) -> void:
+	var worst := 0.0
+	var where := Vector2.ZERO
+	var looked := 0
+	for line in 24:
+		var o := Vector2(w.rand01(line, 1, 5) - 0.5, w.rand01(line, 2, 5) - 0.5) * 9000.0
+		if line < 4: o = Vector2(40 + line * 66, 180)
+		var u := Vector2(0, 1) if line < 4 else Vector2.from_angle(line)
+		var at := func(t: float) -> float: return w.raw_height(float(o.x) + float(u.x) * t, float(o.y) + float(u.y) * t)
+		var h: float = at.call(0.0)
+		var was := 0.0
+		for i in 700:
+			var e: float = at.call(i + 1.0)
+			if absf(e - h - was) > 0.04:
+				looked += 1
+				var a := float(i)
+				var b := i + 1.0
+				var ha := h
+				var hb := e
+				for k in 17:  # to a hundredth of a millimetre
+					var m := (a + b) * 0.5
+					var hm: float = at.call(m)
+					if absf(hm - ha) > absf(hb - hm): b = m; hb = hm
+					else: a = m; ha = hm
+				if absf(hb - ha) > worst: worst = absf(hb - ha); where = o + u * a
+			was = e - h
+			h = e
+	check(worst < 0.01, "no tears in 17 km of land, %d places looked at closely (%.3f m at %.0f, %.0f)" % [looked, worst, where.x, where.y])
+
 func _vaults(w: WorldGen) -> void:
 	var types := {}
 	var seen := 0
@@ -306,6 +337,9 @@ func _vaults(w: WorldGen) -> void:
 				var d := LandmarkGen.build(lm)
 				var st := LandmarkGen.init_state(d)
 				var stone := Stonework.new(d)
+				var f: Vector3 = WorldGen.FOOT[lm.type]
+				for e: Dictionary in d.elems + d.mobs + d.clues:
+					if absf(e.p.x) > f.x or absf(e.p.z) > f.y: bad += 1
 				for e: Dictionary in d.elems:
 					hands += 1
 					var ok := 0
@@ -341,6 +375,28 @@ func _vaults(w: WorldGen) -> void:
 				if not _reach(p, st).has(p.vault) or _reach(p, st).size() != p.n * p.n:
 					bad += 1
 	print("      landmarks ", types)
+	var jump := 0.0
+	var ring := 0.0
+	var rings := 0
+	var pads := 0
+	for rx in range(-5, 5):
+		for lm: Dictionary in w.landmarks(Vector2i(rx, 3)):
+			for k in 16:
+				var u := Vector2.from_angle(k * TAU / 16)
+				var at := func(d: float) -> Vector2: return Vector2(lm.x, lm.z) + u * d
+				var f: Vector3 = WorldGen.FOOT[lm.type]
+				var rim := Vector2(f.x - f.z, f.y - f.z) * u.sign() + u * f.z  # on the edge of its floor
+				if absf(w.height(lm.x + rim.x * 0.99, lm.z + rim.y * 0.99) - lm.y) > 0.01: pads += 1
+				for edge: float in [rim.length(), lm.r + WorldGen.APRON]:
+					var a: Vector2 = at.call(edge - 0.01)
+					var b: Vector2 = at.call(edge + 0.01)
+					jump = maxf(jump, absf(w.height(a.x, a.y) - w.height(b.x, b.y)) - absf(w.raw_height(a.x, a.y) - w.raw_height(b.x, b.y)))
+				var m: Vector2 = at.call(lm.r + 15.0)
+				if absf(w.raw_height(m.x, m.y) - lm.y) < 4.0:
+					ring = maxf(ring, absf(w.height(m.x, m.y) - w.raw_height(m.x, m.y)))
+					rings += 1
+	check(pads == 0 and jump < 0.05 and rings > 100, "sites are level, and their banks join the land without a step (%.3f m)" % jump)
+	check(ring < 2.5, "gentle land 15 m from a site is close to how it was (%.2f m at most, %d places)" % [ring, rings])
 	check(hands > 1000 and out_of_reach == 0, "%d stones, flames, chests and beacons: each can be reached by hand past the stonework (%d not)" % [hands, out_of_reach])
 	check(leaks == 0 and stuck == 0, "vault walls and shut gates let nobody by, doors and open gates do (%d, %d)" % [leaks, stuck])
 	check(bad == 0 and seen > 50, "%d vaults solvable in order, none skippable, all inside one region (%d bad)" % [seen, bad])

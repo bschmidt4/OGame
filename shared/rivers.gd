@@ -6,7 +6,7 @@ class_name Rivers
 ## (Deriving rivers from a coarse sample of the land follows M. Davis, "Plate-Local River Generation".)
 
 const CELL := 430.0
-const REACH := 130.0   ## metres from the bank beyond which a river leaves the land alone
+const REACH := 96.0   ## metres from the bank beyond which a river leaves the land alone
 const NEED := 1.8      ## basins that must drain through one before it shows a river
 const DEPTH := 3       ## how many basins upstream are counted
 const SUNK := 6.5      ## how far below the broad lie of the land water runs
@@ -260,6 +260,7 @@ static func grid(p: PackedFloat64Array, x0: float, z0: float, step: float, n: in
 		var dr := p[k + 7] - ra
 		var ca := p[k + 8]
 		var dc := p[k + 9] - ca
+		var fall := ca >= 1.0 and p[k + 9] >= 1.0
 		var d2 := dx * dx + dz * dz
 		var inv := 1.0 / d2 if d2 > 0.0 else 0.0
 		var len_ := sqrt(d2)
@@ -282,8 +283,11 @@ static func grid(p: PackedFloat64Array, x0: float, z0: float, step: float, n: in
 				if d > REACH:
 					continue
 				var c := maxf(d, 0.0) + 0.6 if d2 == 0.0 else maxf(d + (ra + dr * t) * 0.9, 0.0) + 0.6
-				c = 1.0 / (c * c)
+				var far := minf(1.0 - d / REACH, 1.0)  # nothing by the end of its reach, or the land would tear there
+				c = far / (c * c)
 				c *= c
+				if fall and d > 0.0:  # a fall is over in a step: away from it, the water above and below decide
+					c /= 1.0 + d * d
 				var q := o + i
 				if d < e[q]:
 					e[q] = d
@@ -313,4 +317,5 @@ static func carve(h: float, e: float, l: float, wide: float) -> float:
 	var lo := lerpf(minf(h, lip), lip - maxf(e - 7.0, 0.0) * 0.22, firm)
 	var k := e / lerpf(6.0, 15.0, wide)
 	var hi := lip + e * 0.04 + k * k
-	return lerpf(clampf(h, lo, maxf(hi, lo)), h, smoothstep(90.0, REACH, e))
+	# the slopes behind the bank come back little by little, with their own spurs and gullies
+	return lerpf(clampf(h, lo, maxf(hi, lo)), h, smoothstep(5.0, lerpf(58.0, REACH, wide), e))

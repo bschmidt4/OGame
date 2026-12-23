@@ -148,6 +148,14 @@ static func _water(wet: Array, cl: PackedVector2Array, step: float, segs: Packed
 static func _dirt(w: WorldGen, x0: float, z0: float, step: float, n: int) -> PackedFloat32Array:
 	var a := w._noise_grid(x0, z0, step, n, 52.0, 61)
 	var b := w._noise_grid(x0, z0, step, n, 9.0, 62)
+	# feet and weather wear the ground round old walls and camps
+	for lm: Dictionary in w.landmarks(Cfg.region_of(x0 + 1.0, z0 + 1.0)):
+		var o: float = lm.r + 10.0
+		for j in range(maxi(0, floori((lm.z - o - z0) / step)), mini(n - 1, ceili((lm.z + o - z0) / step)) + 1):
+			for i in range(maxi(0, floori((lm.x - o - x0) / step)), mini(n - 1, ceili((lm.x + o - x0) / step)) + 1):
+				var d := Vector2(x0 + i * step - lm.x, z0 + j * step - lm.z).length()
+				var trod := smoothstep(o, lm.r * 0.6, d)
+				a[j * n + i] = a[j * n + i] * (1.0 - 0.6 * trod) + 0.46 * trod + b[j * n + i] * 0.6 * trod
 	for i in a.size():
 		a[i] = smoothstep(0.40, 0.56, a[i] + b[i] * 0.3)
 	return a

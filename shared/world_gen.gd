@@ -156,9 +156,17 @@ func _shape(x: float, z: float, v: PackedFloat32Array, octaves := 3, bumps := tr
 		if octaves > 0:  # which way water would run: the slope of the two ridge terms above
 			var n6 := _slope(x, z, 820.0, 7)
 			var n7 := _slope(x, z, 310.0, 8)
-			var g := (n6 + n7 * 0.42) * (-600.0 * peak * a * a * 1.35 * signf(v[6] + v[7] * 0.42 + v[8] * 0.16))
-			g += n7 * (-2.0 * b * (18.0 + 75.0 * a * peak) * 1.4 * signf(v[7] + v[8] * 0.35))
-			h += mm * _erode(x, z, g, octaves)
+			var ca := (v[6] + v[7] * 0.42 + v[8] * 0.16) * 26.0
+			var cb := (v[7] + v[8] * 0.35) * 26.0
+			var ga := (n6 + n7 * 0.42) * (-600.0 * peak * a * a * 1.35 * clampf(ca, -1.0, 1.0))
+			var gb := n7 * (-2.0 * b * (18.0 + 75.0 * a * peak) * 1.4 * clampf(cb, -1.0, 1.0))
+			# the slope turns over on a crest, and gullies that followed it round would be razors: they end short of it
+			var sa := -600.0 * peak * a * a * 1.35 * (n6 + n7 * 0.42).length()
+			var sb := -2.0 * b * (18.0 + 75.0 * a * peak) * 1.4 * n7.length()
+			var whole := minf(sa + sb, -0.001)
+			var crest := maxf(sa / whole * smoothstep(1.3, 0.5, absf(ca)), sb / whole * smoothstep(1.3, 0.5, absf(cb)))
+			crest = maxf(crest, smoothstep(0.45, 0.1, (ga + gb).length() / maxf(ga.length() + gb.length(), 0.001)))  # or two slopes cancel out
+			h += mm * lerpf(_erode(x, z, ga + gb, octaves), -9.0 * smoothstep(0.10, 0.75, -whole), smoothstep(0.1, 0.8, crest))
 	if ash > 0.0:  # scorched highland, with basins of fire that never reach its rim
 		h = lerpf(h, maxf(h, Cfg.LAVA + 7.0 + v[3] * 3.0) + absf(v[8]) * 9.0 + absf(v[4]) * 2.5, smoothstep(0.0, 0.5, ash))
 		h = lerpf(h, Cfg.LAVA - 3.0, smoothstep(0.55, 0.95, ash) * smoothstep(0.05, 0.17, v[7] + v[8] * 0.35 + v[4] * 0.04))
@@ -281,14 +289,30 @@ func height(x: float, z: float) -> float:
 		h = _flatten(h, x, z, lm)
 	return h
 
+## Cut and fill: level under the building, then banks that steepen away from it until they meet the land.
+## Ground that never strays outside those banks is left just as it was, so the edge of the works follows
+## the lie of the land and not a circle.
 func _flatten(h: float, x: float, z: float, lm: Dictionary) -> float:
 	var dx: float = x - lm.x
 	var dz: float = z - lm.z
 	var d2 := dx * dx + dz * dz
-	var o: float = lm.r + 30.0
+	var o: float = lm.r + APRON
 	if d2 >= o * o:
 		return h
-	return lerpf(lm.y, h, smoothstep(lm.r, o, sqrt(d2)))
+	var f: Vector3 = FOOT[lm.type]
+	var qx := maxf(absf(dx) - f.x + f.z, 0.0)
+	var qz := maxf(absf(dz) - f.y + f.z, 0.0)
+	var d := sqrt(qx * qx + qz * qz) - f.z  # from the edge of the floor, which is a box with round corners
+	if d <= 0.0:
+		return lm.y
+	var e := d * (1.0 - noise(x, z, 34.0, 71) * 0.45)
+	var bank := 0.12 * e + 0.016 * e * e
+	var off: float = h - lm.y
+	var a := absf(off)
+	var k := bank * 0.9  # rounds the shoulder where bank and land meet
+	var s := maxf(k - absf(a - bank), 0.0)
+	var cut: float = lm.y + signf(off) * maxf(minf(a, bank) - (s * s / (4.0 * k) if k > 0.0 else 0.0), 0.0)
+	return lerpf(cut, h, smoothstep(lm.r + APRON * 0.7, o, sqrt(d2)))
 
 ## Heights on an n*n grid starting at (x0, z0). wet receives the rivers there, if any: see Rivers.grid.
 func height_grid(x0: float, z0: float, step: float, n: int, wet: Array = []) -> PackedFloat32Array:
@@ -325,7 +349,7 @@ func height_grid(x0: float, z0: float, step: float, n: int, wet: Array = []) -> 
 	for rz in range(ra.y, rb.y + 1):
 		for rx in range(ra.x, rb.x + 1):
 			for lm: Dictionary in landmarks(Vector2i(rx, rz)):
-				var o: float = lm.r + 30.0
+				var o: float = lm.r + APRON
 				var i0 := maxi(0, floori((lm.x - o - x0) / step))
 				var i1 := mini(n - 1, ceili((lm.x + o - x0) / step))
 				var j0 := maxi(0, floori((lm.z - o - z0) / step))
@@ -386,6 +410,9 @@ static func rock_kind(c: Vector2, h: float) -> float:
 	var k := 0.5 - 0.25 * gloaming(c) + 0.25 * ashen(c) + 0.5 * sandy(c)
 	return k * smoothstep(-0.60, -0.42, c.x - maxf(h - 60.0, 0.0) / 230.0)
 
+const APRON := 30.0  ## how far the earthworks round a site may reach
+## Level ground a site needs: half its width and depth, and how round the corners are.
+const FOOT := {"ruins": Vector3(22, 22, 22), "stones": Vector3(12, 12, 12), "camp": Vector3(15, 15, 15), "vault": Vector3(24.8, 26.8, 4), "tower": Vector3(8, 8, 3), "abbey": Vector3(11.8, 35, 5), "rampart": Vector3(34, 34, 34), "mural": Vector3(14, 18, 8)}
 const SITE_R := {"ruins": 24.0, "stones": 13.0, "camp": 17.0, "vault": 32.0, "tower": 10.0, "abbey": 34.0, "rampart": 35.0, "mural": 19.0}
 
 ## Landmark sites of a region: [{q, type, x, z, y, r, seed}]. Always well inside the region,

@@ -157,6 +157,19 @@ static func give(inv: Dictionary, gain: Dictionary) -> void:
 	for k: String in gain:
 		inv[k] = mini(inv.get(k, 0) + gain[k], 9999)
 
+## Adds wear to a pile of tools. Wear is kept as one sum per kind, so no use is ever lost by handing
+## tools about: once the sum is a whole tool's worth, that tool is gone.
+static func wear_in(inv: Dictionary, wear: Dictionary, more: Dictionary) -> void:
+	for k: String in more:
+		var sum: int = wear.get(k, 0) + more[k]
+		while sum >= DEF[k].get("dur", 100) and inv.has(k):
+			sum -= DEF[k].get("dur", 100)
+			take(inv, {k: 1})
+		if inv.has(k) and sum > 0:
+			wear[k] = sum
+		else:
+			wear.erase(k)
+
 ## What someone wears ({slot: item}) as one bit per garment.
 static func mask(gear: Dictionary) -> int:
 	var m := 0

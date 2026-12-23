@@ -59,7 +59,8 @@ func _ready() -> void:
 	trust = a.has("trust-clients")
 	file = Args.one(a, "data", "user://world") + "/regions/%d_%d.dat" % [region.x, region.y]
 	for lm: Dictionary in world.landmarks(region):
-		lms[lm.q] = {"site": lm, "def": LandmarkGen.build(lm)}
+		var def := LandmarkGen.build(lm)
+		lms[lm.q] = {"site": lm, "def": def, "stone": Stonework.new(def)}
 	_load()
 	if pub.listen(int(Args.one(a, "port", "0"))) != OK or up.dial("127.0.0.1", int(Args.one(a, "coord", "0"))) != OK:
 		push_error("region %s could not open its ports" % region)
@@ -294,6 +295,7 @@ func _names(only := 0) -> Dictionary:
 func _public(id: String) -> Dictionary:
 	var s: Dictionary = structs[id].duplicate()
 	s.erase("inv")
+	s.erase("wear")
 	return s
 
 func _public_structs() -> Dictionary:
@@ -345,24 +347,34 @@ func _move(p: Dictionary, x: float, y: float, z: float, yaw: float, anim: int) -
 	if Cfg.outside(region, x, z) > Cfg.HANDOFF_MARGIN:
 		_hand_off(p)
 
-## Whether a step went through somebody's wall. Reports can go missing, and then a step round a corner
-## looks like a straight line through it: such a step is fine if there was a way round.
+## Whether a step went through a wall. Reports can go missing, and then a step round a corner or over a
+## ledge looks like a straight line through it: such a step is fine if there was a way round.
 func _walled(p: Dictionary, x: float, y: float, z: float) -> bool:
-	if structs.is_empty():
-		return false
 	if Building.filled(structs, x, y + 0.6, z) and not Building.filled(structs, p.x, p.y + 0.6, p.z):
 		return true  # in underneath someone's floor
-	if not Building.blocked(structs, p.x, p.y + 1.0, p.z, x, y + 1.0, z, "", true):
+	if not _cut(p.x, p.y + 1.0, p.z, x, y + 1.0, z):
 		return false
 	var d := Vector2(x - p.x, z - p.z)
+	var ways := [[p.x, y, p.z] if y > p.y else [x, p.y, z]]  # up and then over, or out and then down
 	if d.length() > 0.9:
 		for s: float in [-1.0, 1.0, -2.0, 2.0]:
 			var m := Vector2(-d.y, d.x).normalized() * s + d * 0.5
-			var mx: float = p.x + m.x
-			var mz: float = p.z + m.y
-			if not Building.blocked(structs, p.x, p.y + 1.0, p.z, mx, p.y + 1.0, mz, "", true) and not Building.blocked(structs, mx, p.y + 1.0, mz, x, y + 1.0, z, "", true):
-				return false
+			ways.append([p.x + m.x, p.y, p.z + m.y])
+	for m: Array in ways:
+		if not _cut(p.x, p.y + 1.0, p.z, m[0], m[1] + 1.0, m[2]) and not _cut(m[0], m[1] + 1.0, m[2], x, y + 1.0, z):
+			return false
 	return true
+
+## Whether anything upright, built by players or long ago, stands between two places.
+func _cut(ax: float, ay: float, az: float, bx: float, by: float, bz: float) -> bool:
+	return Building.blocked(structs, ax, ay, az, bx, by, bz, "", true) or _stone(ax, ay, az, bx, by, bz)
+
+func _stone(ax: float, ay: float, az: float, bx: float, by: float, bz: float) -> bool:
+	for q: int in lms:
+		var o: Dictionary = lms[q].site
+		if lms[q].stone.blocks(Vector3(ax - o.x, ay - o.y, az - o.z), Vector3(bx - o.x, by - o.y, bz - o.z), sites[q].puz):
+			return true
+	return false
 
 func _hand_off(p: Dictionary) -> void:
 	p.leaving = true
@@ -441,14 +453,15 @@ func _hurt(p: Dictionary, dmg: float, by: String, blow := false) -> void:
 		Items.give(drop, {item: 1})
 	p.inv = {}
 	p.gear = {}
+	var worn: Dictionary = p.wear
 	p.wear = {}
 	p.held = ""
 	if drop:
-		_drop_pack(p.x, p.y, p.z, drop, p.pid, p.name)
+		_drop_pack(p.x, p.y, p.z, drop, p.pid, p.name, worn)
 	up.send(1, ["news", "%s was slain by %s" % [p.name, by] if by not in ["hunger", "the cold", "a fall", "the deep", "the fire"] else "%s was taken by %s" % [p.name, by]])
 
-func _drop_pack(x: float, y: float, z: float, inv: Dictionary, owner: int, who: String) -> void:
-	_put_struct("d:%d" % next_id, {"t": "pack", "x": x, "h": y, "z": z, "yaw": 0.0, "hp": 1e9, "owner": owner, "by": who, "inv": inv, "at": Time.get_unix_time_from_system()})
+func _drop_pack(x: float, y: float, z: float, inv: Dictionary, owner: int, who: String, worn := {}) -> void:
+	_put_struct("d:%d" % next_id, {"t": "pack", "x": x, "h": y, "z": z, "yaw": 0.0, "hp": 1e9, "owner": owner, "by": who, "inv": inv, "wear": worn, "at": Time.get_unix_time_from_system()})
 	next_id += 1
 
 func _friend(a: int, b: int) -> bool:
@@ -554,6 +567,9 @@ func _do(p: Dictionary, seq: int, name_: String, a: Array) -> void:
 				Items.take(p.inv, {a[3]: a[4]})
 				p.dirty = true
 				d["refund"] = {a[3]: a[4]}
+				if not p.inv.has(a[3]) and p.wear.has(a[3]):  # the worn one goes last, and stays worn
+					d["used"] = {a[3]: p.wear[a[3]]}
+					p.wear.erase(a[3])
 			_send_op(p, seq, Vector2i(a[0], a[1]), "stash", d)
 		"craft":
 			if not _args(a, [TYPE_INT]) or a[0] < 0 or a[0] >= Items.RECIPES.size():
@@ -646,7 +662,7 @@ func _send_op(p: Dictionary, seq: int, to: Vector2i, act: String, d: Dictionary)
 	elif absi(to.x - region.x) <= 1 and absi(to.y - region.y) <= 1:
 		up.send(1, ["world", to, op])
 	else:
-		_apply(p, {"seq": seq, "ok": false, "give": d.get("refund", {})})
+		_apply(p, {"seq": seq, "ok": false, "give": d.get("refund", {}), "used": d.get("used", {})})
 
 ## Lands an outcome on a player we own.
 func _apply(p: Dictionary, fx: Dictionary) -> void:
@@ -654,6 +670,8 @@ func _apply(p: Dictionary, fx: Dictionary) -> void:
 		Items.give(p.inv, fx.give)
 		if fx.get("ok", false):
 			_tell(p, ["got", fx.give])
+	if fx.get("used"):
+		Items.wear_in(p.inv, p.wear, fx.used)
 	if fx.has("back"):  # change from what was paid
 		Items.give(p.inv, fx.back)
 	if fx.has("wear") and p.inv.has(fx.wear):
@@ -681,13 +699,19 @@ func _near(by: Dictionary, x: float, y: float, z: float, r := Cfg.REACH) -> bool
 
 ## Whether nothing built stands between someone and a place, from the eyes or the hip to its foot or top.
 func _clear(by: Dictionary, x: float, y: float, z: float) -> bool:
-	return not Building.blocked(structs, by.x, by.y + 1.5, by.z, x, y + 1.2, z) or not Building.blocked(structs, by.x, by.y + 0.7, by.z, x, y + 0.4, z)
+	for h: Array in [[1.5, 1.2], [0.7, 0.4]]:
+		if not Building.blocked(structs, by.x, by.y + h[0], by.z, x, y + h[1], z) and not _stone(by.x, by.y + h[0], by.z, x, y + h[1], z):
+			return true
+	return false
 
 func _reaches(by: Dictionary, id: String) -> bool:
+	var s: Dictionary = structs[id]
+	if s.has("x") and _stone(by.x, by.y + 1.5, by.z, s.x, s.h + 0.7, s.z) and _stone(by.x, by.y + 0.7, by.z, s.x, s.h + 0.3, s.z):
+		return false
 	return Building.reaches(structs, by.x, by.y + 1.5, by.z, id) or Building.reaches(structs, by.x, by.y + 0.7, by.z, id)
 
 func _no(why := "", d := {}) -> Dictionary:
-	return {"ok": false, "msg": why, "give": d.get("refund", {})}
+	return {"ok": false, "msg": why, "give": d.get("refund", {}), "used": d.get("used", {})}
 
 func _world(op: Dictionary) -> Dictionary:
 	var by: Dictionary = op.by
@@ -750,6 +774,7 @@ func _world(op: Dictionary) -> Dictionary:
 				if fits <= 0:
 					return _no("No room for more", d)
 				Items.give(s.inv, {d.item: fits})
+				Items.wear_in(s.inv, s.get_or_add("wear", {}), d.get("used", {}))
 				if fits < d.n:
 					fx["back"] = {d.item: d.n - fits}
 			else:
@@ -758,6 +783,9 @@ func _world(op: Dictionary) -> Dictionary:
 					return _no()
 				Items.take(s.inv, {d.item: n})
 				fx["give"] = {d.item: n}
+				if not s.inv.has(d.item) and s.get("wear", {}).has(d.item):
+					fx["used"] = {d.item: s.wear[d.item]}
+					s.wear.erase(d.item)
 			dirty = true
 			fx.merge({"open": s.inv.duplicate(), "id": d.id, "rx": region.x, "rz": region.y})
 			if s.t == "pack" and s.inv.is_empty():
@@ -998,7 +1026,7 @@ func _drop_struct(id: String) -> void:
 	if s.t == "totem":
 		up.send(1, ["unclaim", "%d,%d,%s" % [region.x, region.y, id]])
 	if s.has("inv") and s.t != "pack" and s.inv:
-		_drop_pack(s.x, s.h, s.z, s.inv, 0, s.by)
+		_drop_pack(s.x, s.h, s.z, s.inv, 0, s.by, s.get("wear", {}))
 
 ## Removes a piece, then everything that was resting on it.
 func _break(id: String) -> void:
@@ -1030,6 +1058,16 @@ func _decay(secs: float) -> void:
 		if s.hp <= 0.0:
 			_break(id)
 
+## Whether someone standing at "from" can lay a hand on an element: up to its near side, since most
+## stand on or in stonework of their own.
+static func touches(stone: Stonework, puz: Array, from: Vector3, p: Vector3) -> bool:
+	for h: float in [0.5, 1.1, 1.7]:
+		var a := from + Vector3(0, 1.4, 0)
+		var b := p + Vector3(0, h, 0)
+		if a.distance_to(b) < 0.9 or not stone.blocks(a, b.move_toward(a, 0.8), puz):
+			return true
+	return false
+
 func _use(by: Dictionary, d: Dictionary) -> Dictionary:
 	if not lms.has(d.q) or d.i < 0 or d.i >= lms[d.q].def.elems.size():
 		return _no()
@@ -1041,6 +1079,8 @@ func _use(by: Dictionary, d: Dictionary) -> Dictionary:
 		return _no()
 	if not LandmarkGen.reachable(st, e):
 		return _no("Sealed")
+	if not touches(lms[d.q].stone, st.puz, Vector3(by.x - site.x, by.y - site.y, by.z - site.z), e.p):
+		return _no("Something is in the way")
 	if e.type == "beacon":
 		return {"ok": true, "msg": "The tower remembers you. Travel here from the map.", "tower": [region.x, region.y]}
 	if e.type == "chest":
@@ -1186,7 +1226,7 @@ func _tick_mobs(_now: float) -> void:
 		var dir: Vector2 = (Vector2(goal.x - m.x, goal.y - m.z).normalized() + (m.push * 0.9 if foe else Vector2.ZERO)).normalized()
 		var x: float = m.x + dir.x * speed * TICK
 		var z: float = m.z + dir.y * speed * TICK
-		if structs and _barred(m, x, z):  # along the wall, if there is a way
+		if _barred(m, x, z):  # along the wall, if there is a way
 			if not _barred(m, x, m.z) and absf(dir.x) > 0.2:
 				z = m.z
 			elif not _barred(m, m.x, z) and absf(dir.y) > 0.2:
@@ -1210,7 +1250,7 @@ func _tick_mobs(_now: float) -> void:
 func _barred(m: Dictionary, x: float, z: float) -> bool:
 	# look a body's width ahead, so that muzzles stay on their own side
 	var a := Vector2(x - m.x, z - m.z).normalized() * 0.5
-	if Building.blocked(structs, m.x, m.y + 0.8, m.z, x + a.x, m.y + 0.8, z + a.y):
+	if Building.blocked(structs, m.x, m.y + 0.8, m.z, x + a.x, m.y + 0.8, z + a.y) or _stone(m.x, m.y + 0.8, m.z, x + a.x, m.y + 0.8, z + a.y):
 		return true
 	return Building.filled(structs, x + a.x, m.y, z + a.y) and not Building.filled(structs, m.x, m.y, m.z)
 
@@ -1235,7 +1275,7 @@ func _pick_foe(m: Dictionary, def: Dictionary) -> Dictionary:
 ## A blow is aimed when it starts, so stepping back or to the side in time avoids it.
 func _lands(m: Dictionary, def: Dictionary, foe: Dictionary) -> bool:
 	var to := Vector2(foe.x - m.x, foe.z - m.z)
-	if to.length() > def.reach + 0.9 or absf(foe.y - m.y) > 2.2 or Building.blocked(structs, m.x, m.y + 0.8, m.z, foe.x, foe.y + 1.0, foe.z):
+	if to.length() > def.reach + 0.9 or absf(foe.y - m.y) > 2.2 or Building.blocked(structs, m.x, m.y + 0.8, m.z, foe.x, foe.y + 1.0, foe.z) or _stone(m.x, m.y + 0.8, m.z, foe.x, foe.y + 1.0, foe.z):
 		return false
 	return to.length() < 0.8 or to.normalized().dot(Vector2(sin(m.yaw), cos(m.yaw))) > 0.6
 

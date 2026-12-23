@@ -184,6 +184,11 @@ func _walls() -> void:
 		if cage._walled(p, 362.0 + cos(b) * r2, 10.0, 362.0 + sin(b) * r2): kept_out += 1
 	check(got_in == 0 and kept_out == 0, "4000 ways into a closed room, none works, and a late report on the way round it is fine (%d, %d)" % [got_in, kept_out])
 	cage.free()
+	# wear is one sum per kind, however the tools are dealt out
+	var bag := {"axe": 2}
+	var worn := {"axe": 50}
+	Items.wear_in(bag, worn, {"axe": 50})
+	check(bag == {"axe": 1} and worn == {"axe": 20}, "two half-worn axes make one good one, not two new ones")
 	# a wolf outside a house, and someone in it
 	var rs: Node = load("res://server/region_server.gd").new()
 	var g := Vector2(85, 91)
@@ -287,6 +292,11 @@ func _vaults(w: WorldGen) -> void:
 	var types := {}
 	var seen := 0
 	var bad := 0
+	var hands := 0
+	var out_of_reach := 0
+	var leaks := 0
+	var stuck := 0
+	var rs: GDScript = load("res://server/region_server.gd")
 	for rx in range(-14, 14):
 		for rz in range(-14, 14):
 			for lm: Dictionary in w.landmarks(Vector2i(rx, rz)):
@@ -295,6 +305,29 @@ func _vaults(w: WorldGen) -> void:
 					bad += 1
 				var d := LandmarkGen.build(lm)
 				var st := LandmarkGen.init_state(d)
+				var stone := Stonework.new(d)
+				for e: Dictionary in d.elems:
+					hands += 1
+					var ok := 0
+					for k in 12:
+						var from: Vector3 = e.p + Vector3(cos(k * TAU / 12), 0, sin(k * TAU / 12)) * 1.6
+						if rs.touches(stone, st.puz, from, e.p) and not stone.blocks(from + Vector3(0, 0.6, 0), from + Vector3(0, 1.7, 0), st.puz): ok += 1
+					if ok < 4: out_of_reach += 1
+				if lm.type == "vault":
+					var mid := func(c: Vector2i) -> Vector3: return Vector3((c.x + 0.5 - d.plan.n * 0.5) * LandmarkGen.ROOM, 1.1, (c.y + 0.5 - d.plan.n * 0.5) * LandmarkGen.ROOM)
+					var gate := {}
+					for g in d.plan.gates.size(): gate[LandmarkGen.edge_key(d.plan.gates[g][0], d.plan.gates[g][1])] = g
+					var open: Array = st.puz.map(func(_q: Dictionary) -> Dictionary: return {"done": true})
+					for y: int in d.plan.n:
+						for x: int in d.plan.n:
+							for v in LandmarkGen.DIRS:
+								var c := Vector2i(x, y)
+								var way: bool = d.plan.edges.has(LandmarkGen.edge_key(c, c + v))
+								var front: bool = c == d.plan.entrance and v == Vector2i(0, 1)
+								if stone.blocks(mid.call(c), mid.call(c + v), open) == (way or front):
+									if way or front: stuck += 1
+									else: leaks += 1
+								if gate.has(LandmarkGen.edge_key(c, c + v)) and not stone.blocks(mid.call(c), mid.call(c + v), st.puz): leaks += 1
 				if lm.type in ["stones", "abbey", "mural"]:
 					bad += 0 if _solve(d, st, 0) else 1
 				if lm.type != "vault":
@@ -308,6 +341,8 @@ func _vaults(w: WorldGen) -> void:
 				if not _reach(p, st).has(p.vault) or _reach(p, st).size() != p.n * p.n:
 					bad += 1
 	print("      landmarks ", types)
+	check(hands > 1000 and out_of_reach == 0, "%d stones, flames, chests and beacons: each can be reached by hand past the stonework (%d not)" % [hands, out_of_reach])
+	check(leaks == 0 and stuck == 0, "vault walls and shut gates let nobody by, doors and open gates do (%d, %d)" % [leaks, stuck])
 	check(bad == 0 and seen > 50, "%d vaults solvable in order, none skippable, all inside one region (%d bad)" % [seen, bad])
 
 func _reach(p: Dictionary, st: Dictionary) -> Dictionary:

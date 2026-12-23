@@ -89,6 +89,9 @@ Port 7701 is for the servers only and listens on localhost.
   it to the new server. Old epochs are refused, so a character can't exist twice.
 - **Reaching over a border.** Your own server checks and charges you, the target's server
   changes the world, and the result returns to whichever server owns you by then.
+- **Walls hold.** Servers check every step, blow and touch against what players built and against the
+  stonework and gates of landmarks (`shared/building.gd`, `shared/stonework.gd`), so a changed client
+  can't walk through them. When reports go missing, a step is allowed if there was a way round.
 - **Crashes.** Regions and characters save every 5 seconds. If a region dies, the coordinator
   starts it again and returns its players.
 
@@ -154,8 +157,7 @@ painted door. `tests/shots.gd` takes screenshots of the running game.
 - Region servers all run on the coordinator's machine for now. `_ensure()` in
   `server/coordinator.gd` is the one place to change to spread them across machines.
 - One region is one process, so a crowd in a single region is limited by one CPU core.
-- Servers check speed, reach, costs and puzzle order, but not walls. A modified client could
-  walk through one. Fall damage is also reported by the client.
+- Fall damage is reported by the client. Round stonework (columns, boulders) isn't checked by servers.
 - Traffic is not encrypted yet. Add DTLS before opening a world to the public.
 - You can't build within 4 m of a region border.
 - Creatures stay in their own region.

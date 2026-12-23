@@ -296,16 +296,46 @@ func _quest() -> void:
 	for l: Dictionary in w.landmarks(Vector2i.ZERO):
 		if l.type == "vault": lm = l
 	var d := LandmarkGen.build(lm)
+	# on foot, room by room: the server lets nobody through a wall
+	var plan: Dictionary = d.plan
+	var mid := func(c: Vector2i) -> Vector2: return (Vector2(c) + Vector2(0.5, 0.5) - Vector2.ONE * plan.n * 0.5) * LandmarkGen.ROOM
+	var room := [plan.entrance]
+	var walk := func(to: Vector2i) -> void:
+		var from := {to: to}  # each room's next one on the way
+		var todo := [to]
+		while todo:
+			var c: Vector2i = todo.pop_front()
+			for v in LandmarkGen.DIRS:
+				if plan.edges.has(LandmarkGen.edge_key(c, c + v)) and not from.has(c + v):
+					from[c + v] = c
+					todo.append(c + v)
+		while room[0] != to:
+			await go(a, lm.x + mid.call(room[0]).x, lm.z + mid.call(room[0]).y, 20)
+			room[0] = from[room[0]]
+			await go(a, lm.x + mid.call(room[0]).x, lm.z + mid.call(room[0]).y, 20)
 	var touch := func(i: int) -> Array:
 		var p: Vector3 = d.elems[i].p
+		await walk.call(Vector2i(floori(p.x / LandmarkGen.ROOM + plan.n * 0.5), floori(p.z / LandmarkGen.ROOM + plan.n * 0.5)))
 		await go(a, lm.x + p.x + 1.0, lm.z + p.z, 60)
 		await create_timer(0.12).timeout
 		return await act(a, "use", [0, 0, lm.q, i])
 	var chest := -1
 	for i in d.elems.size():
 		if d.elems[i].type == "chest" and d.elems[i].loot == "vault": chest = i
-	var r: Array = await touch.call(chest)
-	check(not r[0] and r[1] == "Sealed", "the vault chest is sealed until the puzzles are solved, even to someone who got inside")
+	var porch := Vector2(lm.x + mid.call(plan.entrance).x, lm.z + mid.call(plan.entrance).y + LandmarkGen.ROOM)
+	var outer: float = plan.n * LandmarkGen.ROOM * 0.5 + 4.0
+	await go(a, lm.x - outer, lm.z + outer, 60)
+	a.feet = lm.y + 0.1
+	a.corrections = 0
+	a.goal = [lm.x + d.elems[chest].p.x, lm.z + d.elems[chest].p.z]
+	await create_timer(2.0).timeout
+	a.goal = null
+	await create_timer(0.3).timeout
+	check(a.corrections > 0 and maxf(absf(a.x - lm.x), absf(a.z - lm.z)) > outer - 4.0, "nobody runs through a vault's walls to the treasure (%d corrections)" % a.corrections)
+	await go(a, porch.x, lm.z + outer, 20)
+	await go(a, porch.x, porch.y, 20)
+	a.corrections = 0
+	var r := []
 	for g in d.puzzles.size():
 		var pz: Dictionary = d.puzzles[g]
 		var es := range(d.elems.size()).filter(func(i: int) -> bool: return d.elems[i].puz == g)
@@ -328,6 +358,7 @@ func _quest() -> void:
 	r = await touch.call(chest)
 	await until(func() -> bool: return a.inv("core") == 1, 2)
 	check(r[0] and a.inv("core") == 1, "the vault gives an ancient core")
+	check(a.corrections == 0, "all of it on foot, without being put back once (%d)" % a.corrections)
 	check(not (await touch.call(chest))[0], "but only once")
 	await act(a, "eat", ["core"])
 	check(await until(func() -> bool: return a.s.me.max_hp == 120.0 and a.s.me.stam == 120.0, 2), "the core adds a heart and stamina")
@@ -344,7 +375,13 @@ func _quest() -> void:
 	var g0: Dictionary = a.s.regions[Vector2i.ZERO].structs
 	for id: String in g0:
 		if g0[id].t == "pack": pack = id
-	await go(a, g0[pack].x, g0[pack].z, 60)
+	a.feet = null
+	await go(a, porch.x, lm.z + outer, 60)
+	a.feet = lm.y + 0.1
+	await go(a, porch.x, porch.y, 20)
+	room[0] = plan.entrance
+	await walk.call(plan.vault)
+	await go(a, g0[pack].x, g0[pack].z, 20)
 	a.goal = null
 	await create_timer(0.3).timeout
 	await act(a, "stash", [0, 0, pack, "shard", -99])
@@ -398,13 +435,17 @@ func _tower() -> void:
 	var tower: Dictionary = w.landmarks(Vector2i.ZERO).filter(func(l: Dictionary) -> bool: return l.type == "tower")[0]
 	# climb a tower, then travel back to it from the next region
 	var e: Dictionary = LandmarkGen.build(tower).elems[0]
-	await go(a, tower.x + e.p.x, tower.z + e.p.z + 1, 60)
+	await go(a, tower.x, tower.z + 9.0, 60)
 	a.goal = null
 	var top: float = tower.y + e.p.y
-	await until(func() -> bool: a.y = minf(a.y + 0.06, top); return a.y >= top, 20)
+	await until(func() -> bool: a.y = minf(a.y + 0.06, top); return a.y >= top, 20)  # up the outside
+	a.feet = top
+	await go(a, tower.x + 0.8, tower.z + e.p.z + 0.4, 10)  # and over the edge
 	await create_timer(0.3).timeout
 	var r := await act(a, "use", [0, 0, tower.q, 0])
 	check(r[0] and await until(func() -> bool: return a.s.me.towers.size() == 1, 2), "climbs a tower and wakes it: " + r[1])
+	await go(a, tower.x, tower.z + 9.0, 10)
+	a.feet = null
 	await go(a, tower.x, -40.0, 60)
 	await until(func() -> bool: return a.s.owner_region == Vector2i(0, -1), 3)
 	r = await act(a, "travel", [0, 0])
@@ -622,6 +663,21 @@ func _audit() -> void:
 	await until(func() -> bool: return b.s.me.dead, 2)
 	b.s.act("respawn", [])
 	check(await until(func() -> bool: return not b.s.me.dead and Vector2(b.x - 256, b.z - 256).length() < 5 and b.s.me.bed == null, 3), "a smashed bedroll sends them back to Dawnrest")
+
+	# a worn tool stays worn, whoever holds it
+	var bush := find_node(Vector2i.ZERO, 401.0, line, ["oak", "maple", "pine"])
+	var axes := a.inv("axe")
+	await act(a, "hold", ["axe"])
+	await go(a, bush.x + 1.5, bush.z, 60)
+	await harvest(a, bush, 3)
+	await go(a, 400.0, line, 60)
+	await create_timer(0.3).timeout
+	var used: int = a.s.me.wear.get("axe", 0)
+	await act(a, "stash", [0, 0, find.call("chest"), "axe", axes])
+	await until(func() -> bool: return a.inv("axe") == 0, 2)
+	var clean: bool = not a.s.me.wear.has("axe")
+	await act(a, "stash", [0, 0, find.call("chest"), "axe", -axes])
+	check(used == 3 and clean and await until(func() -> bool: return a.inv("axe") == axes and a.s.me.wear.get("axe", 0) == 3, 2), "a worn axe is still worn after a spell in a chest (%d)" % a.s.me.wear.get("axe", 0))
 
 	# leaving in the middle of a fight
 	await go(b, 401.5, line, 60)

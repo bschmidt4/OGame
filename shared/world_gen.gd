@@ -306,13 +306,13 @@ func _flatten(h: float, x: float, z: float, lm: Dictionary) -> float:
 	if d <= 0.0:
 		return lm.y
 	var e := d * (1.0 - noise(x, z, 34.0, 71) * 0.45)
-	var bank := 0.12 * e + 0.016 * e * e
+	var bank := 0.14 * e + 0.034 * e * e
 	var off: float = h - lm.y
 	var a := absf(off)
-	var k := bank * 0.9  # rounds the shoulder where bank and land meet
+	var k := bank * 1.0  # rounds the shoulder where bank and land meet
 	var s := maxf(k - absf(a - bank), 0.0)
 	var cut: float = lm.y + signf(off) * maxf(minf(a, bank) - (s * s / (4.0 * k) if k > 0.0 else 0.0), 0.0)
-	return lerpf(cut, h, smoothstep(lm.r + APRON * 0.7, o, sqrt(d2)))
+	return lerpf(cut, h, smoothstep(lm.r + APRON * 0.35, o, sqrt(d2)))
 
 ## Heights on an n*n grid starting at (x0, z0). wet receives the rivers there, if any: see Rivers.grid.
 func height_grid(x0: float, z0: float, step: float, n: int, wet: Array = []) -> PackedFloat32Array:

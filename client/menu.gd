@@ -1,12 +1,16 @@
 class_name Menu
 extends CanvasLayer
-## Title screen: a name, a world address, and two buttons.
+## Title screen: a name, a world address, who you are, and two ways in.
 
+signal looked(look: PackedByteArray)
 signal go(name_: String, address: String, host: bool)
 
 var who := LineEdit.new()
 var addr := LineEdit.new()
 var note := Label.new()
+var look := PackedByteArray()  ## set before use
+var front: Control
+var creator: Creator
 var buttons: Array[Button] = []
 
 func _ready() -> void:
@@ -16,6 +20,7 @@ func _ready() -> void:
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", Hud._flat(Color(0.09, 0.12, 0.16, 0.72), 18, 34))
 	c.add_child(p)
+	front = p
 	var v := VBoxContainer.new()
 	v.custom_minimum_size.x = 380
 	v.add_theme_constant_override("separation", 12)
@@ -38,19 +43,35 @@ func _ready() -> void:
 		l.add_theme_stylebox_override("normal", Hud._flat(Color(1, 1, 1, 0.09), 8, 12))
 		l.custom_minimum_size.y = 42
 		v.add_child(l)
+	v.add_child(button("Your character", false, _create))
 	for b: Array in [["Start a world on this computer", true], ["Join the world at this address", false]]:
-		var k := Button.new()
-		k.text = b[0]
-		k.custom_minimum_size.y = 44
-		k.add_theme_stylebox_override("normal", Hud._flat(Color(0.20, 0.52, 0.60, 0.9) if b[1] else Color(1, 1, 1, 0.12), 8, 12))
-		k.add_theme_stylebox_override("hover", Hud._flat(Color(0.26, 0.64, 0.72, 0.95) if b[1] else Color(1, 1, 1, 0.22), 8, 12))
-		k.pressed.connect(func() -> void: _press(b[1]))
+		var k := button(b[0], b[1], func() -> void: _press(b[1]))
 		v.add_child(k)
 		buttons.append(k)
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD
 	note.add_theme_color_override("font_color", Color(1.0, 0.82, 0.55))
 	v.add_child(note)
+
+static func button(text: String, strong: bool, f: Callable) -> Button:
+	var k := Button.new()
+	k.text = text
+	k.custom_minimum_size.y = 44
+	k.add_theme_stylebox_override("normal", Hud._flat(Color(0.20, 0.52, 0.60, 0.9) if strong else Color(1, 1, 1, 0.12), 8, 12))
+	k.add_theme_stylebox_override("hover", Hud._flat(Color(0.26, 0.64, 0.72, 0.95) if strong else Color(1, 1, 1, 0.22), 8, 12))
+	k.pressed.connect(f)
+	return k
+
+func _create() -> void:
+	front.visible = false
+	creator = Creator.new(look)
+	front.get_parent().add_child(creator)
+	creator.done.connect(func(l: PackedByteArray) -> void:
+		look = l
+		looked.emit(l)
+		creator.queue_free()
+		creator = null
+		front.visible = true)
 
 func _press(host: bool) -> void:
 	if who.text.strip_edges().length() < 3:

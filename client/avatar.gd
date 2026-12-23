@@ -1,16 +1,9 @@
 class_name Avatar
 extends Node3D
 ## A person: one skinned body, the clothes they have on, and motion worked out in code.
-## Meshes come from tools/bake.gd. Which build, face colours and hair someone has follows
-## from their id, so everybody sees the same person.
+## Meshes come from tools/bake.gd, and who they are from Look.
 
 enum { IDLE, RUN, AIR, CLIMB, GLIDE, SWIM, ATTACK, SPRINT }
-const DYES: Array[Color] = [Color(0.18, 0.46, 0.62), Color(0.70, 0.27, 0.20), Color(0.30, 0.48, 0.26), Color(0.50, 0.32, 0.58), Color(0.80, 0.56, 0.20), Color(0.24, 0.32, 0.54)]
-const HAIR: Array[Color] = [Color(0.30, 0.18, 0.10), Color(0.74, 0.56, 0.30), Color(0.09, 0.08, 0.09), Color(0.52, 0.23, 0.11), Color(0.70, 0.70, 0.74), Color(0.17, 0.11, 0.08)]
-const SKIN: Array[Color] = [Color(0.93, 0.73, 0.59), Color(0.86, 0.64, 0.48), Color(0.74, 0.51, 0.36), Color(0.56, 0.37, 0.26), Color(0.40, 0.26, 0.19)]
-const EYES: Array[Color] = [Color(0.22, 0.44, 0.62), Color(0.34, 0.22, 0.12), Color(0.26, 0.44, 0.28), Color(0.46, 0.34, 0.16), Color(0.40, 0.46, 0.52)]
-const STYLES := ["crop", "tail", "bob", "braid", "knot"]
-
 var build := 0
 var rig: Skeleton3D
 var skin: Skin
@@ -41,40 +34,65 @@ var was := Vector3.INF
 var drop := 0.0
 var next_blink := 2.0
 var dye: Color
+var self_ := PackedByteArray()  # who they are, as in Look
 
-func setup(id: int) -> void:
-	var h := absi(hash(id * 7919 + 13))
-	build = h % 2
-	dye = DYES[id % DYES.size()]
+func setup(id: int, look_ := PackedByteArray()) -> void:
+	hand.position = Vector3(0.026, -0.078, 0.0)
+	hand.rotation = Vector3(1.32, 0, 0)
+	glider.position.y = 2.02
+	glider.visible = false
+	add_child(glider)
+	be(look_ if Look.ok(look_) else Look.random(id))
+
+## Becomes this person, keeping whatever they wear and hold.
+func be(look_: PackedByteArray) -> void:
+	if look_ == self_ or not Look.ok(look_):
+		return
+	self_ = look_
+	var get_ := func(k: String) -> int: return Look.at(look_, k)
+	var had := maxi(worn, 0)
+	if rig:
+		hand.get_parent().remove_child(hand)
+		rig.queue_free()
+		remove_child(rig)
+	layers.clear()
+	pose.clear()
+	worn = -1
+	build = get_.call("build")
+	dye = Look.DYE[get_.call("dye")]
 	rig = Rig.skeleton(build)
 	skin = rig.create_skin_from_rest_transforms()
 	add_child(rig)
-	rig.scale = Vector3.ONE * lerpf(0.97, 1.035, float((h >> 3) % 64) / 63.0)
+	var tall := lerpf(0.94, 1.06, get_.call("tall") / 10.0)
+	var wide: float = tall * lerpf(0.955, 1.055, get_.call("frame") / 10.0)
+	rig.scale = Vector3(wide, tall, wide)
 	for b in Rig.COUNT:
 		pose.append(Quaternion.IDENTITY)
 	var tag := "_a" if build == 0 else "_b"
-	var tone: Color = SKIN[(h >> 9) % SKIN.size()].lerp(SKIN[(h >> 12) % SKIN.size()], 0.25)
-	var hair: Color = HAIR[(h >> 15) % HAIR.size()]
-	if tone.r < 0.6 and hair.r > 0.5: hair = HAIR[2]
+	var tone: Color = Look.SKIN[get_.call("skin")]
+	var hair: Color = Look.HAIR_COLOUR[get_.call("hair_colour")]
+	var style: String = Look.HAIR[get_.call("hair")]
+	var beard: String = Look.BEARD[get_.call("beard")]
 	body = _layer("body" + tag, 0)
 	body.set_instance_shader_parameter("tone", tone)
-	body.set_instance_shader_parameter("accent", EYES[(h >> 18) % EYES.size()])
+	body.set_instance_shader_parameter("accent", Look.EYES[get_.call("eyes")])
 	body.set_instance_shader_parameter("brows", hair * 0.6)
+	body.set_instance_shader_parameter("dye", dye)
+	body.set_instance_shader_parameter("marks", get_.call("marks"))
+	body.set_instance_shader_parameter("shaven", Vector2(1.0 if style in ["crest", ""] else 0.0, 1.0 if get_.call("beard") in [1, 2] else 0.0))
 	_layer("under_legs" + tag, 2)
 	if build == 1:
 		_layer("under_body_b", 2)
-	var style: String = STYLES[(h >> 21) % STYLES.size()]
-	_layer("hair_" + style, 1).set_instance_shader_parameter("tone", hair)
-	if build == 0 and (h >> 24) % 5 < 2:
-		_layer("hair_beard", 1).set_instance_shader_parameter("tone", hair * 0.85)
-	wear(0)
-	_make_glider()
+	if style != "":
+		_layer("hair_" + style, 1).set_instance_shader_parameter("tone", hair)
+	if beard != "":
+		_layer("hair_" + beard, 1).set_instance_shader_parameter("tone", hair * 0.85)
 	var grip := BoneAttachment3D.new()
 	grip.bone_name = "b%d" % (Rig.R + Rig.HAND)
 	rig.add_child(grip)
 	grip.add_child(hand)
-	hand.position = Vector3(0.026, -0.078, 0.0)
-	hand.rotation = Vector3(1.32, 0, 0)
+	wear(had)
+	_make_glider()
 
 static var _mats: Array[ShaderMaterial] = []
 static func _mat(part: int) -> ShaderMaterial:
@@ -121,10 +139,16 @@ func wear(mask: int) -> void:
 	if build == 1:
 		layers.under_body_b.visible = not on.has("body")
 	for n: String in layers:
-		if n.begins_with("hair_") and n != "hair_beard":
+		if n.begins_with("hair_") and n.trim_prefix("hair_") in Look.HAIR:
 			layers[n].visible = not on.has("head")
-	# skin under cloth draws in; the last bit is the scalp, always under hair or a hat
-	body.set_instance_shader_parameter("covered", mask | 1 << Items.WORN.size())
+		var m: MeshInstance3D = layers[n]
+		for k in m.mesh.get_blend_shape_count() if m.mesh is ArrayMesh else 0:
+			var v := Look.at(self_, Look.SHAPES[k]) / 10.0
+			# shapes go both ways from the sculpted middle; ears only grow, and tuck under hats
+			m.set_blend_shape_value(k, v * 2.0 - 1.0 if Look.SHAPES[k] != "ears" else 0.0 if on.has("head") or m != body else v)
+	# skin under cloth draws in; the last bit is the scalp, under a full head of hair or a hat
+	var bare: bool = Look.HAIR[Look.at(self_, "hair")] in ["crest", ""] and not on.has("head")
+	body.set_instance_shader_parameter("covered", mask | (0 if bare else 1 << Items.WORN.size()))
 	if layers.has("hide_boots" + tag):
 		layers["hide_boots" + tag].set_instance_shader_parameter("covered", mask & 1 << Items.WORN.find("iron_greaves"))
 
@@ -138,10 +162,9 @@ func _make_glider() -> void:
 	Meshes.rod(st, Vector3(-0.62, 0.05, 0), Vector3(0.62, 0.05, 0), 0.025, 0.025, Meshes.WOOD, 5)
 	var m := MeshInstance3D.new()
 	m.mesh = Meshes.finish(st, Meshes.plain())
+	for c in glider.get_children():
+		c.queue_free()
 	glider.add_child(m)
-	glider.position.y = 2.02
-	glider.visible = false
-	add_child(glider)
 
 static var _cloak_mesh: ArrayMesh
 ## A heavy cloth hung from the shoulders, with a fur collar.

@@ -1,6 +1,6 @@
 extends SceneTree
 ## Pictures of the people and creatures, without a server.
-## godot --path . -s tests/cast.gd -- --view gear --out f.png      views: start gear faces moves run beasts foes herd strike blow
+## godot --path . -s tests/cast.gd -- --view gear --out f.png      views: start gear faces looks looks2 moves run beasts foes herd strike blow
 
 func _mask(ids: Array) -> int:
 	var m := 0
@@ -37,6 +37,10 @@ func _init() -> void:
 			gap = 0.42
 			eye = [Vector3(0, 1.62, 3.0), Vector3(0, 1.60, 0), 15.5 if root.size.x < root.size.y * 2 else 13.0]
 			for i in 6: cast.append([i + 1, [] if i % 2 else ["flax_shirt"], "", Avatar.IDLE, 0.0, [0.35, -0.3, 0.1, -0.5, 0.5, -0.1][i], 2.0 + i])
+		"looks", "looks2":  # every style, beard and mark, and the shapes at their ends
+			gap = 0.40
+			eye = [Vector3(0, 1.62, 3.0), Vector3(0, 1.60, 0), 12.0]
+			for i in 6: cast.append([i + 1, [] if i % 2 else ["flax_shirt"], "", Avatar.IDLE, 0.0, [0.45, -0.35, 0.15, -0.5, 0.5, -0.2][i], 2.0 + i])
 		"moves":
 			gap = 1.35
 			eye = [Vector3(0, 1.4, 9.5), Vector3(0, 1.15, 0), 21.0]
@@ -70,6 +74,10 @@ func _init() -> void:
 		var c: Array = cast[i]
 		var w := Avatar.new()
 		w.setup(c[0])
+		if view.begins_with("looks"):
+			var n: int = i + (6 if view == "looks2" else 0)
+			w.be(PackedByteArray([[0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 0][n], 5, 5, (n * 7 + 2) % 10, [5, 6, 7, 8, 5, 6, 8, 0, 2, 1, 7, 3][n], [1, 0, 4, 2, 6, 10, 0, 7, 3, 2, 9, 5][n], n % 8, [3, 0, 1, 4, 0, 0, 2, 0, 4, 3, 0, 1][n],
+				[5, 5, 10, 5, 0, 5, 10, 0, 5, 5, 0, 10][n], [5, 0, 10, 5, 5, 10, 0, 5, 5, 10, 0, 5][n], [5, 10, 0, 5, 0, 5, 10, 5, 0, 5, 10, 5][n], [5, 0, 10, 5, 5, 0, 5, 10, 5, 0, 10, 5][n], [0, 10, 0, 6, 10, 0, 3, 10, 0, 0, 10, 5][n], n % 7, n % 8]))
 		root.add_child(w)
 		w.position = Vector3((i - (cast.size() - 1) * 0.5) * gap, 0, 0)
 		w.rotation.y = c[5]

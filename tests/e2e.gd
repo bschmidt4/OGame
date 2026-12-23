@@ -153,6 +153,7 @@ func _travel() -> void:
 	thief.queue_free()
 	var b := bot("Bram")
 	check(await until(func() -> bool: return b.s.me.size() > 0 and a.seen.has(b.s.pid), 10), "players see each other")
+	check(a.s.names[b.s.pid][2] == b.s.look and b.s.names[a.s.pid][2] == a.s.look, "as each of them chose to look")
 	var line := _dry_line()
 	b.goal = [470.0, line + 4.0]
 	var tree := find_node(Vector2i.ZERO, a.x, a.z, ["oak", "maple", "pine"])
@@ -201,7 +202,9 @@ func _travel() -> void:
 	a.goal = null
 	a.x -= 200.0
 	check(await until(func() -> bool: return a.corrections > 0 and a.x > 505, 3), "an impossible 200 m leap is put back")
-	leave([a, b])
+	var changed := bot("Asha")
+	check(await until(func() -> bool: return changed.s.pid == a.s.pid and b.s.names[a.s.pid][2] == changed.s.look, 5) and changed.s.look != a.s.look, "a new look chosen at sign-in reaches those already here")
+	leave([a, b, changed])
 
 func _build() -> void:
 	kit = {"wood": 300, "stone": 300, "fiber": 10}
@@ -420,7 +423,7 @@ func _audit() -> void:
 	var b := bot("Bram")
 	await landed(a)
 	await landed(b)
-	var r := await act(a, "build", ["campfire", 250.0, w.height(250.0, 250.0), 250.0, 0.0])
+	var r := await act(a, "build", ["campfire", a.x + 2.0, w.height(a.x + 2.0, a.z), a.z, 0.0])
 	check(not r[0] and "everyone" in r[1], "nobody can build where newcomers wake")
 	var line := _dry_line()
 	b.goal = [401.5, line]

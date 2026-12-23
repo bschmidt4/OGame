@@ -27,9 +27,8 @@ var bag_list := VBoxContainer.new()
 var craft_list := VBoxContainer.new()
 var gear_list := VBoxContainer.new()
 var worth := Label.new()
-var doll: Avatar
-var doll_view := SubViewport.new()
-var doll_turn := 0.35
+var doll := Stage.new()
+var my_look := PackedByteArray()
 var box_col := VBoxContainer.new()
 var box_list := VBoxContainer.new()
 var build_bar := HBoxContainer.new()
@@ -289,13 +288,10 @@ static func _worth(d: Dictionary) -> String:
 func _dress() -> void:
 	for c in gear_list.get_children():
 		c.queue_free()
-	if doll == null and my_pid != 0:
-		doll = Avatar.new()
-		doll.setup(my_pid)
-		doll_view.add_child(doll)
-	if doll:
-		doll.wear(Items.mask(me.gear))
-		doll.hold(me.held)
+	if my_look:
+		doll.show_look(my_look)
+		doll.who.wear(Items.mask(me.gear))
+		doll.who.hold(me.held)
 	for slot: String in Items.SLOTS:
 		var row := HBoxContainer.new()
 		var n := Label.new()
@@ -313,38 +309,8 @@ func _make_doll(h: HBoxContainer) -> void:
 	var col := VBoxContainer.new()
 	col.custom_minimum_size.x = 230
 	h.add_child(col)
-	var box := SubViewportContainer.new()
-	box.custom_minimum_size = Vector2(230, 270)
-	box.stretch = true
-	box.gui_input.connect(func(e: InputEvent) -> void:
-		if e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
-			doll_turn += e.relative.x * 0.012)
-	col.add_child(box)
-	doll_view.own_world_3d = true
-	doll_view.transparent_bg = true
-	doll_view.msaa_3d = Viewport.MSAA_4X
-	doll_view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-	box.add_child(doll_view)
-	var env := WorldEnvironment.new()
-	env.environment = Environment.new()
-	env.environment.background_mode = Environment.BG_COLOR
-	env.environment.background_color = Color(0, 0, 0, 0)
-	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.environment.ambient_light_color = Color(0.72, 0.80, 0.92)
-	env.environment.ambient_light_energy = 0.75
-	env.environment.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.environment.tonemap_exposure = 1.25
-	doll_view.add_child(env)
-	var sun := DirectionalLight3D.new()
-	sun.rotation = Vector3(-0.65, 0.65, 0)
-	sun.light_color = Color(1.0, 0.95, 0.86)
-	sun.light_energy = 1.15
-	doll_view.add_child(sun)
-	var cam := Camera3D.new()
-	cam.fov = 24
-	cam.position = Vector3(0, 1.0, 4.35)
-	cam.rotation.x = -0.02
-	doll_view.add_child(cam)
+	doll.custom_minimum_size = Vector2(230, 270)
+	col.add_child(doll)
 	worth.add_theme_font_size_override("font_size", 13)
 	col.add_child(worth)
 	col.add_child(gear_list)
@@ -371,14 +337,25 @@ func toast(text: String) -> void:
 	t.tween_property(l, "modulate:a", 0.0, 0.7)
 	t.tween_callback(l.queue_free)
 
+var banners := []  # shown one after another
+
 func banner(a: String, b: String) -> void:
-	title.text = a
-	subtitle.text = b
-	for l: Label in [title, subtitle]:
-		var t := l.create_tween()
-		t.tween_property(l, "modulate:a", 1.0, 0.9)
-		t.tween_interval(3.2)
-		t.tween_property(l, "modulate:a", 0.0, 1.4)
+	banners.append([a, b])
+	if banners.size() == 1:
+		_next_banner()
+
+func _next_banner() -> void:
+	title.text = banners[0][0]
+	subtitle.text = banners[0][1]
+	var t := create_tween()
+	t.tween_property(title, "modulate:a", 1.0, 0.9)
+	t.parallel().tween_property(subtitle, "modulate:a", 1.0, 0.9)
+	t.tween_interval(3.2 if banners[0][1].length() < 70 else 5.5)
+	t.tween_property(title, "modulate:a", 0.0, 1.4)
+	t.parallel().tween_property(subtitle, "modulate:a", 0.0, 1.4)
+	t.tween_callback(func() -> void:
+		banners.pop_front()
+		if banners: _next_banner())
 
 func add_chat(kind: String, who: String, text: String) -> void:
 	var c: String = {"all": "#f6efdc", "ally": "#7fe3b0", "news": "#f3c877", "info": "#8fdcea"}.get(kind, "#ffffff")
@@ -397,9 +374,6 @@ func tick(dt: float) -> void:
 	build_bar.visible = building != ""
 	for b: Button in build_bar.get_children():
 		b.modulate = Color(0.5, 1.0, 1.0) if b.get_meta("t") == building else Color.WHITE
-	if doll and bag.visible:
-		doll.rotation.y = doll_turn + sin(Time.get_ticks_msec() * 0.0004) * 0.35
-		doll.animate(minf(dt, 0.05), Avatar.IDLE, 0.0)
 	paint.queue_redraw()
 	if map.visible:
 		map_view.queue_redraw()

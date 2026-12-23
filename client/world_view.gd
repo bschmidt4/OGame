@@ -72,6 +72,13 @@ func solid_at(x: float, z: float) -> bool:
 	var k := Vector3i(floori(x / 64.0) * 64, floori(z / 64.0) * 64, 64)
 	return tiles.has(k) and tiles[k].body != null
 
+## Whether the ground right here can carry anyone. Without it they would fall out of the world.
+func ground_at(x: float, z: float) -> bool:
+	var k := Vector3i(floori(x / 64.0) * 64, floori(z / 64.0) * 64, 64)
+	return tiles.has(k) and tiles[k].body != null
+
+var hidden := {}  # felled and picked things, so they can return if they grew back while out of sight
+
 func progress() -> float:
 	return float(tiles.size()) / maxf(tiles.size() + jobs.size(), 1.0)
 
@@ -223,6 +230,7 @@ func _finish_tile(k: Vector3i, d: Dictionary) -> void:
 				node_at[key] = e
 			t.keys.append(key)
 			mm.set_instance_transform(i, _hidden(e) if _is_gone(key) else e.t)
+			if _is_gone(key): hidden[key] = true
 			mm.set_instance_color(i, list[i][2])
 			if e.shape and _is_gone(key):
 				e.shape.disabled = true
@@ -253,6 +261,7 @@ func _drop_tile(k: Vector3i) -> void:
 	for key: String in tiles[k].keys:
 		if node_at.has(key) and node_at[key].tile == k:
 			node_at.erase(key)
+			hidden.erase(key)
 	tiles[k].node.queue_free()
 	tiles.erase(k)
 
@@ -267,6 +276,8 @@ func _show_node(key: String, alive: bool) -> void:
 	if not node_at.has(key):
 		return
 	var e: Dictionary = node_at[key]
+	if alive: hidden.erase(key)
+	else: hidden[key] = true
 	e.mm.set_instance_transform(e.i, e.t if alive else _hidden(e))
 	if e.shape:
 		e.shape.set_deferred("disabled", not alive)
@@ -385,6 +396,9 @@ func _region_opened(r: Vector2i) -> void:
 	var g: Dictionary = session.regions[r]
 	for id: String in g.structs:
 		_struct_set(r, id, g.structs[id])
+	for key: String in hidden.keys():
+		if node_region(key) == r and not g.gone.has(key):
+			_show_node(key, true)
 	for key: String in g.gone:
 		_show_node(key, false)
 	for q: int in g.sites:

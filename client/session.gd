@@ -31,7 +31,7 @@ var owner_region: Variant = null
 var epoch := 0
 var regions := {}  # Vector2i -> {link, port, open, structs, gone, sites, found_by}
 var asked := {}    # Vector2i -> ms
-var names := {}    # pid -> [name, alliance]
+var names := {}    # pid -> [name, alliance, look]
 var me := {}
 var alliance := ""
 var members := []
@@ -43,6 +43,7 @@ var last_mv := 0
 var last_links := 0
 var stats := {"handoffs": 0}
 
+var look := Look.random()  ## set before start
 var again := Callable()
 var redial := 0      # when to knock again, while waiting for a world to come up
 var give_up := 0
@@ -59,7 +60,7 @@ func _dial(address: String, name_: String, token: String) -> Error:
 	again = _dial.bind(address, name_, token)
 	host = address.get_slice(":", 0)
 	var port := int(address.get_slice(":", 1)) if ":" in address else Cfg.COORD_PORT
-	hub.opened.connect(func(_p: int) -> void: hub.send(1, ["login", name_, token, Cfg.PROTO]))
+	hub.opened.connect(func(_p: int) -> void: hub.send(1, ["login", name_, token, Cfg.PROTO, look]))
 	hub.message.connect(func(_p: int, m: Array) -> void: _hub(m))
 	return hub.dial(host, port)
 

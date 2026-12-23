@@ -13,7 +13,11 @@ var hud: Hud
 var day: Daylight
 var sfx := Sfx.new()
 var cfg := ConfigFile.new()
-var sens := 0.0026
+const SENS := 0.0026
+var settings := Pause.DEFAULTS.duplicate()
+var pause: Pause
+var target := {}       # what E would use
+var target_clock := 0.0
 var ready_to_play := false
 var spawned := false
 var spawn_at := [0.0, 0.0, 0.0]
@@ -40,6 +44,11 @@ func _ready() -> void:
 	_bind()
 	add_child(sfx)
 	cfg.load(ID_FILE)
+	for k: String in settings:
+		var v: Variant = cfg.get_value("set", k, settings[k])
+		if typeof(v) == typeof(settings[k]):
+			settings[k] = v
+	sfx.volume = settings.sound
 	if not cfg.has_section_key("id", "token"):
 		cfg.set_value("id", "token", Crypto.new().generate_random_bytes(32).hex_encode())
 		cfg.save(ID_FILE)
@@ -51,18 +60,20 @@ func _ready() -> void:
 	_show_menu("")
 
 func _bind() -> void:
-	for a: Array in [["forward", KEY_W], ["back", KEY_S], ["left", KEY_A], ["right", KEY_D], ["jump", KEY_SPACE], ["sprint", KEY_SHIFT], ["drop", KEY_C], ["use", KEY_E], ["bag", KEY_TAB], ["map", KEY_M], ["build", KEY_B], ["turn", KEY_R], ["demolish", KEY_X], ["reinforce", KEY_F], ["chat", KEY_ENTER], ["next_tool", KEY_Q], ["grass", KEY_G]]:
+	for a: Array in [["forward", KEY_W], ["back", KEY_S], ["left", KEY_A], ["right", KEY_D], ["jump", KEY_SPACE], ["sprint", KEY_SHIFT], ["drop", KEY_C], ["use", KEY_E], ["bag", KEY_TAB], ["map", KEY_M], ["build", KEY_B], ["turn", KEY_R], ["demolish", KEY_X], ["reinforce", KEY_F], ["chat", KEY_ENTER], ["next_tool", KEY_Q], ["grass", KEY_G], ["pause", KEY_ESCAPE]]:
 		if not InputMap.has_action(a[0]):
 			InputMap.add_action(a[0])
 			var e := InputEventKey.new()
 			e.physical_keycode = a[1]
 			InputMap.action_add_event(a[0], e)
 	# gamepad, on the usual buttons
-	for a: Array in [["jump", JOY_BUTTON_A], ["use", JOY_BUTTON_X], ["drop", JOY_BUTTON_B], ["sprint", JOY_BUTTON_LEFT_STICK], ["map", JOY_BUTTON_BACK], ["bag", JOY_BUTTON_START]]:
+	for a: Array in [["jump", JOY_BUTTON_A], ["use", JOY_BUTTON_X], ["drop", JOY_BUTTON_B], ["sprint", JOY_BUTTON_LEFT_STICK], ["map", JOY_BUTTON_BACK], ["bag", JOY_BUTTON_Y], ["next_tool", JOY_BUTTON_RIGHT_SHOULDER], ["build", JOY_BUTTON_LEFT_SHOULDER], ["turn", JOY_BUTTON_DPAD_RIGHT], ["pause", JOY_BUTTON_START]]:
 		var e := InputEventJoypadButton.new()
 		e.button_index = a[1]
 		InputMap.action_add_event(a[0], e)
-	for a: Array in [["left", JOY_AXIS_LEFT_X, -1.0], ["right", JOY_AXIS_LEFT_X, 1.0], ["forward", JOY_AXIS_LEFT_Y, -1.0], ["back", JOY_AXIS_LEFT_Y, 1.0]]:
+	for a: Array in [["left", JOY_AXIS_LEFT_X, -1.0], ["right", JOY_AXIS_LEFT_X, 1.0], ["forward", JOY_AXIS_LEFT_Y, -1.0], ["back", JOY_AXIS_LEFT_Y, 1.0], ["attack", JOY_AXIS_TRIGGER_RIGHT, 1.0], ["look_left", JOY_AXIS_RIGHT_X, -1.0], ["look_right", JOY_AXIS_RIGHT_X, 1.0], ["look_up", JOY_AXIS_RIGHT_Y, -1.0], ["look_down", JOY_AXIS_RIGHT_Y, 1.0]]:
+		if not InputMap.has_action(a[0]):
+			InputMap.add_action(a[0])
 		var e := InputEventJoypadMotion.new()
 		e.axis = a[1]
 		e.axis_value = a[2]
@@ -75,6 +86,10 @@ func _show_menu(why: String) -> void:
 	menu.who.text = cfg.get_value("id", "name", "")
 	menu.addr.text = cfg.get_value("id", "address", "")
 	menu.say(why)
+	menu.look = my_look()
+	menu.looked.connect(func(l: PackedByteArray) -> void:
+		cfg.set_value("id", "look", l)
+		cfg.save(ID_FILE))
 	menu.go.connect(begin)
 	# a live view of the world behind the menu
 	if view == null:
@@ -90,6 +105,15 @@ func _show_menu(why: String) -> void:
 		c.position = Vector3(330, view.gen.height(330, 330) + 16.0, 330)
 		c.rotation = Vector3(-0.10, 0.9, 0)
 		view.add_child(c)
+
+## The person made in the creator, or someone at random until then.
+func my_look() -> PackedByteArray:
+	var l: Variant = cfg.get_value("id", "look", "")
+	if not Look.ok(l):
+		l = Look.random()
+		cfg.set_value("id", "look", l)
+		cfg.save(ID_FILE)
+	return l
 
 ## A first guess at picture quality, until the player picks one.
 func _suits_card() -> int:
@@ -126,6 +150,7 @@ func begin(name_: String, address: String, host: bool) -> void:
 
 func start_session(name_: String, address: String, token: String, patience := 0.0, knock := Callable()) -> void:
 	session = Session.new()
+	session.look = my_look()
 	add_child(session)
 	session.welcomed.connect(_welcomed)
 	session.refused.connect(func(why: String) -> void: _leave.call_deferred(why))
@@ -140,6 +165,7 @@ func _leave(why: String) -> void:
 	if session == null:
 		return
 	session.stop()
+	_resume()
 	for n: Node in [session, view, hud]:
 		if n:
 			n.queue_free()
@@ -170,13 +196,15 @@ func _welcomed(x: float, y: float, z: float) -> void:
 	view.recentre(x, z)
 	player = Player.new()
 	view.content.add_child(player)
-	player.avatar.setup(session.pid)
+	player.fov = settings.fov
+	player.avatar.setup(session.pid, session.look)
 	player.position = view.to_scene(x, y, z)
 	player.fell.connect(func(d: float) -> void: session.act("fall", [d]))
 	player.drowning.connect(func() -> void: session.act("drown", []))
 	hud = Hud.new()
 	hud.world = view.gen
 	hud.my_pid = session.pid
+	hud.my_look = session.look
 	add_child(hud)
 	hud.craft.connect(func(i: int) -> void: session.act("craft", [i]))
 	hud.eat.connect(func(k: String) -> void:
@@ -250,10 +278,11 @@ func _process(dt: float) -> void:
 				get_tree().create_timer(25.0).timeout.connect(func() -> void: if hud: hud.hint = "")
 		elif menu:
 			menu.say("Growing the world...  %d%%" % int(view.progress() * 100))
-	player.frozen = not spawned or hud.panel_open() or session.me.get("dead", false)
+	player.frozen = not spawned or pause != null or hud.panel_open() or session.me.get("dead", false)
 	var anim := player.mode if player.attack_time <= 0.0 else Avatar.ATTACK
 	session.update(px, player.position.y, pz, player.facing, anim)
 	RenderingServer.global_shader_parameter_set("player_pos", player.position)
+	_hands(dt)
 	player.update_camera(dt)
 	_move_bodies(dt)
 	_region_banner(px, pz)
@@ -277,11 +306,14 @@ func _process(dt: float) -> void:
 	hud.clock_t = t
 	hud.allies = session.allies
 	hud.building = piece
-	var target := _use_target() if spawned and piece == "" else {}
+	target_clock -= dt
+	if target_clock <= 0.0:  # walks every building nearby, so not every frame
+		target_clock = 0.1
+		target = _use_target() if spawned and piece == "" else {}
 	hud.prompt = target.get("label", "")
 	_ghost()
 	hud.tick(dt)
-	if spawned and absf(player.position.x) > 1400.0 or absf(player.position.z) > 1400.0:
+	if spawned and (absf(player.position.x) > 1400.0 or absf(player.position.z) > 1400.0):
 		var d := view.recentre(px, pz)
 		player.pivot.position += d
 		for b: Dictionary in bodies.values():
@@ -289,8 +321,49 @@ func _process(dt: float) -> void:
 			b.to += d
 
 func _physics_process(dt: float) -> void:
-	if player and spawned and not session.me.get("dead", false):
+	if player and spawned and not session.me.get("dead", false) and view.ground_at(view.ox + player.position.x, view.oz + player.position.z):
 		player.step(dt)
+
+## Holding the button keeps working, and a gamepad's right stick looks around.
+func _hands(dt: float) -> void:
+	if player.frozen or player.auto != null:
+		return
+	var stick := Input.get_vector("look_left", "look_right", "look_up", "look_down", 0.15)
+	if stick != Vector2.ZERO:
+		_look(stick * stick.length() * 1050.0 * dt)
+	var held := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or Input.is_action_pressed("attack")
+	if held and piece == "" and Time.get_ticks_msec() - swing_at > 450:
+		strike()
+
+func _look(rel: Vector2) -> void:
+	player.look(rel * Vector2(1.0, -1.0 if settings.invert else 1.0), SENS * settings.mouse)
+
+func _rest() -> void:
+	pause = Pause.new(settings, quality)
+	hud.get_child(0).add_child(pause)
+	pause.changed.connect(func(k: String, v: Variant) -> void:
+		if k == "quality":
+			_set_quality(v)
+			return
+		cfg.set_value("set", k, v)
+		sfx.volume = settings.sound
+		player.fov = settings.fov)
+	pause.resumed.connect(func() -> void:
+		_resume()
+		_capture(true))
+	pause.left.connect(func() -> void: _leave.call_deferred(""))
+	_capture(false)
+
+func _resume() -> void:
+	if pause:
+		cfg.save(ID_FILE)
+		pause.queue_free()
+		pause = null
+
+func _set_quality(q: int) -> void:
+	_quality(q)
+	cfg.set_value("video", "quality", q)
+	cfg.save(ID_FILE)
 
 func _region_banner(px: float, pz: float) -> void:
 	var r := Cfg.region_of(px, pz)
@@ -320,7 +393,7 @@ func _see(k: String, r: Vector2i, at: Vector3, yaw: float, act: int, hp: float, 
 		var n: Node3D
 		if kind == "":
 			n = Avatar.new()
-			n.setup(id)
+			n.setup(id, session.names.get(id, ["", "", PackedByteArray()])[2])
 			var l := Label3D.new()
 			l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			l.position.y = 2.25
@@ -352,6 +425,8 @@ func _see(k: String, r: Vector2i, at: Vector3, yaw: float, act: int, hp: float, 
 	b.act = act
 	b.hp = hp
 	if kind == "":
+		if session.names.has(id):
+			b.node.be(session.names[id][2])
 		b.node.hold(held)
 		b.node.wear(gear)
 		b.node.visible = not dead
@@ -476,6 +551,10 @@ func strike() -> void:
 		var b: Dictionary = bodies[k]
 		var v: Vector3 = b.node.position - here
 		var d := Vector2(v.x, v.z).length()
+		if b.kind == "":  # not the fallen, not a friend, and nobody who merely stands nearby
+			var al: String = session.names.get(b.id, ["", ""])[1]
+			if not b.node.visible or al != "" and al == session.alliance or d > 0.6 and look.dot(Vector3(v.x, 0, v.z).normalized()) < 0.75:
+				continue
 		if d < FIST_REACH and absf(v.y) < 2.5 and (d < 1.0 or look.dot(Vector3(v.x, 0, v.z).normalized()) > 0.25) and d - 4.0 < score:
 			score = d - 4.0
 			best = {"kind": "mob" if b.kind != "" else "player", "r": b.r, "id": str(b.id), "pos": b.node.position}
@@ -540,11 +619,18 @@ func _unhandled_input(e: InputEvent) -> void:
 	if hud == null or session == null:
 		return
 	if session.me.get("dead", false):
-		if e.is_action_pressed("jump"):
+		if e.is_action_pressed("jump") and pause == null:
 			session.act("respawn", [])
+			return
+		if not e.is_action_pressed("pause"):
+			return
+	if pause:
+		if e.is_action_pressed("pause"):
+			_resume()
+			_capture(true)
 		return
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		player.look(e.relative, sens)
+		_look(e.relative)
 	elif e is InputEventMouseButton and e.pressed:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			if not hud.panel_open():
@@ -563,14 +649,14 @@ func _unhandled_input(e: InputEvent) -> void:
 				player.zoom = clampf(player.zoom + up * 0.5, 2.0, 9.0)
 		elif e.button_index == MOUSE_BUTTON_RIGHT:
 			piece = ""
-	elif e.is_action_pressed("ui_cancel"):
+	elif e.is_action_pressed("pause"):
 		if hud.panel_open():
 			hud.close_panels()
 			_capture(true)
 		elif piece != "":
 			piece = ""
 		else:
-			_capture(Input.mouse_mode != Input.MOUSE_MODE_CAPTURED)
+			_rest()
 	elif hud.chat_box.visible:
 		return
 	elif e.is_action_pressed("bag"):
@@ -585,6 +671,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif hud.panel_open():
 		return
+	elif e.is_action_pressed("attack") and piece != "":
+		_place_piece()
 	elif e.is_action_pressed("build"):
 		piece = "foundation" if piece == "" else ""
 	elif e.is_action_pressed("turn"):
@@ -597,10 +685,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		var tools: Array = [""] + session.me.inv.keys().filter(func(k: String) -> bool: return Items.DEF[k].has("dmg"))
 		session.act("hold", [tools[(tools.find(session.me.held) + 1) % tools.size()]])
 	elif e.is_action_pressed("grass"):
-		_quality((quality + 1) % 4)
+		_set_quality((quality + 1) % 4)
 		hud.toast("Picture quality: " + Daylight.LEVELS[quality])
-		cfg.set_value("video", "quality", quality)
-		cfg.save(ID_FILE)
 	elif e.is_action_pressed("demolish") or e.is_action_pressed("reinforce"):
 		var hit := _aim(5.0)
 		if hit and hit.collider.has_meta("struct"):

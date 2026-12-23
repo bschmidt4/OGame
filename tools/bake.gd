@@ -26,12 +26,13 @@ func _init() -> void:
 				_save(_parts(g[0], b, 5200), id + tag)
 	for i in People.HAIRS.size():
 		if not want or People.HAIRS[i] in want:
-			_save(_hair(People.hair(i), 5200), "hair_" + People.HAIRS[i])
+			_save(_hair(People.hair(i), [5200, 5200, 5200, 5200, 5200, 10000, 11000, 6800][i]), "hair_" + People.HAIRS[i])
 	for kind: String in Beasts.KINDS:
 		if (not want or kind in want) and "a" in builds:
 			_beast(kind)
-	if not want or "beard" in want:
-		_save(_hair(People.beard(), 1500), "hair_beard")
+	for style: String in ["beard", "moustache", "long_beard"]:
+		if not want or style in want:
+			_save(_hair(People.beard(style), 4000 if style == "long_beard" else 1500), "hair_" + style)
 	quit()
 
 const BOX := AABB(Vector3(-0.63, -0.02, -0.24), Vector3(1.26, 1.90, 0.46))
@@ -61,6 +62,7 @@ func _body(b: Sculpt.Field, build: int, tag: String) -> void:
 		var face := smoothstep(1.535, 1.57, p.y) * smoothstep(0.0, 0.03, p.z)
 		var round_n := ((p - Vector3(0, 1.625, -0.03)) * Vector3(1.0, 0.75, 1.0)).normalized()
 		arr.n[i] = (m.n[i] as Vector3).lerp(round_n, 0.48 * face).normalized()
+	arr.face = true
 	_save(_commit(arr), "body" + tag)
 	var u := People.underwear(build, b)
 	_save(_parts(u.legs, b, 3000), "under_legs" + tag)
@@ -140,6 +142,7 @@ func _hair(f: Sculpt.Field, tris: int) -> ArrayMesh:
 		var p: Vector3 = m.v[i]
 		var ball := ((p - Vector3(0, 1.66, -0.02)) * Vector3(1.2, 1.0, 1.0)).normalized()
 		arr.n[i] = (m.n[i] as Vector3).lerp(ball, 0.5 * smoothstep(1.56, 1.62, p.y)).normalized()
+	arr.face = true
 	return _commit(arr)
 
 func _skinned(m: Dictionary, f: Sculpt.Field, b: Sculpt.Field, soft := 0.016) -> Dictionary:
@@ -169,9 +172,36 @@ func _commit(a: Dictionary) -> ArrayMesh:
 	arr[Mesh.ARRAY_COLOR] = a.col; arr[Mesh.ARRAY_TEX_UV] = a.uv; arr[Mesh.ARRAY_TEX_UV2] = a.uv2
 	arr[Mesh.ARRAY_BONES] = a.bones; arr[Mesh.ARRAY_WEIGHTS] = a.w
 	var im := ImporterMesh.new()
-	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var shapes: Array[Array] = []
+	if a.get("face", false):
+		shapes = _morphs(a)
+	for k in shapes.size():
+		im.add_blend_shape(Look.SHAPES[k])
+	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arr, shapes)
 	im.generate_lods(25.0, 60.0, [])
 	return im.get_mesh()
+
+## Where every point goes, and which way it then faces, for each shape a face can take.
+func _morphs(a: Dictionary) -> Array[Array]:
+	var out: Array[Array] = []
+	for k in Look.SHAPES.size():
+		var v: PackedVector3Array = a.v.duplicate()
+		var n: PackedVector3Array = a.n.duplicate()
+		for i in v.size():
+			var p: Vector3 = a.v[i]
+			var d := People.morph(k, p)
+			if d == Vector3.ZERO: continue
+			v[i] = p + d
+			var e := 0.0008
+			var j := Basis(People.morph(k, p + Vector3(e, 0, 0)) - d, People.morph(k, p + Vector3(0, e, 0)) - d, People.morph(k, p + Vector3(0, 0, e)) - d)
+			var m := Basis(Vector3.RIGHT + j.x / e, Vector3.UP + j.y / e, Vector3.BACK + j.z / e)
+			if absf(m.determinant()) > 0.05:
+				n[i] = (m.inverse().transposed() * (a.n[i] as Vector3)).normalized()
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = v; arr[Mesh.ARRAY_NORMAL] = n
+		out.append(arr)
+	return out
 
 func _save(m: ArrayMesh, n: String) -> void:
 	var err := ResourceSaver.save(m, out.path_join(n + ".res"), ResourceSaver.FLAG_COMPRESS)

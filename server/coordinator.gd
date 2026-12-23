@@ -298,7 +298,7 @@ func _send_adopt(pid: int) -> void:
 	var pl: Dictionary = players[pid]
 	pl.epoch += 1
 	moving[pid].t = Time.get_unix_time_from_system()
-	_to_region(moving[pid].to, ["adopt", pid, pl.epoch, pl.name, pl.state])
+	_to_region(moving[pid].to, ["adopt", pid, pl.epoch, pl.name, pl.state, pl.get("look", Look.random(pid))])
 
 func _abort_move(pid: int) -> void:
 	var m: Dictionary = moving[pid]
@@ -332,8 +332,8 @@ func _client_gone(peer: int) -> void:
 func _client_msg(peer: int, m: Array) -> void:
 	var pid: int = peers.get(peer, 0)
 	if pid == 0:
-		if m[0] == "login" and Link.ok(m, [TYPE_STRING, TYPE_STRING, TYPE_INT]):
-			_login(peer, m[1], m[2], m[3])
+		if m[0] == "login" and Link.ok(m.slice(0, 4), [TYPE_STRING, TYPE_STRING, TYPE_INT]):
+			_login(peer, m[1], m[2], m[3], m[4] if m.size() > 4 else null)
 		return
 	match m[0]:
 		"need":
@@ -360,7 +360,7 @@ func _client_msg(peer: int, m: Array) -> void:
 			online[pid].chat_t = now
 			_chat(pid, m[1].strip_edges().left(240))
 
-func _login(peer: int, name_in: String, token: String, proto: int) -> void:
+func _login(peer: int, name_in: String, token: String, proto: int, look: Variant) -> void:
 	var no := func(why: String) -> void: pub.send(peer, ["refused", why])
 	if proto != Cfg.PROTO:
 		no.call("This game version doesn't match the world. Please update.")
@@ -380,6 +380,12 @@ func _login(peer: int, name_in: String, token: String, proto: int) -> void:
 	elif players[pid].tok != token.sha256_text():
 		no.call("That name belongs to another player.")
 		return
+	if Look.ok(look) and players[pid].get("look") != look:
+		players[pid].look = look
+		dirty = true
+		for r: Variant in [players[pid].owner, moving[pid].to if moving.has(pid) else null]:
+			if r != null:
+				_to_region(r, ["look", pid, look])
 	if online.has(pid):
 		pub.send(online[pid].peer, ["refused", "You signed in from somewhere else."])
 		peers[online[pid].peer] = 0

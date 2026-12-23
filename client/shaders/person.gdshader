@@ -10,6 +10,9 @@ instance uniform vec4 tone : source_color = vec4(0.8, 0.6, 0.45, 1.0);
 instance uniform vec4 accent : source_color = vec4(0.2, 0.5, 0.7, 1.0); // iris on skin
 instance uniform vec4 brows : source_color = vec4(0.2, 0.12, 0.08, 1.0);
 instance uniform int covered = 0; // garments worn, one bit each
+instance uniform vec4 dye : source_color = vec4(0.2, 0.45, 0.6, 1.0); // face paint
+instance uniform int marks = 0;       // as in Look.MARK_NAMES
+instance uniform vec2 shaven = vec2(0.0); // stubble on the scalp, on the jaw
 instance uniform float blink = 0.0;
 instance uniform vec2 gaze = vec2(0.0);
 
@@ -47,7 +50,16 @@ void fragment() {
 		warmth = 1.0;
 		gloss = 0.10;
 		power = 22.0;
-		if (bp.z > 0.03 && bp.y > 1.54) {
+		if (bp.y > 1.51 && shaven.x + shaven.y > 0.0) {
+			float dots = 0.75 + 0.5 * texture(paint, bp.xy * 24.0 + bp.z * 19.0).r;
+			float top = mix(1.652, 1.722 - 0.25 * max(abs(bp.x) - 0.045, 0.0), smoothstep(-0.005, 0.050, bp.z));
+			float scalp = smoothstep(-0.006, 0.010, bp.y - top) * smoothstep(0.094, 0.086, abs(bp.x) + max(0.0, 1.66 - bp.y));
+			float rise = abs(bp.x) > 0.030 ? mix(1.650, 1.598, smoothstep(0.0, 0.050, bp.z)) : 1.598;
+			float jaw = smoothstep(0.005, -0.007, bp.y - rise) * smoothstep(1.522, 1.538, bp.y + max(bp.z, 0.0) * 0.15) * smoothstep(-0.012, 0.004, bp.z);
+			jaw *= 1.0 - smoothstep(0.0125, 0.0100, length(vec2(bp.x * 0.52, bp.y - 1.5752))) * step(0.05, bp.z);
+			c = mix(c, brows.rgb * 1.1 + skin * 0.12, max(scalp * shaven.x * 0.74, jaw * shaven.y * 0.50) * clamp(dots, 0.0, 1.0));
+		}
+		if (bp.z > 0.02 && bp.y > 1.54) {
 			vec2 f = vec2(abs(bp.x), bp.y);
 			float side = sign(bp.x);
 			float e = px + 0.0004;
@@ -58,6 +70,36 @@ void fragment() {
 			float lip = smoothstep(-e, e, bow - lp.y) * smoothstep(-e, e, lp.y - low) * step(abs(lp.x), 0.0225);
 			c = mix(c, skin * vec3(0.92, 0.52, 0.47), lip * 0.75);
 			c = mix(c, skin * vec3(0.42, 0.20, 0.17), (1.0 - smoothstep(0.0003, 0.0010 + e, abs(lp.y - 0.0010 * cos(lp.x * 260.0)))) * smoothstep(0.0230, 0.0190, abs(lp.x)) * 0.85);
+			vec3 dyed = dye.rgb * (0.75 + 0.5 * texture(paint, bp.xy * 6.0).r);
+			float rough = (texture(paint, bp.xy * 11.0).r - 0.5) * 0.0022;
+			if (marks == 1) { // freckles
+				vec2 g = bp.xy * 210.0;
+				vec2 id = floor(g);
+				vec2 h2 = fract(sin(vec2(dot(id, vec2(127.1, 311.7)), dot(id, vec2(269.5, 183.3)))) * 43758.5);
+				float dot_ = 1.0 - smoothstep(0.16, 0.30 + px * 120.0, length(fract(g) - 0.3 - 0.4 * h2) / (0.6 + 0.6 * h2.x));
+				float where = exp(-pow((bp.y - 1.612) / 0.016, 2.0)) * smoothstep(0.075, 0.045, f.x);
+				c = mix(c, skin * vec3(0.62, 0.42, 0.32), dot_ * step(0.40, h2.y) * where * 0.75);
+			} else if (marks == 2) { // an old scar through the brow and down the cheek
+				float bend = 0.0375 + 0.0022 * sin(bp.y * 90.0) - (bp.y - 1.64) * 0.12;
+				float w = 0.0017 * smoothstep(1.592, 1.606, bp.y) * smoothstep(1.696, 1.684, bp.y);
+				float cut = 1.0 - smoothstep(w - e * 0.5, w + e, abs(bp.x - bend) + rough * 0.4);
+				c = mix(c, skin * vec3(1.12, 0.82, 0.76), cut * step(0.0001, w) * 0.85);
+			} else if (marks == 3) { // two strokes on each cheek
+				vec2 s2 = f - vec2(0.056, 1.612);
+				s2 = vec2(s2.x + s2.y * 0.35, s2.y - s2.x * 0.35);
+				float st = 1.0 - smoothstep(0.0024 - e, 0.0024 + e, abs(abs(s2.y) - 0.0062) + rough);
+				c = mix(c, dyed, st * step(abs(s2.x), 0.0175) * 0.92);
+			} else if (marks == 4) { // a band from temple to temple
+				float st = 1.0 - smoothstep(0.0125 - e, 0.0125 + e, abs(bp.y - 1.6460 + f.x * f.x * 0.9) + rough);
+				c = mix(c, dyed, st * 0.90);
+			} else if (marks == 5) { // dots over the brows
+				float a = f.x - 0.0085;
+				float st = 1.0 - smoothstep(0.0026 - e, 0.0026 + e, length(vec2((fract(a / 0.0115) - 0.5) * 0.0115, bp.y - 1.6875 + f.x * f.x * 1.6)) + rough * 0.4);
+				c = mix(c, dyed, st * step(0.0, a) * step(a, 0.046) * 0.92);
+			} else if (marks == 6) { // lines from the lip to the chin
+				float st = 1.0 - smoothstep(0.0019 - e, 0.0019 + e, abs(abs(f.x - 0.0052) - 0.0052) + rough);
+				c = mix(c, dyed, st * smoothstep(1.5655, 1.5635, bp.y) * step(1.541, bp.y) * 0.92);
+			}
 			// brows
 			vec2 b = f - vec2(0.0345, 1.6735);
 			float t = clamp((b.x + 0.0215) / 0.043, 0.0, 1.0);

@@ -8,7 +8,7 @@ process, and players walk between them without a loading screen.
 
 1. Install [Godot 4.8](https://godotengine.org/download) (the standard build, not .NET).
 2. In Godot, import this folder and press **F5**.
-3. Type a name and choose **Start a world on this computer**.
+3. Type a name, make **Your character**, and choose **Start a world on this computer**.
 
 To play with others, one person hosts and everyone else enters that computer's address:
 
@@ -30,13 +30,14 @@ Port 7701 is for the servers only and listens on localhost.
 | WASD, mouse | move, look |
 | Shift / Space | sprint / jump. With a paraglider, Space in the air opens it |
 | walk into a wall | climb it: Space leaps, C lets go |
-| Left mouse | strike, chop, mine |
+| Left mouse | strike, chop, mine; hold to keep going |
 | E | use: puzzles, chests, beds, plants, towers |
 | Q | next tool or weapon |
 | Tab / M | satchel, clothes and crafting / map (click a woken tower to travel) |
 | B | build: click places, wheel chooses, R turns, X demolishes, F reinforces with stone |
 | Enter | chat. `/found NAME`, `/invite PLAYER`, `/join ALLIANCE`, `/leave`, `/kick PLAYER`, `/a TEXT`, `/who` |
-| G / Esc | picture quality (low, medium, high, ultra) / free the mouse |
+| G / Esc | picture quality (low, medium, high, ultra) / settings, and leaving the world |
+| Gamepad | sticks move and look, right trigger strikes, A jump, B let go, X use, Y satchel, bumpers change tool and build |
 
 ## What is in the world
 
@@ -58,6 +59,8 @@ Port 7701 is for the servers only and listens on localhost.
   the pack before someone else finds it.
 - **Bases**: snap-together pieces that need support, storage, beds, and claim totems. Unclaimed
   buildings decay in three days. Anyone can attack a building, claimed or not.
+- **People** choose their build, face, hair, beard, marks and colour in the character creator. The
+  world keeps it and everyone sees it. Change it at the title screen whenever you like.
 - **Alliances** share claims, storage, chat and map positions, and can't hurt each other.
 - **History**: the first player into a region is recorded there for good.
 
@@ -116,7 +119,7 @@ After changing `tools/people.gd` or `tools/beasts.gd`, bake again (allow a good 
 godot --headless --path . -s tools/bake.gd
 ```
 
-See people and creatures without a server (`start`, `gear`, `faces`, `moves`, `run`, `beasts`, `foes`, `herd`, `strike`, `blow`):
+See people and creatures without a server (`start`, `gear`, `faces`, `looks`, `looks2`, `moves`, `run`, `beasts`, `foes`, `herd`, `strike`, `blow`):
 
 ```bash
 godot --path . -s tests/cast.gd -- --view gear --out /tmp/gear.png

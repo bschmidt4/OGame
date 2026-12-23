@@ -4,6 +4,33 @@ extends RefCounted
 
 const F := Sculpt.Field
 
+## How far a point moves at the far end of each of Look.SHAPES. Baked as morph targets, and shared by
+## everything on the head so hair and beards follow the face.
+static func morph(k: int, p: Vector3) -> Vector3:
+	if p.y < 1.49 or p.y > 1.76:
+		return Vector3.ZERO
+	var s := signf(p.x)
+	var q := Vector3(absf(p.x), p.y, p.z)
+	match k:
+		0:  # jaw, wide
+			var g := smoothstep(1.525, 1.560, p.y) * smoothstep(1.632, 1.580, p.y) * smoothstep(-0.055, -0.010, p.z)
+			return Vector3(p.x * 0.17 * g, 0, 0)
+		1:  # nose, large
+			var g := exp(-pow(p.x / 0.017, 2.0) - pow((p.y - 1.614) / 0.019, 2.0)) * smoothstep(0.066, 0.092, p.z)
+			var bridge := exp(-pow(p.x / 0.011, 2.0) - pow((p.y - 1.640) / 0.018, 2.0)) * smoothstep(0.066, 0.080, p.z)
+			return Vector3(p.x * 0.42 * g, -0.0035 * g, 0.0090 * g + 0.0045 * bridge)
+		2:  # cheeks, full
+			var g := exp(-(q - Vector3(0.052, 1.592, 0.050)).length_squared() / 0.00065)
+			return Vector3(s * 0.0075, -0.001, 0.0050) * g
+		3:  # chin, long
+			var g := smoothstep(1.572, 1.545, p.y) * smoothstep(1.500, 1.530, p.y) * smoothstep(0.0, 0.050, p.z)
+			return Vector3(0, -0.0095, 0.0050) * g
+		4:  # ears, drawn out to a point
+			var g := smoothstep(0.0775, 0.0850, q.x) * smoothstep(-0.050, -0.030, p.z) * smoothstep(0.030, 0.012, p.z) * smoothstep(1.700, 1.680, p.y)
+			var u := smoothstep(1.628, 1.668, p.y)
+			return Vector3(s * 0.036, 0.024, -0.030) * (g * u * u)
+	return Vector3.ZERO
+
 static func both(f: Callable) -> void:
 	f.call(1.0, Rig.L)
 	f.call(-1.0, Rig.R)
@@ -112,7 +139,7 @@ static func _head(f: Sculpt.Field, m: bool) -> void:
 
 # ---------------------------------------------------------------- hair
 
-const HAIRS := ["crop", "tail", "bob", "braid", "knot"]
+const HAIRS := ["crop", "tail", "bob", "braid", "knot", "curls", "locs", "crest"]
 
 ## Hair is one mass cut into thick tapering locks, each lying along the flow of the style.
 static func hair(style: int) -> Sculpt.Field:
@@ -120,6 +147,8 @@ static func hair(style: int) -> Sculpt.Field:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 40 + style
 	var name: String = HAIRS[style]
+	if name == "locs" or name == "curls" or name == "crest":
+		return _hair2(name, rng)
 	var c := Vector3(0, 1.672, -0.020)
 	var back := name in ["tail", "braid", "knot"]
 	# the cap under the locks
@@ -210,6 +239,56 @@ static func hair(style: int) -> Sculpt.Field:
 				out.ell(Rig.HEAD, tie + Vector3(cos(a) * 0.014, 0.016 + 0.004 * (i % 2), sin(a) * 0.014), Vector3(0.018, 0.024, 0.014), 0.003, false, Basis(Vector3.UP, -a) * Basis(Vector3.BACK, 0.45))
 	return out
 
+## Coils, ropes and a crest, which grow differently from combed locks.
+static func _hair2(name: String, rng: RandomNumberGenerator) -> Sculpt.Field:
+	var c := Vector3(0, 1.672, -0.020)
+	var cap := F.new()
+	cap.ell(Rig.HEAD, c + Vector3(0, 0.006, -0.004), Vector3(0.0855, 0.0985, 0.1015), 0.01)
+	var out := F.new()
+	var on := func(d: Vector3, up: float) -> Vector3: return c + d * Vector3(0.083 + up, 0.097 + up, 0.100 + up)
+	# low enough at the sides and nape, clear of the brow and ears
+	var line := func(d: Vector3) -> float: return lerpf(-0.42 if absf(d.x) < 0.62 else 0.02, 0.50, smoothstep(0.10, 0.52, d.z))
+	if name == "crest":
+		for i in 46:
+			var u := i / 45.0
+			var a := lerpf(0.95, -2.05, u)  # brow, over the crown, to the nape
+			for s: float in [-1.0, 0.0, 1.0]:
+				var d := Vector3(s * 0.13, cos(a - 0.0), sin(a)).normalized()
+				var p: Vector3 = on.call(d, -0.004)
+				var tall := lerpf(0.052, 0.024, u) * (1.0 + 0.18 * sin(i * 2.3 + s)) * (1.0 if s == 0.0 else 0.82)
+				var lean := Vector3(s * 0.006 + rng.randf_range(-1, 1) * 0.004, 0.0, -0.020)
+				out.cone(Rig.HEAD, p, p + d * tall + lean, 0.0125, 0.0028, 0.005)
+		return out
+	cap.clip = func(p: Vector3) -> float: return (c.y + float(line.call((p - c).normalized())) * 0.097) - p.y
+	cap.clip_k = 0.012
+	out.base = cap
+	var n := 190 if name == "curls" else 74
+	for i in n:
+		var y := 1.0 - (i + 0.5) / n * 1.62
+		var az := i * 2.39996
+		var d := Vector3(sin(az) * sqrt(1.0 - y * y), y, cos(az) * sqrt(1.0 - y * y))
+		if d.y < line.call(d) + 0.04: continue
+		if name == "curls":
+			var r := rng.randf_range(0.0135, 0.0185)
+			var p: Vector3 = on.call(d, 0.013 + rng.randf_range(0.0, 0.007))
+			out.ell(Rig.HEAD, p, Vector3(r, r * 0.86, r), 0.0035, false, Basis.from_euler(Vector3(rng.randf() * TAU, rng.randf() * TAU, 0)))
+		else:  # ropes that fall from the crown and part around the face
+			var p: Vector3 = on.call(d, 0.004)
+			var flat := Vector3(d.x, 0, d.z - 0.12).normalized()
+			if flat.z > 0.35: flat = Vector3(signf(d.x + 0.0001) * 0.95, 0, 0.28).normalized()
+			var far := 0.108 + rng.randf_range(-0.004, 0.008)
+			var q := Vector3(flat.x * (far - 0.012), 1.652, flat.z * far - 0.022)
+			var low := rng.randf_range(1.500, 1.535) if flat.z < 0.4 else 1.545
+			var pts := [p, (c + ((p + q) * 0.5 - c).normalized() * 0.121), q, Vector3(q.x * 1.03, 1.590, q.z * 1.02), Vector3(q.x * 1.0, low, q.z)]
+			for k in 4:
+				var a: Vector3 = pts[k]
+				var b: Vector3 = pts[k + 1]
+				for j in 4:
+					var m0 := a.lerp(b, j / 4.0)
+					var m1 := a.lerp(b, (j + 1) / 4.0)
+					out.cone(Rig.HEAD, m0, m1, 0.0086, 0.0074 if k < 3 or j < 3 else 0.0050, 0.0012)
+	return out
+
 static func _rope(f: Sculpt.Field, pts: Array, radii: Array, rng: RandomNumberGenerator, strands: int) -> void:
 	for s in strands:
 		var a := TAU * s / strands
@@ -224,9 +303,31 @@ static func _rope(f: Sculpt.Field, pts: Array, radii: Array, rng: RandomNumberGe
 static func scalp(p: Vector3) -> float:
 	return lerpf(1.665, 1.730, smoothstep(-0.005, 0.050, p.z)) - p.y
 
-static func beard() -> Sculpt.Field:
+static func beard(style := "beard") -> Sculpt.Field:
 	var b := body(0)
 	var f := F.new()
+	if style == "moustache" or style == "long_beard":
+		both(func(s: float, _b: int) -> void:
+			for i in 3:  # combed out from under the nose
+				var o := Vector3(0, -0.0022 * i, 0.0010 - 0.0012 * i)
+				f.cone(Rig.HEAD, Vector3(0.0020 * s, 1.5925, 0.0975) + o, Vector3(0.0170 * s, 1.5885, 0.0945) + o, 0.0040, 0.0044, 0.0015)
+				f.cone(Rig.HEAD, Vector3(0.0170 * s, 1.5885, 0.0945) + o, Vector3((0.0330 + i * 0.001) * s, 1.5740 - i * 0.004, 0.0800) + o, 0.0044, 0.0014, 0.0015))
+		if style == "moustache":
+			return f
+		var full := f
+		f = F.new()
+		f.base = beard()
+		f.prims.append_array(full.prims)
+		for i in 15:
+			var x := (i - 7) / 7.0
+			var y := 1.560 + 0.030 * x * x
+			var z := 0.082 - 0.034 * x * x
+			var a := Vector3(x * 0.050, y, z)
+			var m := Vector3(x * 0.042, 1.515 + 0.012 * x * x, 0.094 - 0.022 * x * x)
+			var e := Vector3(x * 0.014 + sin(i * 4.0) * 0.003, 1.452 + 0.030 * x * x, 0.098)
+			f.cone(Rig.HEAD, a, m, 0.0105, 0.0120, 0.003)
+			f.cone(Rig.HEAD, m, e, 0.0120, 0.0028, 0.003)
+		return f
 	f.base = b
 	var edge := func(p: Vector3) -> float:
 		var top := lerpf(1.650, 1.596, smoothstep(0.0, 0.050, p.z)) if absf(p.x) > 0.030 else 1.5965

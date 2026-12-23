@@ -20,6 +20,7 @@ var cam := Camera3D.new()
 var yaw := 0.0
 var pitch := -0.18
 var zoom := 5.6
+var fov := 58.0
 var mode := Avatar.IDLE   # reported to others as the animation
 var climbing := false
 var gliding := false
@@ -295,5 +296,5 @@ func update_camera(dt: float) -> void:
 	if hit:
 		want = maxf(pivot.position.distance_to(hit.position) - 0.3, 0.5)
 	cam.position.z = want if want < cam.position.z else lerpf(cam.position.z, want, 1.0 - exp(-dt * 5.0))
-	cam.fov = lerpf(cam.fov, 70.0 if mode in [Avatar.SPRINT, Avatar.GLIDE] else 58.0, 1.0 - exp(-dt * 4.0))
+	cam.fov = lerpf(cam.fov, fov + (12.0 if mode in [Avatar.SPRINT, Avatar.GLIDE] else 0.0), 1.0 - exp(-dt * 4.0))
 	avatar.visible = cam.position.z > 0.9

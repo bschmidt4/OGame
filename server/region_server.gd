@@ -209,10 +209,14 @@ func _coord_msg(_peer: int, m: Array) -> void:
 				_decay(away)
 				away = 0.0
 			_all(["names", _names()])
-		"adopt":  # pid, epoch, name, state
+		"look":  # changed at the title screen
+			if players.has(m[1]):
+				players[m[1]].look = m[2]
+				_all(["names", _names(m[1])])
+		"adopt":  # pid, epoch, name, state, look
 			var p: Dictionary = m[4].duplicate(true)
 			p.merge({"gear": {}})  # saved before clothes existed
-			p.merge({"pid": m[1], "epoch": m[2], "name": m[3], "leaving": false, "anim": 0, "allow": 20.0, "allow_y": 12.0, "moved": Time.get_ticks_msec(), "swing": 0, "dirty": true, "gone": false, "corr": 0, "blow": 0.0, "lone": 0.0}, true)
+			p.merge({"pid": m[1], "epoch": m[2], "name": m[3], "look": m[5], "leaving": false, "anim": 0, "allow": 20.0, "allow_y": 12.0, "moved": Time.get_ticks_msec(), "swing": 0, "dirty": true, "gone": false, "corr": 0, "blow": 0.0, "lone": 0.0}, true)
 			players[m[1]] = p
 			up.send(1, ["adopted", m[1], m[2]])
 			if found_by == "":
@@ -220,7 +224,7 @@ func _coord_msg(_peer: int, m: Array) -> void:
 				dirty = true
 				if region != Vector2i.ZERO:
 					up.send(1, ["news", "%s discovered %s" % [p.name, Names.region(world, region)]])
-			_all(["names", _names()])
+			_all(["names", _names(p.pid)])
 			_own(p)
 			if p.get("waking", false):
 				_wake(p)
@@ -274,10 +278,11 @@ func _settle_claims() -> void:
 			up.send(1, ["claim", k, s.x, s.z, s.owner])
 			claims[k] = {"x": s.x, "z": s.z, "owner": s.owner}
 
-func _names() -> Dictionary:
+## Who is here, or only the one who just arrived.
+func _names(only := 0) -> Dictionary:
 	var out := {}
-	for p: Dictionary in players.values():
-		out[p.pid] = [p.name, ally.get(p.pid, [0, ""])[1]]
+	for p: Dictionary in [players[only]] if only else players.values():
+		out[p.pid] = [p.name, ally.get(p.pid, [0, ""])[1], p.look]
 	return out
 
 func _public(id: String) -> Dictionary:
@@ -294,7 +299,7 @@ func _public_structs() -> Dictionary:
 # ---------------------------------------------------------------- players
 
 const BARE := 13.0  ## how warm mild daylight feels on bare skin
-const RUNTIME := ["pid", "epoch", "name", "leaving", "anim", "allow", "allow_y", "moved", "swing", "dirty", "gone", "corr", "blow", "lone"]
+const RUNTIME := ["look", "pid", "epoch", "name", "leaving", "anim", "allow", "allow_y", "moved", "swing", "dirty", "gone", "corr", "blow", "lone"]
 
 func _state(p: Dictionary) -> Dictionary:
 	var s := p.duplicate(true)

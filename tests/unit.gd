@@ -15,6 +15,7 @@ func _init() -> void:
 	check(Items.total(suit, "armour") == 50 and Items.total({}, "armour") == 0, "the best armour stops half of a blow")
 	check(Items.WORN.all(func(k: String) -> bool: return Items.SLOTS.has(Items.DEF[k].slot) and Items.RECIPES.any(func(r: Dictionary) -> bool: return r.out == k)), "everything that can be worn can be made")
 	check(Items.START.is_empty(), "people start with nothing")
+	_looks()
 	_saves()
 	_fights()
 	var w := WorldGen.new()
@@ -71,6 +72,17 @@ func _init() -> void:
 	quit(1 if fails else 0)
 
 ## Plays every vault: walk only through open gates, and solve with what was reachable so far.
+func _looks() -> void:
+	var fine := true
+	for i in 300: fine = fine and Look.ok(Look.random(i))
+	check(fine and Look.random(5) == Look.random(5) and Look.random(5) != Look.random(6), "everyone gets a valid look, and keeps it")
+	var l := Look.random(1)
+	check(not Look.ok(null) and not Look.ok([1, 2]) and not Look.ok(l.slice(1)) and not Look.ok(PackedByteArray([255]) + l.slice(1)), "made-up looks are refused")
+	check(Look.at(Look.with(l, "beard", 3), "beard") == 3, "one part can change by itself")
+	var there := true
+	for n: String in Look.HAIR + Look.BEARD: there = there and (n == "" or ResourceLoader.exists("res://client/people/hair_%s.res" % n))
+	check(there and Look.HAIR.size() == Look.HAIR_NAMES.size() and Look.BEARD.size() == Look.BEARD_NAMES.size() and Look.MARK_NAMES.size() == Look.PARTS.marks and Look.HAIR.size() == Look.PARTS.hair, "every choice exists")
+
 func _fights() -> void:
 	var srv: Node = load("res://server/region_server.gd").new()
 	var tick: float = srv.TICK

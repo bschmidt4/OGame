@@ -142,6 +142,8 @@ func _walk(dt: float, wish: Vector3) -> void:
 	if wish.length() > 0.1:
 		facing = atan2(wish.x, wish.z)
 	fall_speed = maxf(-velocity.y, 0.0)
+	if (on_floor or air_time < 0.15) and velocity.y <= 0.0 and flat.length() > 0.5:
+		_step_up(flat.normalized(), dt)
 	move_and_slide()
 	floor_snap_length = 0.45
 	if is_on_floor():
@@ -168,6 +170,20 @@ func _walk(dt: float, wish: Vector3) -> void:
 			push_time = 0.0
 	else:
 		push_time = 0.0
+
+## Lifts the feet over stairs, kerbs and rubble too low to climb.
+func _step_up(dir: Vector3, dt: float) -> void:
+	var from := position + dir * 0.5 + Vector3.UP * 0.62
+	var hit := _ray(from, Vector3.DOWN * 0.6, SOLID)
+	if not hit or hit.normal.y < 0.75:
+		return
+	var rise: float = hit.position.y - position.y
+	if rise < 0.06 or rise > 0.52 or not test_move(global_transform, dir * 0.12):
+		return
+	var lift := Vector3.UP * minf(rise + 0.03, dt * 7.0)
+	if not test_move(global_transform, lift):
+		position += lift
+		velocity.y = 0.0
 
 func _climb(dt: float, move: Vector2) -> void:
 	mode = Avatar.CLIMB

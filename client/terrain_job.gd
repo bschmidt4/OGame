@@ -127,6 +127,37 @@ const G := 33
 const CLUMP := 1.6
 
 ## A 32 m patch of ground cover: MultiMesh buffers by kind (12 transform and 4 colour floats each).
+const M := int(PATCH * 2.0)
+
+## Half-metre mask of where walls, floors and trodden camps keep grass from growing.
+static func _footprints(lms: Array, x0: float, z0: float) -> PackedByteArray:
+	var mask := PackedByteArray()
+	mask.resize(M * M)
+	for lm: Dictionary in lms:
+		if absf(lm.x - x0 - PATCH * 0.5) > lm.r * 1.2 + PATCH * 0.5 or absf(lm.z - z0 - PATCH * 0.5) > lm.r * 1.2 + PATCH * 0.5:
+			continue
+		var ox: float = lm.x - x0
+		var oz: float = lm.z - z0
+		for b: Dictionary in LandmarkGen.build(lm).boxes:
+			var p: Vector3 = b.p
+			var e: Vector3 = b.s * 0.5
+			if p.y - e.y > 0.7 or p.y + e.y < 0.02:
+				continue
+			var cs := cos(float(b.yaw))
+			var sn := sin(float(b.yaw))
+			_stamp(mask, ox + p.x, oz + p.z, Vector2(e.x, e.z).length(), func(dx: float, dz: float) -> bool:
+				return absf(dx * cs - dz * sn) < e.x + 0.2 and absf(dx * sn + dz * cs) < e.z + 0.2)
+		if lm.type == "camp":
+			_stamp(mask, ox, oz, 13.0, func(dx: float, dz: float) -> bool:
+				return Vector2(dx, dz).length() < 10.5 + 1.6 * sin(atan2(dz, dx) * 5.0 + lm.x) + 0.8 * sin(atan2(dz, dx) * 13.0))
+	return mask
+
+static func _stamp(mask: PackedByteArray, cx: float, cz: float, r: float, inside: Callable) -> void:
+	for j in range(maxi(int((cz - r) * 2.0) - 1, 0), mini(int((cz + r) * 2.0) + 2, M)):
+		for i in range(maxi(int((cx - r) * 2.0) - 1, 0), mini(int((cx + r) * 2.0) + 2, M)):
+			if inside.call(i * 0.5 + 0.25 - cx, j * 0.5 + 0.25 - cz):
+				mask[j * M + i] = 1
+
 static func grass(w: WorldGen, x0: float, z0: float, count: int) -> Dictionary:
 	var g := w.height_grid(x0, z0, 1.0, G)
 	var dirt := _dirt(w, x0, z0, 1.0, G)
@@ -146,6 +177,8 @@ static func grass(w: WorldGen, x0: float, z0: float, count: int) -> Dictionary:
 			var hs := w.hash2(int(x0 / CLUMP) + i - 1, int(z0 / CLUMP) + j - 1, 56)
 			cc.append(Vector2((i - 1 + float(hs & 0xFFF) / 4096.0) * CLUMP, (j - 1 + float((hs >> 12) & 0xFFF) / 4096.0) * CLUMP))
 			ch.append(hs >> 24)
+	var mask := _footprints(lms, x0, z0)
+	var floor_grass := 1.0 if lms.any(func(l: Dictionary) -> bool: return l.type in ["ruins", "abbey"]) else 0.0
 	for n in count:
 		var u := rng.randf()
 		var t := rng.randf()
@@ -171,11 +204,7 @@ static func grass(w: WorldGen, x0: float, z0: float, count: int) -> Dictionary:
 			continue
 		var x := x0 + u * PATCH
 		var z := z0 + t * PATCH
-		var bare := false
-		for lm: Dictionary in lms:
-			var r: float = lm.r * (0.62 if lm.type in ["ruins", "camp", "abbey"] else 0.9 if lm.type == "tower" else 0.75)
-			if absf(x - lm.x) < r and absf(z - lm.z) < r:
-				bare = lm.type not in ["ruins", "abbey"] or roll > 0.16
+		var bare: bool = mask[mini(int(t * PATCH * 2.0), M - 1) * M + mini(int(u * PATCH * 2.0), M - 1)] > 0 and roll > 0.16 * floor_grass
 		if bare or maxf(dirt[j * G + i], WorldGen.scree(ny, dirt[j * G + i])) > 0.25 + roll * 0.5:
 			continue
 		var ck := _lerp_grid(cl, u, t)

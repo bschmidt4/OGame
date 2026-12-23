@@ -106,7 +106,8 @@ GODOT=godot tests/run.sh
 
 This checks the generator and solves hundreds of vaults, then starts real servers and sends bots
 across borders, through crafting and building, a server crash, a restart, a vault and a death.
-It also plays the real client's movement headless. `tests/shots.gd` takes screenshots.
+It also plays the real client's movement headless and walks a player through an abbey and a
+painted door. `tests/shots.gd` takes screenshots of the running game.
 
 ## Known limits
 

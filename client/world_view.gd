@@ -316,7 +316,8 @@ func _plan_grass(x: float, z: float) -> void:
 			var d := Vector2(maxf(absf(x - k.x * 32.0 - 16.0) - 16.0, 0), maxf(absf(z - k.y * 32.0 - 16.0) - 16.0, 0)).length()
 			for c1: MultiMeshInstance3D in grass[k].get_children():
 				var mm := c1.multimesh
-				mm.visible_instance_count = int(mm.instance_count * lerpf(1.0, 0.22, smoothstep(4.0, 60.0, d)))
+				# the shader thins blade by blade; this only spares the GPU those it would drop anyway
+				mm.visible_instance_count = ceili(mm.instance_count * lerpf(1.0, 0.22, smoothstep(4.0, 60.0, d)))
 		if not want.has(k):
 			if grass[k]:
 				grass[k].queue_free()
@@ -338,6 +339,7 @@ func _finish_grass(k: Vector2i, bufs: Dictionary) -> void:
 	for kind: String in bufs:
 		if bufs[kind]:
 			var mi := _scatter(n, Foliage.clutter(kind), bufs[kind])
+			mi.set_instance_shader_parameter("total", float(mi.multimesh.instance_count))
 			if kind != "grass":
 				mi.visibility_range_end = 70.0
 				mi.visibility_range_end_margin = 6.0

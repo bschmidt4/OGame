@@ -87,15 +87,16 @@ func update(t: float, cold: float, sand := 0.0, ash := 0.0, gloam := 0.0) -> voi
 	var haze := _mix(hor, _mix(zen, Color(0.50, 0.68, 0.90), 0.6), 0.55 * day * (1.0 - dusk * 0.7))
 	var amb := _mix(_mix(Color(0.26, 0.34, 0.60), Color(0.66, 0.78, 0.92), day), Color(0.80, 0.62, 0.66), dusk * 0.5)
 	var lit := lerpf(0.25, 1.0, day)
-	var air := {Color(0.96, 0.86, 0.60): sand * 0.75, Color(0.86, 0.66, 0.30): ash * 0.85, Color(0.10, 0.30, 0.34): gloam * 0.88}
+	var air := {Color(1.0, 0.80, 0.44): sand * 0.85, Color(0.86, 0.66, 0.30): ash * 0.85, Color(0.10, 0.30, 0.34): gloam * 0.88}
 	for c: Color in air:
 		var k: float = air[c]
 		var c1 := c * lit
 		haze = _mix(haze, c1, k)
 		hor = _mix(hor, c1, k)
-		zen = _mix(zen, c1.lerp(Color(0.62, 0.70, 0.66) * lit, 0.45) if c.r > 0.5 else c1 * 0.7, k * 0.85)
+		zen = _mix(zen, c1.lerp(Color(0.66, 0.68, 0.58) * lit, 0.30) if c.r > 0.5 else c1 * 0.7, k * 0.85)
 		amb = _mix(amb, c1.lightened(0.25), k * 0.6)
 	sun.light_energy *= 1.0 - 0.62 * gloam
+	sun.light_color = _mix(sun.light_color, Color(1.0, 0.84, 0.58), sand * 0.55 * day)
 	sun.light_color = _mix(sun.light_color, Color(0.55, 0.85, 0.95), gloam * 0.7)
 	env.fog_depth_end = 3600.0 * (1.0 - 0.55 * sand) * (1.0 - 0.62 * ash) * (1.0 - 0.80 * gloam)
 	env.fog_depth_begin = 60.0 * (1.0 - gloam * 0.8)
@@ -107,7 +108,7 @@ func update(t: float, cold: float, sand := 0.0, ash := 0.0, gloam := 0.0) -> voi
 	sky.set_shader_parameter("horizon", hor)
 	sky.set_shader_parameter("sun_color", sun.light_color)
 	sky.set_shader_parameter("night", night)
-	sky.set_shader_parameter("cloud_light", lerpf(0.22, 1.05, day) * (1.0 - 0.6 * gloam))
+	sky.set_shader_parameter("cloud_light", lerpf(0.22, 1.05, day) * (1.0 - 0.6 * gloam) * (1.0 - 0.14 * sand))
 	env.ambient_light_color = amb
 	env.ambient_light_energy = lerpf(0.50, 0.86, day)
 	env.fog_light_color = haze  # blue long before it is white, so ranges stand in layers

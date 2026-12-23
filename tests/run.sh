@@ -10,10 +10,11 @@ run travel tests/e2e.gd --case travel --port 17700 &
 run build tests/e2e.gd --case build --port 18300 &
 run quest tests/e2e.gd --case quest --port 18900 &
 run play tests/play.gd --port 20000 &
+run sites tests/sites.gd &
 XDG_DATA_HOME="$T/home" run host tests/host.gd &
 wait
 bad=0
-for t in unit travel build quest play host; do
+for t in unit travel build quest play sites host; do
 	echo "== $t"
 	grep -E '^(ok|FAIL|ALL|FAILED|      )|ERROR|^ +at:' "$T/$t"
 	[ "$(cat "$T/$t.code")" = 0 ] || { bad=1; echo "!! $t exited with $(cat "$T/$t.code")"; }

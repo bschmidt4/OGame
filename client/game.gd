@@ -43,7 +43,7 @@ func _ready() -> void:
 		cfg.save(ID_FILE)
 	day = Daylight.new()
 	add_child(day)
-	quality = clampi(int(cfg.get_value("video", "quality", 2)), 0, 3)
+	quality = clampi(int(cfg.get_value("video", "quality", _suits_card())), 0, 3)
 	add_child(air)
 	day.update(0.36, 0)
 	_show_menu("")
@@ -88,6 +88,13 @@ func _show_menu(why: String) -> void:
 		c.position = Vector3(330, view.gen.height(330, 330) + 16.0, 330)
 		c.rotation = Vector3(-0.10, 0.9, 0)
 		view.add_child(c)
+
+## A first guess at picture quality, until the player picks one.
+func _suits_card() -> int:
+	match RenderingServer.get_video_adapter_type():
+		RenderingDevice.DEVICE_TYPE_DISCRETE_GPU: return 2
+		RenderingDevice.DEVICE_TYPE_CPU: return 0
+	return 1
 
 func _quality(q: int) -> void:
 	quality = q

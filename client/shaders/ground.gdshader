@@ -55,7 +55,7 @@ void fragment() {
 	// broad colour comes from weather running down the face; facets only cut thin dark cracks in it
 	float run = texture(paint, vec2(ux.x * 2.0, ux.y * 0.8)).r * b.x + texture(paint, uy * 1.0).r * b.y + texture(paint, vec2(uz.x * 2.0, uz.y * 0.8)).r * b.z;
 	float run2 = texture(paint, vec2(ux.x * 9.0, ux.y * 2.6)).r * b.x + texture(paint, uy * 6.0).r * b.y + texture(paint, vec2(uz.x * 9.0, uz.y * 2.6)).r * b.z;
-	float tone = smoothstep(0.24, 0.76, run * 0.58 + run2 * 0.42) * mix(0.42, 1.0, smoothstep(0.02, 0.34, h)) + close * (chip - 0.4) * 0.25;
+	float tone = smoothstep(0.24, 0.76, mix(run * 0.58 + run2 * 0.42, run * 0.86 + run2 * 0.14, smoothstep(60.0, 500.0, dist))) * mix(0.42, 1.0, smoothstep(0.02, 0.34, h)) + close * (chip - 0.4) * 0.25;
 	vec3 grey = mix(vec3(0.085, 0.085, 0.095), vec3(0.42, 0.405, 0.365), tone);
 	grey *= mix(vec3(0.84, 0.90, 1.04), vec3(1.08, 1.02, 0.92), smoothstep(0.35, 0.65, p2 * 0.5 + p1 * 0.5));
 	vec3 ice = mix(vec3(0.15, 0.24, 0.52), vec3(0.62, 0.72, 0.94), tone);

@@ -7,6 +7,7 @@ global uniform vec3 player_pos;
 uniform sampler2D paint : repeat_enable, filter_linear_mipmap;
 uniform float fade_start = 62.0;
 uniform float fade_end = 94.0;
+instance uniform float total = 0.0;
 varying float tip;
 varying float gust;
 varying float patchy;
@@ -21,6 +22,9 @@ void vertex() {
 	tip = UV.y;
 	float d = distance(root.xz, CAMERA_POSITION_WORLD.xz);
 	float keep = 1.0 - smoothstep(fade_start, fade_end, d);
+	// thin out blade by blade, each one sinking away, so no patch edge ever shows
+	float share = mix(1.0, 0.22, smoothstep(4.0, 60.0, d));
+	if (total > 0.0) keep *= 1.0 - smoothstep(share - 0.06, share, float(INSTANCE_ID) / total * 0.94);
 	keep *= smoothstep(0.7, 2.6, distance(root, CAMERA_POSITION_WORLD)); // never fill the lens
 	// fewer blades are drawn far away, so each one widens to cover the same ground
 	w.xz += (w.xz - root.xz) * smoothstep(8.0, 60.0, d) * 1.3;

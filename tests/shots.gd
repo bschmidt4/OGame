@@ -15,9 +15,11 @@ func wait(s: float) -> void:
 	await create_timer(s).timeout
 
 func shot(n: String) -> void:
-	for i in 2: await process_frame
+	RenderingServer.render_loop_enabled = true
+	for i in 3: await process_frame
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(out + "/%s.png" % n)
+	RenderingServer.render_loop_enabled = false
 	print("shot ", n, " at ", game.hud.where, " y ", game.player.position.y, " mode ", game.player.mode, " fps ", Engine.get_frames_per_second())
 
 ## Moves the player on the server too, by asking the test-only state it was born with.
@@ -44,14 +46,20 @@ func _run() -> void:
 	var data := OS.get_cache_dir().path_join("ogame-shots-%d" % port)
 	coord = OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", data, "--exit-when-empty", "3", "--peaceful", "--trust-clients", "--kit", '{"wood":400,"stone":400,"fiber":60,"hide":20,"iron_sword":1,"axe":1,"iron":20,"shard":8,"core":1,"meat":4,"mushroom":6}'])
 	game = Game.new()
+	RenderingServer.render_loop_enabled = false  # a software renderer cannot load and draw at once
 	root.add_child(game)
 	await process_frame
 	game.view.builds_per_frame = 60
 	game.force_time = float(Args.one(a, "time", "0.40"))
 	await until(func() -> bool: return game.view.tiles.size() > 60 and game.view.jobs.is_empty() and game.view.done.is_empty(), 25)
+	print("menu loaded after ", Time.get_ticks_msec(), " ms, quality ", game.quality)
 	game.menu.who.text = ""
+	RenderingServer.render_loop_enabled = true
+	for i in 2: await process_frame
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png(out + "/menu.png")
+	print("menu drawn after ", Time.get_ticks_msec(), " ms")
+	RenderingServer.render_loop_enabled = false
 	game.start_session("Shot%d" % (randi() % 9999), "127.0.0.1:%d" % port, "shot-token-shot-token")
 	await until(func() -> bool: return game.player != null, 20)
 	game.player.auto = {}
@@ -143,12 +151,12 @@ func _camp() -> void:
 	await wait(1.6)
 	await shot("camp")
 
-func _stones() -> void:
-	var l := _lm("stones")
-	await jump_to(l.x + 4, l.z + 15)
-	face(0.25, -0.16, 5.5)
+func _abbey() -> void:
+	var l := _lm("abbey")
+	await jump_to(l.x + 9, l.z + 41)
+	face(0.30, 0.10, 6.0)
 	await wait(0.6)
-	await shot("stones")
+	await shot("abbey")
 
 func _panels() -> void:
 	game.hud.toggle_bag()

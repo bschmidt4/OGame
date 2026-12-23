@@ -32,7 +32,7 @@ func _run() -> void:
 	who.setup(1)
 	root.add_child(who)
 	for n in Args.one(a, "scenes", "meadow").split(","):
-		var spot: Array = _site(n) if n in WorldGen.SITE_R else _land(n)
+		var spot: Array = _inside(n) if n in ["nave", "gate"] else _site(n) if n in WorldGen.SITE_R else _land(n)
 		if not spot:
 			print("no place for ", n)
 			continue
@@ -105,6 +105,11 @@ func _brink() -> Array:
 				best = [x, z, yaw, -0.16, 7.0]
 	return best
 
+## The abbey's nave, and the ground before its tower.
+func _inside(n: String) -> Array:
+	var lm: Dictionary = w.landmarks(Vector2i.ZERO).filter(func(l: Dictionary) -> bool: return l.type == "abbey")[0]
+	return [lm.x + 1.0, lm.z + 7.0, 0.12, 0.16, 5.0] if n == "nave" else [lm.x + 9.0, lm.z + 41.0, 0.30, 0.24, 6.0]
+
 func _site(type: String) -> Array:
 	for ring in 14:
 		for rz in range(-ring, ring + 1):
@@ -126,6 +131,7 @@ func _shoot(n: String, p: Array, out: String) -> void:
 	RenderingServer.render_loop_enabled = true
 	var y := maxf(w.height(p[0], p[1]), -0.5)
 	var c := w.climate(p[0], p[1])
+	if n == "nave": y += 0.3
 	who.position = view.to_scene(p[0], y, p[1])
 	who.rotation.y = p[2] + PI + 0.35
 	who.animate(1.0, Avatar.IDLE, 0.0)

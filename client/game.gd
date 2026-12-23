@@ -18,6 +18,8 @@ var ready_to_play := false
 var spawned := false
 var spawn_at := [0.0, 0.0, 0.0]
 var dying := false
+var falling: Array[Creature] = []
+var gone := {}        # foes that fell just now, in case an older snapshot arrives late
 var bodies := {}      # "p<pid>" / "m<rx,rz,id>" -> {node, r, from, to, t, yaw, act, hp, kind, pid, seen}
 var cur_region: Variant = null
 var ghost: MeshInstance3D
@@ -114,19 +116,24 @@ func begin(name_: String, address: String, host: bool) -> void:
 			args.append_array(["--path", ProjectSettings.globalize_path("res://")])
 		# if a world is already running here this one finds the port taken and exits; we join that one
 		args.append_array(["--", "--coordinator", "--data", ProjectSettings.globalize_path("user://world"), "--exit-when-empty", "20"])
-		OS.create_process(OS.get_executable_path(), args)
+		# when the last world is still closing it holds the port; ours gives up and is started again
+		var run := [OS.create_process(OS.get_executable_path(), args)]
+		start_session(name_, address, cfg.get_value("id", "token"), 45.0, func() -> void:
+			if not OS.is_process_running(run[0]):
+				run[0] = OS.create_process(OS.get_executable_path(), args))
+		return
 	start_session(name_, address, cfg.get_value("id", "token"))
 
-func start_session(name_: String, address: String, token: String) -> void:
+func start_session(name_: String, address: String, token: String, patience := 0.0, knock := Callable()) -> void:
 	session = Session.new()
 	add_child(session)
 	session.welcomed.connect(_welcomed)
 	session.refused.connect(func(why: String) -> void: _leave.call_deferred(why))
-	session.lost.connect(func() -> void: _leave.call_deferred("The connection to the world was lost."))
+	session.lost.connect(func() -> void: _leave.call_deferred("The connection to the world was lost." if session and session.pid else "That world didn't answer."))
 	session.entities.connect(_entities)
 	session.event.connect(_event)
 	session.placed.connect(_placed)
-	if session.start(address, name_, token) != OK:
+	if session.start(address, name_, token, patience, knock) != OK:
 		_leave("That address doesn't work.")
 
 func _leave(why: String) -> void:
@@ -138,6 +145,8 @@ func _leave(why: String) -> void:
 			n.queue_free()
 	session = null; view = null; player = null; hud = null
 	bodies.clear()
+	falling.clear()
+	gone.clear()
 	cur_region = null
 	ghost = null
 	piece = ""
@@ -302,7 +311,9 @@ func _entities(r: Vector2i, ps: Array, ms: Array) -> void:
 		if p[0] != session.pid:
 			_see("p%d" % p[0], r, o + p[1], p[2], p[3], p[4], "", p[0], now, p[5], p[6], p[7])
 	for m: Array in ms:
-		_see("m%d,%d,%d" % [r.x, r.y, m[0]], r, o + m[2], m[3], m[4], m[5], m[1], m[0], now)
+		var k := "m%d,%d,%d" % [r.x, r.y, m[0]]
+		if not gone.has(k):
+			_see(k, r, o + m[2], m[3], m[4], m[5], m[1], m[0], now)
 
 func _see(k: String, r: Vector2i, at: Vector3, yaw: float, act: int, hp: float, kind: String, id: int, now: int, held := "", dead := false, gear := 0) -> void:
 	if not bodies.has(k):
@@ -333,6 +344,11 @@ func _see(k: String, r: Vector2i, at: Vector3, yaw: float, act: int, hp: float, 
 	b.t = now
 	b.r = r
 	b.yaw = yaw
+	if act == 2 and b.get("act", 0) != 2 and kind != "":  # hear it coming
+		var far := at.distance_to(player.position)
+		if far < 30.0:
+			var deep: float = {"brute": 0.62, "boar": 0.85, "wolf": 1.15, "grub": 1.45}.get(kind, 1.0)
+			sfx.play("hum" if kind == "sentinel" else "growl", -9.0 - far * 0.6, deep * randf_range(0.94, 1.06))
 	b.act = act
 	b.hp = hp
 	if kind == "":
@@ -357,7 +373,24 @@ func _move_bodies(dt: float) -> void:
 		if b.kind == "":
 			b.node.animate(dt, b.act, b.speed)
 		else:
-			b.node.animate(dt, b.act, b.speed, b.hp)
+			var c: Creature = b.node
+			var far := c.position.distance_squared_to(player.position)
+			b.rest = b.get("rest", 0.0) + dt
+			if far < 3600.0 or b.rest > 0.06:  # distant ones move at a lower rate
+				if c.four and far < 2500.0:
+					var fwd := c.global_basis.z * 0.6
+					c.slope = -atan2(_land(c.position + fwd) - _land(c.position - fwd), 1.2)
+				c.animate(b.rest, b.act, b.speed, b.hp)
+				b.rest = 0.0
+	falling = falling.filter(func(c: Creature) -> bool: return is_instance_valid(c) and not c.is_queued_for_deletion())
+	for c in falling:
+		c.animate(dt, 0, 0.0, 0.0)
+	for k: String in gone.keys():
+		if now - gone[k] > 3000:
+			gone.erase(k)
+
+func _land(p: Vector3) -> float:
+	return view.gen.height(p.x + view.ox, p.z + view.oz)
 
 func _event(m: Array) -> void:
 	if hud == null:
@@ -388,6 +421,15 @@ func _event(m: Array) -> void:
 			if d < 50.0:
 				sfx.play("clink" if m[4] == "mine" else "thud", -6.0 - d * 0.5, randf_range(0.9, 1.1))
 				_burst(at, m[4])
+		"fell":
+			var k := "m%d,%d,%d" % [m[1], m[2], m[3]]
+			gone[k] = Time.get_ticks_msec()
+			if bodies.has(k):
+				var c: Creature = bodies[k].node
+				bodies.erase(k)
+				c.fall()
+				falling.append(c)
+				sfx.play("fall", -8.0 - c.position.distance_to(player.position) * 0.5)
 		"box":
 			hud.open_box(Vector2i(m[1], m[2]), m[3], m[4])
 			_capture(false)

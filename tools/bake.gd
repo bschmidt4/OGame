@@ -1,6 +1,6 @@
 extends SceneTree
 ## Sculpts everyone and everything they wear into client/people/*.res.
-## godot --headless --path . -s tools/bake_people.gd -- [--only body,crop,flax_shirt] [--h 0.0036] [--out DIR]
+## godot --headless --path . -s tools/bake.gd -- [--only body,crop,flax_shirt] [--h 0.0036] [--out DIR]
 
 const DIR := "res://client/people/"
 var out := DIR
@@ -27,6 +27,9 @@ func _init() -> void:
 	for i in People.HAIRS.size():
 		if not want or People.HAIRS[i] in want:
 			_save(_hair(People.hair(i), 5200), "hair_" + People.HAIRS[i])
+	for kind: String in Beasts.KINDS:
+		if (not want or kind in want) and "a" in builds:
+			_beast(kind)
 	if not want or "beard" in want:
 		_save(_hair(People.beard(), 1500), "hair_beard")
 	quit()
@@ -88,6 +91,48 @@ func _parts(parts: Array, b: Sculpt.Field, tris: int) -> ArrayMesh:
 		for key: String in ["v", "n", "col", "uv", "uv2", "bones", "w"]: all[key].append_array(a[key])
 	return _commit(all)
 
+func _beast(kind: String) -> void:
+	var t := Time.get_ticks_msec()
+	var d := Beasts.parts(kind)
+	var all := {"v": PackedVector3Array(), "n": PackedVector3Array(), "i": PackedInt32Array(), "col": PackedColorArray(), "uv": PackedVector2Array(), "uv2": PackedVector2Array(), "bones": PackedInt32Array(), "w": PackedFloat32Array()}
+	for q: Dictionary in d.parts:
+		var m := Sculpt.thin(Sculpt.mesh(q.f, Beasts.BOXES[kind], Beasts.STEP[kind] * fine / 0.0036 * (0.55 if q.tris <= 1100 and kind != "brute" else 1.0)), q.tris)
+		if m.v.is_empty():
+			push_error("empty part of %s" % kind)
+			continue
+		var whole: Sculpt.Field = q.f
+		var flesh: Sculpt.Field = whole.base if whole.base else whole
+		var a := _skinned(m, whole, flesh, q.soft)
+		for i in m.v.size():
+			var c: Color = q.paint.call(m.v[i], m.n[i]) if q.paint is Callable else q.paint
+			a.col[i] = Color(c.r, c.g, c.b, a.col[i].a)
+			a.uv2[i].y = q.kind
+		_append(all, a)
+	for e: Dictionary in d.eyes:
+		for s: float in [1.0, -1.0]:
+			_append(all, _eye(e.at * Vector3(s, 1, 1), e.r, (e.look * Vector3(s, 1, 1)).normalized(), e.iris))
+	_save(_commit(all), kind)
+	print("%s %d ms" % [kind, Time.get_ticks_msec() - t])
+
+func _append(all: Dictionary, a: Dictionary) -> void:
+	var off: int = all.v.size()
+	for i: int in a.i: all.i.append(i + off)
+	for key: String in ["v", "n", "col", "uv", "uv2", "bones", "w"]: all[key].append_array(a[key])
+
+## A ball whose UVs say how far each point lies from where the eye looks.
+func _eye(at: Vector3, r: float, look: Vector3, iris: Color) -> Dictionary:
+	var a := {"v": PackedVector3Array(), "n": PackedVector3Array(), "i": PackedInt32Array(), "col": PackedColorArray(), "uv": PackedVector2Array(), "uv2": PackedVector2Array(), "bones": PackedInt32Array(), "w": PackedFloat32Array()}
+	var x := Vector3.UP.cross(look).normalized()
+	var y := look.cross(x)
+	var ball := Meshes.ico(3)
+	for v: Vector3 in ball[0]:
+		var n := v.normalized()
+		a.v.append(at + n * r); a.n.append(n); a.col.append(Color(iris.r, iris.g, iris.b, 1.0))
+		a.uv.append(Vector2(n.dot(x), n.dot(y)) if n.dot(look) > 0.0 else Vector2(2, 2)); a.uv2.append(Vector2(0, 4))
+		a.bones.append_array([BeastRig.HEAD, 0, 0, 0]); a.w.append_array([1.0, 0.0, 0.0, 0.0])
+	a.i = PackedInt32Array(ball[1])
+	return a
+
 func _hair(f: Sculpt.Field, tris: int) -> ArrayMesh:
 	var m := Sculpt.thin(Sculpt.mesh(f, AABB(Vector3(-0.2, 1.33, -0.3), Vector3(0.4, 0.55, 0.5)), 0.0030), tris)
 	var arr := _skinned(m, f, null)
@@ -97,7 +142,7 @@ func _hair(f: Sculpt.Field, tris: int) -> ArrayMesh:
 		arr.n[i] = (m.n[i] as Vector3).lerp(ball, 0.5 * smoothstep(1.56, 1.62, p.y)).normalized()
 	return _commit(arr)
 
-func _skinned(m: Dictionary, f: Sculpt.Field, b: Sculpt.Field) -> Dictionary:
+func _skinned(m: Dictionary, f: Sculpt.Field, b: Sculpt.Field, soft := 0.016) -> Dictionary:
 	var n: int = m.v.size()
 	var a := {"v": m.v, "n": m.n.duplicate(), "i": m.i, "col": PackedColorArray(), "uv": PackedVector2Array(), "uv2": PackedVector2Array(), "bones": PackedInt32Array(), "w": PackedFloat32Array()}
 	a.col.resize(n); a.uv.resize(n); a.uv2.resize(n); a.bones.resize(n * 4); a.w.resize(n * 4)
@@ -105,7 +150,7 @@ func _skinned(m: Dictionary, f: Sculpt.Field, b: Sculpt.Field) -> Dictionary:
 	got.resize(n)
 	Sculpt.each(func(i: int) -> void:
 		var p: Vector3 = m.v[i]
-		var w: Array = Sculpt.weights(b, p) if b else ([[Rig.HEAD, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]] if p.z > -0.115 else Sculpt.weights(f, p, 0.012))
+		var w: Array = Sculpt.weights(b, p, soft) if b else ([[Rig.HEAD, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]] if p.z > -0.115 else Sculpt.weights(f, p, 0.012))
 		got[i] = [w, Sculpt.openness(f, p, m.n[i])], n)
 	for i in n:
 		var p: Vector3 = m.v[i]

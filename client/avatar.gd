@@ -1,7 +1,7 @@
 class_name Avatar
 extends Node3D
 ## A person: one skinned body, the clothes they have on, and motion worked out in code.
-## Meshes come from tools/bake_people.gd. Which build, face colours and hair someone has follows
+## Meshes come from tools/bake.gd. Which build, face colours and hair someone has follows
 ## from their id, so everybody sees the same person.
 
 enum { IDLE, RUN, AIR, CLIMB, GLIDE, SWIM, ATTACK, SPRINT }

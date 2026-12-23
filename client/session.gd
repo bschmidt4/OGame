@@ -43,7 +43,20 @@ var last_mv := 0
 var last_links := 0
 var stats := {"handoffs": 0}
 
-func start(address: String, name_: String, token: String) -> Error:
+var again := Callable()
+var redial := 0      # when to knock again, while waiting for a world to come up
+var give_up := 0
+var knock := Callable()
+
+## patience: seconds to keep trying while a world is still starting. before_knock runs ahead of each try.
+func start(address: String, name_: String, token: String, patience := 0.0, before_knock := Callable()) -> Error:
+	give_up = Time.get_ticks_msec() + int(patience * 1000)
+	knock = before_knock
+	return _dial(address, name_, token)
+
+func _dial(address: String, name_: String, token: String) -> Error:
+	redial = Time.get_ticks_msec() + 1500
+	again = _dial.bind(address, name_, token)
 	host = address.get_slice(":", 0)
 	var port := int(address.get_slice(":", 1)) if ":" in address else Cfg.COORD_PORT
 	hub.opened.connect(func(_p: int) -> void: hub.send(1, ["login", name_, token, Cfg.PROTO]))
@@ -60,8 +73,16 @@ func now() -> float:
 	return Time.get_unix_time_from_system() + clock_skew
 
 func _process(_dt: float) -> void:
-	if hub.live and not hub.poll():
+	if hub.live and not hub.poll() and Time.get_ticks_msec() > give_up:
 		lost.emit()
+		return
+	# ENet doubles the wait between its own tries, which would leave people staring at the menu
+	if pid == 0 and hub.up().is_empty() and Time.get_ticks_msec() > redial and Time.get_ticks_msec() < give_up:
+		hub.close()
+		hub = Link.new()
+		if knock.is_valid():
+			knock.call()
+		again.call()
 	for r: Vector2i in regions.keys():
 		if regions.has(r) and not regions[r].link.poll():
 			_close(r)

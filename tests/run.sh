@@ -17,7 +17,9 @@ wait
 bad=0
 for t in unit travel build quest audit play sites host; do
 	echo "== $t"
-	grep -E '^(ok|FAIL|ALL|FAILED|      )|ERROR|^ +at:' "$T/$t"
+	# the audit sends garbage on purpose, and the engine says so each time
+	grep -E '^(ok|FAIL|ALL|FAILED|      )|ERROR|^ +at:' "$T/$t" | grep -vE 'ERR_INVALID_DATA|decode_variant'
+	if grep -q 'SCRIPT ERROR' "$T/$t"; then bad=1; echo "!! $t hit a script error"; fi
 	[ "$(cat "$T/$t.code")" = 0 ] || { bad=1; echo "!! $t exited with $(cat "$T/$t.code")"; }
 done
 exit $bad

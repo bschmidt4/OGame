@@ -73,13 +73,14 @@ const NODES := {
 	"flax": {"hp": 1, "drop": {"fiber": 3}, "back": 600},
 }
 
+## wind: seconds of warning before a blow lands. reach: how close it comes to start one.
 const MOBS := {
-	"deer": {"name": "Deer", "hp": 30, "speed": 7.0, "dmg": 0, "aggro": 0.0, "drop": {"raw_meat": 2, "hide": 1}},
-	"boar": {"name": "Boar", "hp": 40, "speed": 5.0, "dmg": 9, "aggro": 7.0, "drop": {"raw_meat": 2, "hide": 1}},
-	"wolf": {"name": "Wolf", "hp": 45, "speed": 6.4, "dmg": 12, "aggro": 20.0, "drop": {"raw_meat": 1, "hide": 2}},
-	"grub": {"name": "Grubkin", "hp": 50, "speed": 4.6, "dmg": 11, "aggro": 16.0, "drop": {"fiber": 2, "hide": 1}},
-	"brute": {"name": "Grubkin brute", "hp": 130, "speed": 3.8, "dmg": 24, "aggro": 18.0, "drop": {"iron_ore": 4, "hide": 2}},
-	"sentinel": {"name": "Vault sentinel", "hp": 90, "speed": 3.6, "dmg": 18, "aggro": 6.0, "drop": {"shard": 1, "iron_ore": 2}},
+	"deer": {"name": "Deer", "hp": 30, "speed": 7.0, "dmg": 0, "aggro": 0.0, "wind": 0.5, "reach": 2.0, "drop": {"raw_meat": 2, "hide": 1}},
+	"boar": {"name": "Boar", "hp": 40, "speed": 5.0, "dmg": 9, "aggro": 7.0, "wind": 0.6, "reach": 2.0, "drop": {"raw_meat": 2, "hide": 1}},
+	"wolf": {"name": "Wolf", "hp": 45, "speed": 6.4, "dmg": 12, "aggro": 20.0, "wind": 0.5, "reach": 2.2, "drop": {"raw_meat": 1, "hide": 2}},
+	"grub": {"name": "Grubkin", "hp": 50, "speed": 4.6, "dmg": 11, "aggro": 16.0, "wind": 0.6, "reach": 2.0, "drop": {"fiber": 2, "hide": 1}},
+	"brute": {"name": "Grubkin brute", "hp": 130, "speed": 3.8, "dmg": 24, "aggro": 18.0, "wind": 0.95, "reach": 2.9, "drop": {"iron_ore": 4, "hide": 2}},
+	"sentinel": {"name": "Vault sentinel", "hp": 90, "speed": 3.6, "dmg": 18, "aggro": 6.0, "wind": 0.85, "reach": 2.6, "drop": {"shard": 1, "iron_ore": 2}},
 }
 
 const LOOT := {

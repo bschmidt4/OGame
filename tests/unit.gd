@@ -16,6 +16,7 @@ func _init() -> void:
 	check(Items.WORN.all(func(k: String) -> bool: return Items.SLOTS.has(Items.DEF[k].slot) and Items.RECIPES.any(func(r: Dictionary) -> bool: return r.out == k)), "everything that can be worn can be made")
 	check(Items.START.is_empty(), "people start with nothing")
 	_saves()
+	_fights()
 	var w := WorldGen.new()
 	var w2 := WorldGen.new()
 	# grid and point sampling agree, near and very far from the origin
@@ -70,6 +71,46 @@ func _init() -> void:
 	quit(1 if fails else 0)
 
 ## Plays every vault: walk only through open gates, and solve with what was reachable so far.
+func _fights() -> void:
+	var srv: Node = load("res://server/region_server.gd").new()
+	var tick: float = srv.TICK
+	var x := Cfg.SPAWN.x + 20.0
+	var z := Cfg.SPAWN.y
+	srv.region = Cfg.region_of(x, z)
+	var y: float = srv.world.height(x, z)
+	var me := {"pid": 7, "peer": 0, "x": x, "y": y, "z": z + 1.8}
+	srv.guests[7] = me
+	srv._spawn("grub", x, y, z)
+	var m: Dictionary = srv.mobs.values()[0]
+	var def: Dictionary = Items.MOBS.grub
+	var run := func(secs: float, until: int) -> int:
+		for i in int(secs / tick):
+			srv.frame += 1
+			srv._tick_mobs(0.0)
+			if m.act == until: return i + 1
+		return -1
+	check(run.call(2.0, 2) > 0, "a foe within reach winds up")
+	check(srv._lands(m, def, me), "its blow lands on someone who stands still")
+	var aside := me.duplicate(); aside.x += 1.8; aside.z -= 1.2
+	var back := me.duplicate(); back.z += 1.4
+	check(not srv._lands(m, def, aside) and not srv._lands(m, def, back), "stepping aside or back avoids it")
+	srv._hit_mob(me, {"id": m.id, "dmg": 28, "tool": ""})
+	check(m.act == 3 and run.call(1.0, 0) > 0, "a solid hit breaks the wind-up, for a moment")
+	run.call(2.0, 2)
+	srv._hit_mob(me, {"id": m.id, "dmg": 12, "tool": ""})
+	check(m.act == 2, "but not twice in a row")
+	srv._hit_mob(me, {"id": m.id, "dmg": 28, "tool": ""})
+	check(srv.mobs.is_empty(), "and it falls")
+	me.z += 9.0
+	for i in 4: srv._spawn("grub", x, y, z)
+	run.call(6.0, 99)
+	var least := 99.0
+	for a: Dictionary in srv.mobs.values():
+		for b: Dictionary in srv.mobs.values():
+			if a.id < b.id: least = minf(least, Vector2(a.x - b.x, a.z - b.z).length())
+	check(least > 0.7, "a pack spreads around its prey (%.1f m apart)" % least)
+	srv.free()
+
 func _saves() -> void:
 	var d := OS.get_cache_dir().path_join("ogame-unit-%d" % randi())
 	var f := d + "/a.dat"

@@ -1,7 +1,7 @@
 class_name Sculpt
 extends RefCounted
 ## Sculpts smooth shapes from blended distance fields and turns them into skinned meshes.
-## Used only by tools/bake_people.gd; the game loads the finished meshes.
+## Used only by tools/bake.gd; the game loads the finished meshes.
 
 class P:  ## one lump of clay
 	var ell := false
@@ -19,8 +19,12 @@ class P:  ## one lump of clay
 	var ir: Vector3
 	var ir2: Vector3
 	var least := 0.0
+	var half := Vector3.ZERO  ## of a rounded box
 
 	func d(p: Vector3) -> float:
+		if half != Vector3.ZERO:
+			var b := (inv * (p - a)).abs() - half
+			return b.max(Vector3.ZERO).length() + minf(maxf(b.x, maxf(b.y, b.z)), 0.0) - r1
 		if ell:
 			var q := inv * (p - a)
 			var k0 := (q * ir).length()
@@ -57,6 +61,15 @@ class Field:
 		p.ir = Vector3.ONE / r
 		p.ir2 = p.ir * p.ir
 		p.least = minf(r.x, minf(r.y, r.z))
+		prims.append(p)
+		return p
+
+	func box(bone: int, c: Vector3, size: Vector3, r: float, turn := Basis.IDENTITY) -> P:
+		var p := P.new()
+		p.bone = bone; p.a = c; p.k = 0.001; p.r1 = r
+		p.half = size - Vector3.ONE * minf(r, minf(size.x, minf(size.y, size.z)) * 0.95)
+		p.r1 = size.x - p.half.x
+		p.inv = turn.inverse()
 		prims.append(p)
 		return p
 

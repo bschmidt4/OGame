@@ -91,6 +91,31 @@ func _wake() -> void:
 	await wait(1.2)
 	await shot("wake")
 
+## Creatures set down by hand around the player, on whatever ground is there.
+func _wild() -> void:
+	var here: Vector3 = game.player.position
+	var fwd := Vector3(-sin(0.6), 0, -cos(0.6))
+	var side := Vector3(-fwd.z, 0, fwd.x)
+	var all := []
+	for q: Array in [["deer", 9.0, -3.6, 7.0, 1], ["deer", 11.5, -6.0, 7.0, 1], ["boar", 5.5, 2.6, 0.0, 2], ["wolf", 7.0, 4.6, 6.4, 1], ["grub", 6.0, -1.2, 4.6, 1], ["brute", 9.5, 1.4, 0.0, 2]]:
+		var c := Creature.new()
+		c.setup(q[0])
+		game.view.content.add_child(c)
+		c.position = here + fwd * q[1] + side * q[2]
+		c.position.y = game._land(c.position)
+		var to := here - c.position
+		c.rotation.y = atan2(to.x, to.z) if q[0] != "deer" else atan2(-side.x, -side.z)
+		c.last_yaw = c.rotation.y
+		all.append([c, q])
+	face(0.6, -0.10, 5.0)
+	game.player.facing = 0.6 + PI
+	game.player.auto = {}
+	await wait(0.8)
+	for i in 34:
+		for q: Array in all: q[0].animate(1.0 / 60, q[1][4], q[1][3], 1.0)
+	await shot("wild")
+	for q: Array in all: q[0].queue_free()
+
 func _dressed() -> void:
 	for id: String in ["hide_jerkin", "hide_trousers", "hide_boots", "cloak"]:
 		game.session.act("wear", [id])

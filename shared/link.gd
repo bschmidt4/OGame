@@ -33,6 +33,9 @@ func _setup(e: Error) -> Error:
 	live = true
 	return OK
 
+func up() -> Array:
+	return _up.keys()
+
 ## Returns false once a dialled link is dead.
 func poll() -> bool:
 	if not live:

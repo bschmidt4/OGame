@@ -49,6 +49,9 @@ Port 7701 is for the servers only and listens on localhost.
   camps. Every puzzle is built so it can be solved.
 - **Survival**: you wake with nothing but your underwear. Pull flax and shrubs for fibre, strike
   trees for wood, and make the rest. Hunger, cold, lava, tool wear and wildlife all bite.
+- **Creatures**: deer, boar and wolves roam the land; Grubkin hold the camps and stone sentinels the
+  vaults. Every blow is announced by a pose, a sound and lit eyes, and is aimed when it starts, so
+  step aside or back. A solid hit breaks a wind-up, though not twice in a row.
 - **Clothes** go on five parts of the body: flax by hand, hide and iron at a workbench. Each adds
   warmth, and armour that takes up to half off a blow. Everyone sees what you wear.
 - **Death** leaves everything you had where you fell, clothes and paraglider included. Go back for
@@ -91,7 +94,7 @@ Everything is modelled, painted and shaded in code.
   that follow the slope (`_erode` in `shared/world_gen.gd`). Rock, strata, ice, moss and sand
   ripples are drawn per pixel in `client/shaders/ground.gdshader`.
 - **People**: `tools/people.gd` describes two bodies, their hair and every garment as smoothly
-  blended shapes. `tools/bake_people.gd` turns them into skinned meshes in `client/people/`, and
+  blended shapes. `tools/bake.gd` turns them into skinned meshes in `client/people/`, and
   `client/avatar.gd` moves them: feet planted at the speed of the land, knees and hips solved to
   meet the floor, springs for landings, hair and cloak. A player's looks follow from their account.
 - **Plants**: leaf cards with crown-shaped normals; grass grows in clumps that share height,
@@ -107,13 +110,13 @@ Preview places without starting a server:
 godot --path . -s tests/look.gd -- --out /tmp --scenes meadow,desert,ash,gloam,abbey,rampart,mural
 ```
 
-After changing `tools/people.gd`, bake again (allow a good few minutes; `--only` takes parts of the work):
+After changing `tools/people.gd` or `tools/beasts.gd`, bake again (allow a good few minutes; `--only` takes parts of the work):
 
 ```bash
-godot --headless --path . -s tools/bake_people.gd
+godot --headless --path . -s tools/bake.gd
 ```
 
-See the people without a server (`start`, `gear`, `faces`, `moves`, `run`, `beasts`):
+See people and creatures without a server (`start`, `gear`, `faces`, `moves`, `run`, `beasts`, `foes`, `herd`, `strike`, `blow`):
 
 ```bash
 godot --path . -s tests/cast.gd -- --view gear --out /tmp/gear.png

@@ -1,6 +1,6 @@
 extends SceneTree
 ## Pictures of the people and creatures, without a server.
-## godot --path . -s tests/cast.gd -- --view gear --out f.png      views: start gear faces moves run beasts
+## godot --path . -s tests/cast.gd -- --view gear --out f.png      views: start gear faces moves run beasts foes herd strike blow
 
 func _mask(ids: Array) -> int:
 	var m := 0
@@ -43,13 +43,28 @@ func _init() -> void:
 			for i in 6: cast.append([i + 1, hide if i % 2 else flax, "iron_sword" if i == 5 else "", [Avatar.AIR, Avatar.CLIMB, Avatar.GLIDE, Avatar.SWIM, Avatar.IDLE, Avatar.IDLE][i], [0.0, 1.5, 9.0, 2.5, 0.0, 0.0][i], [0.8, 2.6, 0.6, 0.9, 0.7, 0.5][i], 1.3])
 		"run":  # one stride, frame by frame, from the side
 			for i in 6: cast.append([1 if i < 3 else 2, flax if i < 3 else hide + ["cloak"], "", Avatar.RUN if i < 3 else Avatar.SPRINT, 5.4 if i < 3 else 8.6, PI / 2 * 0.86, 1.0 + (i % 3) * (0.09 if i < 3 else 0.08)])
-		"beasts":
-			for i in 3:
-				var c := Creature.new()
-				c.setup(["boar", "deer", "grub"][i])
-				root.add_child(c)
-				c.position = Vector3(i * 1.9 - 1.9, 0, -0.3)
-				c.rotation.y = 0.9
+		"beasts", "herd", "strike", "foes", "blow":
+			gap = 2.1
+			eye = [Vector3(0, 1.5, 11.0), Vector3(0, 1.0, 0), {"beasts": 14.0, "foes": 16.5}.get(view, 18.0)]
+	var zoo := []  # kind, act, speed, seconds, yaw, wind-up or follow-through
+	match view:
+		"beasts": zoo = [["wolf", 0, 0.0, 1.0, 0.9], ["deer", 0, 0.0, 1.0, 0.7], ["boar", 0, 0.0, 1.0, -0.7]]
+		"foes": zoo = [["grub", 0, 0.0, 1.0, 0.35], ["brute", 0, 0.0, 1.0, 0.1], ["sentinel", 0, 0.0, 1.0, -0.3]]
+		"herd": zoo = [["deer", 1, 2.2, 1.0, 1.45], ["deer", 1, 7.0, 1.0, 1.45], ["wolf", 1, 6.4, 1.05, 1.45], ["boar", 1, 5.0, 1.0, 1.45]]
+		"strike": zoo = [["wolf", 2, 0.0, 0.5, 1.2], ["boar", 2, 0.0, 0.5, 1.2], ["grub", 2, 0.0, 0.5, 0.7], ["brute", 2, 0.0, 0.5, 0.7], ["grub", 1, 4.6, 1.0, 1.3]]
+		"blow": zoo = [["wolf", 2, 0.0, 0.7, 1.2], ["boar", 2, 0.0, 0.7, 1.2], ["grub", 2, 0.0, 0.7, 0.9], ["brute", 2, 0.0, 1.0, 0.9], ["deer", -1, 0.0, 1.0, 1.2]]
+	for i in zoo.size():
+		var c := Creature.new()
+		c.setup(zoo[i][0])
+		root.add_child(c)
+		c.position = Vector3((i - (zoo.size() - 1) * 0.5) * (2.15 if zoo.size() < 5 else 1.75), 0, 0)
+		c.rotation.y = zoo[i][4]
+		c.last_yaw = zoo[i][4]
+		c.mood = 99.0
+		for k in int(zoo[i][3] * 60): c.animate(1.0 / 60, maxi(zoo[i][1], 0), zoo[i][2], 1.0)
+		if zoo[i][1] < 0: c.fall()
+		if view == "blow":
+			for k in 10 if zoo[i][1] > 0 else 78: c.animate(1.0 / 60, 0, 0.0, 0.8)
 	var who := []
 	for i in cast.size():
 		var c: Array = cast[i]

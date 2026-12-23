@@ -912,7 +912,7 @@ func _anyone_near(x: float, z: float, r: float) -> bool:
 	return false
 
 func _spawn(kind: String, x: float, y: float, z: float, extra := {}) -> void:
-	var m := {"id": next_id, "kind": kind, "x": x, "y": y, "z": z, "hx": x, "hz": z, "yaw": randf() * TAU, "hp": float(Items.MOBS[kind].hp), "act": 0, "goal": null, "wait": randf() * 4.0, "foe": 0, "cd": 0.0, "leash": 45.0}
+	var m := {"id": next_id, "kind": kind, "x": x, "y": y, "z": z, "hx": x, "hz": z, "yaw": randf() * TAU, "hp": float(Items.MOBS[kind].hp), "act": 0, "goal": null, "wait": randf() * 4.0, "foe": 0, "cd": 0.0, "leash": 45.0, "poise": 0.0, "push": Vector2.ZERO}
 	m.merge(extra, true)
 	mobs[next_id] = m
 	next_id += 1
@@ -944,7 +944,7 @@ func _populate(now: float) -> void:
 		if near >= 7 or randf() > 0.35:
 			continue
 		var a := randf() * TAU
-		var r := randf_range(45, 95)
+		var r := randf_range(60, 100)
 		var x: float = p.x + cos(a) * r
 		var z: float = p.z + sin(a) * r
 		if Cfg.region_of(x, z) != region:
@@ -961,35 +961,53 @@ func _populate(now: float) -> void:
 		_spawn(kind, x, h, z)
 
 func _tick_mobs(_now: float) -> void:
+	var packs := {}  # who hunts whom, so a pack spreads out instead of standing in one spot
+	for m: Dictionary in mobs.values():
+		if m.foe:
+			packs.get_or_add(m.foe, []).append(m)
 	for m: Dictionary in mobs.values():
 		var def: Dictionary = Items.MOBS[m.kind]
 		m.cd = maxf(m.cd - TICK, 0.0)
+		m.poise = maxf(m.poise - TICK, 0.0)
 		var foe: Dictionary = guests.get(m.foe, {})
 		if (frame + m.id) % 5 == 0:
 			foe = _pick_foe(m, def)
 			m.foe = foe.get("pid", 0)
+			m.push = Vector2.ZERO
+			for o: Dictionary in packs.get(m.foe, []):
+				var gap := Vector2(m.x - o.x, m.z - o.z)
+				if o.id != m.id and gap.length() < 1.8:
+					m.push += (gap.normalized() if gap.length() > 0.05 else Vector2.from_angle(m.id * 2.4)) * (1.8 - gap.length())
 		var speed := 0.0
 		var goal: Variant = null
 		if m.act == 2:  # winding up a strike: a moment to dodge
 			if m.cd <= 0.0:
 				m.act = 0
 				m.cd = 1.3
-				if foe and Vector3(foe.x - m.x, foe.y - m.y, foe.z - m.z).length() < 3.2:
+				if foe and _lands(m, def, foe):
 					_strike(m, def)
+			continue
+		if m.act == 3:  # reeling
+			if m.cd <= 0.0:
+				m.act = 0
+				m.cd = 0.5
 			continue
 		if foe:
 			var dist := Vector2(foe.x - m.x, foe.z - m.z).length()
 			if def.dmg == 0:  # flee
 				goal = Vector2(m.x * 2.0 - foe.x, m.z * 2.0 - foe.z)
 				speed = def.speed
-			elif dist > 2.0:
+			elif dist > def.reach:
 				goal = Vector2(foe.x, foe.z)
 				speed = def.speed
 			elif m.cd <= 0.0:
 				m.act = 2
-				m.cd = 0.55
+				m.cd = def.wind
 				m.yaw = atan2(foe.x - m.x, foe.z - m.z)
 				continue
+			elif m.push.length() > 0.5:
+				goal = Vector2(m.x, m.z) + m.push
+				speed = def.speed * 0.4
 		else:
 			m.wait -= TICK
 			if m.wait <= 0.0:
@@ -1003,7 +1021,7 @@ func _tick_mobs(_now: float) -> void:
 		m.act = 1 if speed > 0.0 else 0
 		if goal == null:
 			continue
-		var dir := Vector2(goal.x - m.x, goal.y - m.z).normalized()
+		var dir: Vector2 = (Vector2(goal.x - m.x, goal.y - m.z).normalized() + (m.push * 0.9 if foe else Vector2.ZERO)).normalized()
 		var x: float = m.x + dir.x * speed * TICK
 		var z: float = m.z + dir.y * speed * TICK
 		if Cfg.region_of(x, z) != region:
@@ -1016,7 +1034,7 @@ func _tick_mobs(_now: float) -> void:
 			m.goal = null
 			continue
 		m.x = x; m.y = y; m.z = z
-		m.yaw = atan2(dir.x, dir.y)
+		m.yaw = atan2(dir.x, dir.y) if def.dmg == 0 or not foe else atan2(foe.x - x, foe.z - z)
 
 func _pick_foe(m: Dictionary, def: Dictionary) -> Dictionary:
 	var best := {}
@@ -1036,6 +1054,13 @@ func _pick_foe(m: Dictionary, def: Dictionary) -> Dictionary:
 			best["pid"] = pid
 	return best
 
+## A blow is aimed when it starts, so stepping back or to the side in time avoids it.
+func _lands(m: Dictionary, def: Dictionary, foe: Dictionary) -> bool:
+	var to := Vector2(foe.x - m.x, foe.z - m.z)
+	if to.length() > def.reach + 0.9 or absf(foe.y - m.y) > 2.2:
+		return false
+	return to.length() < 0.8 or to.normalized().dot(Vector2(sin(m.yaw), cos(m.yaw))) > 0.6
+
 func _strike(m: Dictionary, def: Dictionary) -> void:
 	if players.has(m.foe) and not players[m.foe].leaving:
 		_hurt(players[m.foe], def.dmg, "a " + def.name.to_lower(), true)
@@ -1051,8 +1076,13 @@ func _hit_mob(by: Dictionary, d: Dictionary) -> Dictionary:
 	m.foe = by.pid
 	_all(["thud", m.x, m.y + 0.9, m.z, "flesh"])
 	var fx := {"ok": true, "wear": d.tool}
+	if m.hp > 0.0 and m.poise <= 0.0 and d.dmg >= Items.MOBS[m.kind].hp * 0.2:  # a solid hit breaks its attack, but not twice in a row
+		m.act = 3
+		m.cd = 0.45
+		m.poise = 3.0
 	if m.hp <= 0.0:
 		mobs.erase(m.id)
+		_all(["fell", region.x, region.y, m.id])
 		fx["give"] = Items.MOBS[m.kind].drop.duplicate()
 		if m.has("q"):
 			sites[m.q].dead.append(m.k)

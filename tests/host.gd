@@ -33,12 +33,18 @@ func tap(k: Key) -> void:
 	await create_timer(0.1).timeout
 
 func _run() -> void:
+	# the world that ran here before is still closing and holds the port for a while
+	var last := PacketPeerUDP.new()
+	last.bind(Cfg.COORD_PORT)
 	game = Game.new()
 	root.add_child(game)
 	await process_frame
 	game.menu.who.text = "Host"
 	game.menu.buttons[0].pressed.emit()
+	var t := Time.get_ticks_msec()
+	create_timer(4.0).timeout.connect(func() -> void: last.close())
 	check(await until(func() -> bool: return game.spawned and game.menu == null, 30), "the button starts a world and enters it")
+	print("      in the world after %.1f s" % ((Time.get_ticks_msec() - t) / 1000.0))
 	if game.player == null:
 		quit(1)
 		return

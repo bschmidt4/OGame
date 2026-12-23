@@ -1,0 +1,381 @@
+extends SceneTree
+## Real processes, real sockets: a coordinator, the region servers it starts, and bots that use
+## the game's own Session. One case per run, so tests/run.sh can run them side by side:
+## godot --headless --path . -s tests/e2e.gd -- --case travel|build|quest --port 17700
+
+var port := 17700
+var dir := ""
+var coord := 0
+var fails := 0
+var kit := {}
+var w := WorldGen.new()
+
+func check(ok: bool, what: String) -> void:
+	print("ok    " if ok else "FAIL  ", what, "  [%.0fs]" % (Time.get_ticks_msec() / 1000.0))
+	if not ok:
+		fails += 1
+
+func _init() -> void:
+	_run.call_deferred()
+
+func boot() -> void:
+	coord = OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", dir, "--exit-when-empty", "4", "--kit", JSON.stringify(kit), "--peaceful"])
+
+class Bot extends Node:
+	var s := Session.new()
+	var w: WorldGen
+	var x := 0.0
+	var y := 0.0
+	var z := 0.0
+	var speed := 12.0
+	var goal: Variant = null
+	var worst_gap := 0       # longest wait between updates from the owning server
+	var last_own := 0
+	var corrections := 0
+	var seen := {}           # other pid -> last [x, z]
+	var log := []
+	var refused := ""
+	var mobs := {}
+	var last_box := {}
+	func _ready() -> void:
+		add_child(s)
+		s.placed.connect(func(px: float, py: float, pz: float, forced: bool) -> void:
+			if forced: corrections += 1
+			if forced or Vector2(px - x, pz - z).length() > 15.0:
+				x = px; y = py; z = pz)
+		s.welcomed.connect(func(px: float, py: float, pz: float) -> void: x = px; y = py; z = pz)
+		s.refused.connect(func(why: String) -> void: refused = why)
+		s.chat.connect(func(_k: String, who: String, t: String) -> void: log.append(who + ":" + t))
+		s.event.connect(func(m: Array) -> void: if m[0] == "box": last_box = m[4])
+		s.entities.connect(func(r: Vector2i, ps: Array, ms: Array) -> void:
+			if r == s.owner_region:
+				var t := Time.get_ticks_msec()
+				if last_own and goal != null: worst_gap = maxi(worst_gap, t - last_own)
+				last_own = t
+			for m: Array in ms: mobs[[r, m[0]]] = [r.x * 512.0 + m[2].x, r.y * 512.0 + m[2].z, m[1]]
+			for p: Array in ps: seen[p[0]] = [r.x * 512.0 + p[1].x, r.y * 512.0 + p[1].z])
+	func _process(dt: float) -> void:
+		if s.pid == 0: return
+		if goal != null:
+			var d := Vector2(goal[0] - x, goal[1] - z)
+			var step := minf(d.length(), speed * dt)
+			if step > 0.001:
+				d = d.normalized() * step
+				x += d.x; z += d.y
+			y = w.height(x, z) + 0.1
+		s.update(x, y, z, 0.0, 1)
+	func inv(k: String) -> int:
+		return s.me.get("inv", {}).get(k, 0)
+
+func bot(nm: String, tok := "") -> Bot:
+	var b := Bot.new()
+	b.w = w
+	b.name = nm
+	root.add_child(b)
+	b.s.start("127.0.0.1:%d" % port, nm, tok if tok else ("token-of-" + nm).sha256_text())
+	return b
+
+func until(f: Callable, secs: float) -> bool:
+	var end := Time.get_ticks_msec() + int(secs * 1000)
+	while Time.get_ticks_msec() < end:
+		if f.call(): return true
+		await process_frame
+	return f.call()
+
+func act(b: Bot, name_: String, args: Array) -> Array:
+	var out := []
+	b.s.act(name_, args, func(ok: bool, t: String) -> void: out.append(ok); out.append(t))
+	await until(func() -> bool: return out.size() > 0, 8)
+	return out if out else [false, "timeout"]
+
+func go(b: Bot, x: float, z: float, secs: float) -> bool:
+	b.goal = [x, z]
+	return await until(func() -> bool: return Vector2(b.x - x, b.z - z).length() < 0.05, secs)
+
+func tele(b: Bot) -> void:
+	b.goal = null
+
+## First node of a kind whose chunk lies in region r, near (x, z).
+func find_node(r: Vector2i, x: float, z: float, kinds: Array, reach := 400.0) -> Dictionary:
+	var best := {}
+	var c := Vector2i(floori(x / 64), floori(z / 64))
+	for dz in range(-5, 6):
+		for dx in range(-5, 6):
+			for n: Dictionary in w.nodes(c.x + dx, c.y + dz):
+				var d := Vector2(n.x - x, n.z - z).length()
+				if n.kind in kinds and d < reach and Cfg.region_of(n.x, n.z) == r:
+					reach = d
+					best = n
+					best["key"] = "%d,%d,%d" % [c.x + dx, c.y + dz, n.i]
+	return best
+
+func harvest(b: Bot, n: Dictionary, hits: int) -> void:
+	var r := Cfg.region_of(n.x, n.z)
+	for i in hits:
+		await act(b, "hit", ["node", r.x, r.y, n.key])
+		await create_timer(0.34).timeout
+
+func _run() -> void:
+	var args := Args.parse()
+	port = int(Args.one(args, "port", "17700"))
+	dir = OS.get_cache_dir().path_join("ogame-e2e-%d" % port)
+	_wipe(dir)
+	match Args.one(args, "case", "travel"):
+		"travel": await _travel()
+		"build": await _build()
+		"quest": await _quest()
+	check(await until(func() -> bool: return not OS.is_process_running(coord), 25), "the world shuts down cleanly when empty")
+	print("%s (%d failures)" % ["FAILED" if fails else "ALL PASSED", fails])
+	_wipe(dir)
+	quit(1 if fails else 0)
+
+func leave(bots: Array) -> void:
+	for q: Bot in bots:
+		q.s.stop()
+		q.queue_free()
+
+func landed(b: Bot) -> bool:
+	return await until(func() -> bool: return b.s.owner_region != null and b.s.me.size() > 0 and b.s.regions.has(b.s.owner_region) and b.s.regions[b.s.owner_region].open, 15)
+
+func _travel() -> void:
+	boot()
+	var a := bot("Asha")
+	check(await landed(a), "a new player lands in a region started on demand")
+	check(a.inv("glider") == 1 and Vector2(a.x - 256, a.z - 256).length() < 10, "starts at Dawnrest with a paraglider")
+	var thief := bot("asha", "some-other-token-entirely")
+	check(await until(func() -> bool: return thief.refused != "", 5), "a taken name is refused: " + thief.refused)
+	thief.queue_free()
+	var b := bot("Bram")
+	check(await until(func() -> bool: return b.s.me.size() > 0 and a.seen.has(b.s.pid), 10), "players see each other")
+	var line := _dry_line()
+	b.goal = [470.0, line + 4.0]
+	var tree := find_node(Vector2i.ZERO, a.x, a.z, ["oak", "maple", "pine"])
+	await go(a, tree.x + 1.5, tree.z, 30)
+	await harvest(a, tree, 8)
+	await until(func() -> bool: return a.inv("wood") >= 24, 2)
+	check(a.inv("wood") == 24, "felling a tree gives 24 wood (%d)" % a.inv("wood"))
+	check(await until(func() -> bool: return b.s.regions[Vector2i.ZERO].gone.has(tree.key), 2), "the other player sees it fall")
+	check(not (await act(a, "hit", ["node", 0, 0, tree.key]))[0], "a felled tree gives nothing")
+
+	# cross the border, B watching A all the way
+	await go(a, 480, line, 40)
+	check(await until(func() -> bool: return a.s.regions.size() >= 2 and a.s.regions.values().all(func(g: Dictionary) -> bool: return g.open), 10), "the next region is linked before the border")
+	a.worst_gap = 0
+	a.corrections = 0
+	var before: Dictionary = a.s.me.inv.duplicate()
+	var hand0: int = a.s.stats.handoffs
+	await go(a, 550, line, 40)
+	check(a.s.owner_region == Vector2i(1, 0) and a.s.stats.handoffs == hand0 + 1, "crossing hands the player to region (1, 0)")
+	check(a.worst_gap < 400 and a.corrections == 0, "no pause or rubber-banding (longest gap %d ms, %d corrections)" % [a.worst_gap, a.corrections])
+	check(a.s.me.inv == before, "inventory is intact")
+	check(await until(func() -> bool: return b.seen.has(a.s.pid) and absf(b.seen[a.s.pid][0] - 550.0) < 2.0, 3), "a player on the other side still sees them")
+	hand0 = a.s.stats.handoffs
+	for i in 3:
+		await go(a, 500, line, 20)
+		await go(a, 524, line, 20)
+	await create_timer(0.5).timeout
+	check(a.s.stats.handoffs == hand0 + 6 and a.corrections == 0 and a.s.me.inv == before, "six quick crossings, nothing lost or duplicated (%d, %d corrections)" % [a.s.stats.handoffs - hand0, a.corrections])
+
+	# reach over the border: owned by one server, target on another
+	var spot := {}
+	for cz in range(0, 8):
+		for n: Dictionary in w.nodes(8, cz):
+			if n.x < 516.5 and n.kind != "ore" and n.kind != "cactus" and w.height(n.x - 4.0, n.z) > 0.5 and (not spot or n.x < spot.x):
+				spot = n
+				spot["key"] = "8,%d,%d" % [cz, n.i]
+	await go(a, 500, spot.z, 60)
+	await go(a, 511.0, spot.z, 20)
+	await create_timer(0.3).timeout
+	var item: String = Items.NODES[spot.kind].drop.keys()[0]
+	var had := a.inv(item)
+	var r := await act(a, "hit", ["node", 1, 0, spot.key])
+	await until(func() -> bool: return a.inv(item) > had, 2)
+	check(a.s.owner_region == Vector2i.ZERO and r[0] and a.inv(item) > had, "standing in (0,0), harvests a %s in (1,0)" % spot.kind)
+	# a cheater's jump is refused
+	a.goal = null
+	a.x -= 200.0
+	check(await until(func() -> bool: return a.corrections > 0 and a.x > 505, 3), "an impossible 200 m leap is put back")
+	leave([a, b])
+
+func _build() -> void:
+	kit = {"wood": 300, "stone": 300, "fiber": 10}
+	boot()
+	var a := bot("Asha")
+	var b := bot("Bram")
+	await landed(a)
+	await landed(b)
+	a.s.say("/found Tidewardens")
+	await until(func() -> bool: return a.s.alliance != "", 4)
+	await create_timer(0.5).timeout
+	a.s.say("/invite Bram")
+	check(await until(func() -> bool: return b.log.any(func(l: String) -> bool: return "/join" in l), 4), "alliance invitation arrives")
+	# the flattest dry cell, clear of landmarks
+	var cell := Vector2i.ZERO
+	var flat := 1e9
+	for gz in range(6, 122, 2):
+		for gx in range(6, 122, 2):
+			var x := gx * 4.0 + 2.0
+			var z := gz * 4.0 + 2.0
+			if w.landmarks(Vector2i.ZERO).any(func(l: Dictionary) -> bool: return Vector2(x - l.x, z - l.z).length() < l.r + 12):
+				continue
+			var h := w.height(x, z)
+			var d := absf(w.height(x + 5, z) - h) + absf(w.height(x, z + 6) - h) + Vector2(x - 256, z - 256).length() * 0.004
+			if h > 2.0 and d < flat:
+				flat = d
+				cell = Vector2i(gx, gz)
+	var px := cell.x * 4.0 + 2.0
+	var pz := cell.y * 4.0 + 2.0
+	b.goal = [px, pz + 3.0]
+	await go(a, px, pz + 1, 40)
+	await until(func() -> bool: return Vector2(b.x - px, b.z - pz).length() < 4, 40)
+	await create_timer(0.3).timeout
+	var y := ceili(w.height(px, pz) * 2.0) + 1
+	var r := await act(a, "build", ["wall", cell.x, cell.y, 0, y])
+	check(not r[0], "a floating wall is refused: " + r[1])
+	r = await act(a, "build", ["totem", px + 1.0, w.height(px + 1.0, pz + 5.0), pz + 5.0, 0.0])
+	check(r[0], "claims land with a totem " + r[1])
+	await until(func() -> bool: return a.inv("wood") == 280, 2)
+	check(a.inv("wood") == 280, "refused builds are refunded, accepted ones charged (%d wood)" % a.inv("wood"))
+	r = await act(a, "build", ["foundation", cell.x, cell.y, 0, y])
+	var r2 := await act(a, "build", ["wall", cell.x, cell.y, 0, y])
+	var r3 := await act(a, "build", ["floor", cell.x, cell.y, 0, y + 6])
+	check(r[0] and r2[0] and r3[0], "foundation, wall and floor %s%s%s" % [r[1], r2[1], r3[1]])
+	r = await act(a, "craft", [0])
+	await act(a, "hold", ["axe"])
+	check(r[0] and await until(func() -> bool: return a.inv("axe") == 1 and a.s.me.held == "axe", 2), "crafts and holds an axe")
+	r = await act(b, "build", ["foundation", cell.x + 1, cell.y, 0, y])
+	check(not r[0], "a stranger can't build on claimed land: " + r[1])
+	b.s.say("/join Tidewardens")
+	await until(func() -> bool: return b.s.alliance == "Tidewardens", 3)
+	await create_timer(0.3).timeout
+	r = await act(b, "build", ["foundation", cell.x + 1, cell.y, 0, y])
+	check(r[0], "an ally can " + r[1])
+	r = await act(b, "build", ["chest", px + 4.0, y * 0.5, pz, 0.0])
+	var g: Dictionary = b.s.regions[Vector2i.ZERO]
+	await until(func() -> bool: return g.structs.values().any(func(s: Dictionary) -> bool: return s.t == "chest"), 2)
+	var box := ""
+	for id: String in g.structs:
+		if g.structs[id].t == "chest": box = id
+	await act(b, "stash", [0, 0, box, "stone", 40])
+	await until(func() -> bool: return b.inv("stone") == 260, 2)
+	r = await act(a, "stash", [0, 0, box, "stone", -999])
+	await until(func() -> bool: return a.inv("stone") == 317, 2)
+	check(r[0] and b.inv("stone") == 260 and a.inv("stone") == 317, "allies share a chest, and items only move (%d + %d)" % [b.inv("stone"), a.inv("stone")])
+	var n0: int = a.s.regions[Vector2i.ZERO].structs.size()
+	r = await act(a, "demolish", [0, 0, Building.key("wall", cell.x, cell.y, 0, y)])
+	await until(func() -> bool: return a.s.regions[Vector2i.ZERO].structs.size() == n0 - 2, 2)
+	check(r[0] and a.s.regions[Vector2i.ZERO].structs.size() == n0 - 2, "pulling out the wall drops the floor it held")
+
+	# kill the server under the players
+	await create_timer(5.5).timeout
+	var ep: int = b.s.epoch
+	var pre: Dictionary = b.s.me.inv.duplicate()
+	OS.execute("pkill", ["-9", "-f", "--", "--region 0 0 --port [0-9]+ --coord %d " % (port + 1)])
+	check(await until(func() -> bool: return b.s.epoch > ep, 10) and await landed(b), "a crashed region restarts and takes its players back")
+	check(b.s.me.inv == pre and b.s.regions[Vector2i.ZERO].structs.size() == n0 - 2, "their items and buildings survive")
+	await landed(a)
+	var inv: Dictionary = a.s.me.inv.duplicate()
+	var last := [a.x, a.z]
+	leave([a, b])
+	await until(func() -> bool: return not OS.is_process_running(coord), 25)
+	boot()
+	a = bot("Asha")
+	await landed(a)
+	await create_timer(0.3).timeout
+	check(a.s.me.get("inv") == inv and Vector2(a.x - last[0], a.z - last[1]).length() < 3 and a.s.alliance == "Tidewardens", "after a restart: same items, place and alliance")
+	check(a.s.regions[Vector2i.ZERO].structs.size() == n0 - 2, "after a restart: buildings still stand")
+	leave([a])
+
+func _quest() -> void:
+	boot()
+	var a := bot("Asha")
+	await landed(a)
+	var lm := {}
+	var tower := {}
+	for l: Dictionary in w.landmarks(Vector2i.ZERO):
+		if l.type == "vault": lm = l
+		if l.type == "tower": tower = l
+	var d := LandmarkGen.build(lm)
+	var touch := func(i: int) -> Array:
+		var p: Vector3 = d.elems[i].p
+		await go(a, lm.x + p.x + 1.0, lm.z + p.z, 60)
+		await create_timer(0.12).timeout
+		return await act(a, "use", [0, 0, lm.q, i])
+	var chest := -1
+	for i in d.elems.size():
+		if d.elems[i].type == "chest" and d.elems[i].loot == "vault": chest = i
+	var r: Array = await touch.call(chest)
+	check(not r[0] and r[1] == "Sealed", "the vault chest is sealed until the puzzles are solved, even to someone who got inside")
+	for g in d.puzzles.size():
+		var pz: Dictionary = d.puzzles[g]
+		var es := range(d.elems.size()).filter(func(i: int) -> bool: return d.elems[i].puz == g)
+		match pz.type:
+			"seq":
+				for k: int in pz.answer: r = await touch.call(es[k])
+			"lights":
+				for combo in 512:
+					var bits: int = pz.start
+					for i in 9:
+						if combo >> i & 1: bits = LandmarkGen.press_lights(bits, i)
+					if bits == 0x1FF:
+						for i in 9:
+							if combo >> i & 1: r = await touch.call(es[i])
+						break
+			"statues":
+				for i in 3:
+					for t in posmod(pz.answer[i] - pz.start[i], 4): r = await touch.call(es[i])
+		check(r[1] == "Something opens", "puzzle %d (%s) opens its gate" % [g + 1, pz.type])
+	r = await touch.call(chest)
+	await until(func() -> bool: return a.inv("core") == 1, 2)
+	check(r[0] and a.inv("core") == 1, "the vault gives an ancient core")
+	check(not (await touch.call(chest))[0], "but only once")
+	await act(a, "eat", ["core"])
+	check(await until(func() -> bool: return a.s.me.max_hp == 120.0 and a.s.me.stam == 120.0, 2), "the core adds a heart and stamina")
+	# climb a tower, then travel back to it from the next region
+	var e: Dictionary = LandmarkGen.build(tower).elems[0]
+	await go(a, tower.x + e.p.x, tower.z + e.p.z + 1, 60)
+	a.goal = null
+	var top: float = tower.y + e.p.y
+	await until(func() -> bool: a.y = minf(a.y + 0.06, top); return a.y >= top, 20)
+	await create_timer(0.3).timeout
+	r = await act(a, "use", [0, 0, tower.q, 0])
+	check(r[0] and await until(func() -> bool: return a.s.me.towers.size() == 1, 2), "climbs a tower and wakes it: " + r[1])
+	await go(a, tower.x, -40.0, 60)
+	await until(func() -> bool: return a.s.owner_region == Vector2i(0, -1), 3)
+	r = await act(a, "travel", [0, 0])
+	check(await until(func() -> bool: return a.s.owner_region == Vector2i.ZERO and Vector2(a.x - tower.x, a.z - tower.z).length() < 5 and a.y > top - 1, 5), "fast travel lands on the tower, on another server")
+	# death drops a pack, and it can be recovered
+	a.goal = null
+	await create_timer(0.3).timeout
+	var shards := a.inv("shard")
+	await act(a, "fall", [500.0])
+	await until(func() -> bool: return a.s.me.dead, 2)
+	check(shards > 0 and a.inv("shard") == 0 and a.inv("glider") == 1, "death drops belongings but keeps the paraglider")
+	a.s.act("respawn", [])
+	check(await until(func() -> bool: return not a.s.me.dead and Vector2(a.x - 256, a.z - 256).length() < 5, 3), "respawns at Dawnrest")
+	var pack := ""
+	var g0: Dictionary = a.s.regions[Vector2i.ZERO].structs
+	for id: String in g0:
+		if g0[id].t == "pack": pack = id
+	await go(a, g0[pack].x, g0[pack].z, 60)
+	a.goal = null
+	await until(func() -> bool: a.y = minf(a.y + 0.06, top); return a.y >= top, 20)
+	await create_timer(0.3).timeout
+	await act(a, "stash", [0, 0, pack, "shard", -99])
+	check(await until(func() -> bool: return a.inv("shard") == shards, 2), "and gets the pack back")
+	leave([a])
+
+## A z where the walk from x=430 to 610 stays on land.
+func _dry_line() -> float:
+	for z in range(200, 330, 5):
+		var ok := true
+		for x in range(430, 615, 5):
+			ok = ok and w.height(x, z) > 0.5
+		if ok: return z
+	return 256.0
+
+func _wipe(d: String) -> void:
+	if not DirAccess.dir_exists_absolute(d): return
+	for f in DirAccess.get_files_at(d): DirAccess.remove_absolute(d.path_join(f))
+	for s in DirAccess.get_directories_at(d): _wipe(d.path_join(s))
+	DirAccess.remove_absolute(d)

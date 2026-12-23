@@ -1,0 +1,21 @@
+#!/bin/bash
+# Runs every test side by side. Usage: GODOT=/path/to/godot tests/run.sh
+cd "$(dirname "$0")/.."
+G="${GODOT:-godot}"
+"$G" --headless --path . --import >/dev/null 2>&1
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+run() { timeout 150 "$G" --headless --path . -s "$2" -- "${@:3}" >"$T/$1" 2>&1; echo $? >"$T/$1.code"; }
+run unit tests/unit.gd &
+run travel tests/e2e.gd --case travel --port 17700 &
+run build tests/e2e.gd --case build --port 18300 &
+run quest tests/e2e.gd --case quest --port 18900 &
+run play tests/play.gd --port 20000 &
+XDG_DATA_HOME="$T/home" run host tests/host.gd &
+wait
+bad=0
+for t in unit travel build quest play host; do
+	echo "== $t"
+	grep -E '^(ok|FAIL|ALL|FAILED|      )|ERROR|^ +at:' "$T/$t"
+	[ "$(cat "$T/$t.code")" = 0 ] || { bad=1; echo "!! $t exited with $(cat "$T/$t.code")"; }
+done
+exit $bad

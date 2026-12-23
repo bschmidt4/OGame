@@ -1,0 +1,141 @@
+extends SceneTree
+## gd --headless --path . -s tests/unit.gd
+
+var fails := 0
+
+func check(ok: bool, what: String) -> void:
+	if not ok:
+		fails += 1
+		printerr("FAIL  ", what)
+	else:
+		print("ok    ", what)
+
+func _init() -> void:
+	var w := WorldGen.new()
+	var w2 := WorldGen.new()
+	# grid and point sampling agree, near and very far from the origin
+	for o: float in [0.0, -5120.0, 3.0e9]:
+		var g := w.height_grid(o, o, 8.0, 65)
+		var worst := 0.0
+		for i in range(0, 65 * 65, 37):
+			worst = maxf(worst, absf(g[i] - w2.height(o + (i % 65) * 8.0, o + (i / 65) * 8.0)))
+		check(worst < 0.01, "grid matches point height at %s (worst %.5f)" % [o, worst])
+	# neighbouring regions agree along their shared border
+	var step := 0.0
+	for i in 400:
+		step = maxf(step, absf(w.height(512.0 - 0.001, i * 7.0) - w.height(512.0, i * 7.0)))
+	check(step < 0.05, "no seam at a region border (%.4f)" % step)
+	var land := 0
+	var b := {}
+	var lo := 1e9
+	var hi := -1e9
+	for i in 3000:
+		var x := (w.rand01(i, 0, 5) - 0.5) * 60000
+		var z := (w.rand01(i, 1, 5) - 0.5) * 60000
+		var h := w.height(x, z)
+		lo = minf(lo, h); hi = maxf(hi, h)
+		if h > 0: land += 1; b[w.biome(x, z)] = b.get(w.biome(x, z), 0) + 1
+	print("      land %d%%, height %.0f..%.0f, biomes %s" % [land / 30, lo, hi, b])
+	check(land > 1500 and b.size() == 5, "mostly land, and every biome occurs")
+	check(w.height(256, 256) > 5, "spawn is dry (%.1f)" % w.height(256, 256))
+	_vaults(w)
+	_far(w)
+	_building()
+	for r: Dictionary in Items.RECIPES:
+		if not Items.DEF.has(r.out) or not r.cost.keys().all(func(k: String) -> bool: return Items.DEF.has(k)):
+			check(false, "recipe %s uses unknown items" % r.out)
+	var t := Time.get_ticks_usec()
+	for i in 20: w.height_grid(9000 + i * 64, 0, 2.0, 35)
+	print("      chunk heights: %.1f ms" % ((Time.get_ticks_usec() - t) / 20000.0))
+	t = Time.get_ticks_usec()
+	for i in 20: w.nodes(200 + i, 0)
+	print("      chunk nodes: %.1f ms" % ((Time.get_ticks_usec() - t) / 20000.0))
+	print("%s (%d failures)" % ["FAILED" if fails else "ALL PASSED", fails])
+	quit(1 if fails else 0)
+
+## Plays every vault: walk only through open gates, and solve with what was reachable so far.
+func _vaults(w: WorldGen) -> void:
+	var types := {}
+	var seen := 0
+	var bad := 0
+	for rx in range(-14, 14):
+		for rz in range(-14, 14):
+			for lm: Dictionary in w.landmarks(Vector2i(rx, rz)):
+				types[lm.type] = types.get(lm.type, 0) + 1
+				if Cfg.outside(Vector2i(rx, rz), lm.x - lm.r - 30, lm.z - lm.r - 30) > 0 or Cfg.outside(Vector2i(rx, rz), lm.x + lm.r + 30, lm.z + lm.r + 30) > 0:
+					bad += 1
+				var d := LandmarkGen.build(lm)
+				var st := LandmarkGen.init_state(d)
+				if lm.type == "stones":
+					bad += 0 if _solve(d, st, 0) else 1
+				if lm.type != "vault":
+					continue
+				seen += 1
+				var p: Dictionary = d.plan
+				for g in p.gates.size():
+					var reach := _reach(p, st)
+					if not reach.has(p.puzzle_rooms[g]) or not reach.has(p.clue_rooms[g]) or reach.has(p.vault) or not _solve(d, st, g):
+						bad += 1
+				if not _reach(p, st).has(p.vault) or _reach(p, st).size() != p.n * p.n:
+					bad += 1
+	print("      landmarks ", types)
+	check(bad == 0 and seen > 50, "%d vaults solvable in order, none skippable, all inside one region (%d bad)" % [seen, bad])
+
+func _reach(p: Dictionary, st: Dictionary) -> Dictionary:
+	var shut := {}
+	for g in p.gates.size():
+		if not st.puz[g].done:
+			shut[LandmarkGen.edge_key(p.gates[g][0], p.gates[g][1])] = true
+	var seen := {p.entrance: true}
+	var todo := [p.entrance]
+	while todo:
+		var c: Vector2i = todo.pop_back()
+		for v in LandmarkGen.DIRS:
+			var k := LandmarkGen.edge_key(c, c + v)
+			if p.edges.has(k) and not shut.has(k) and not seen.has(c + v):
+				seen[c + v] = true
+				todo.append(c + v)
+	return seen
+
+func _solve(d: Dictionary, st: Dictionary, g: int) -> bool:
+	var es: Array = d.elems.filter(func(e: Dictionary) -> bool: return e.puz == g)
+	var pz: Dictionary = d.puzzles[g]
+	if st.puz[g].done or not LandmarkGen.reachable(st, es[0]):
+		return false
+	match pz.type:
+		"seq":
+			LandmarkGen.press(d, st, es[pz.answer[1]])  # a wrong start must not lock it
+			for k: int in pz.answer: LandmarkGen.press(d, st, es[k])
+		"lights":
+			for combo in 512:
+				var bits: int = pz.start
+				for i in 9:
+					if combo >> i & 1: bits = LandmarkGen.press_lights(bits, i)
+				if bits == 0x1FF:
+					for i in 9:
+						if combo >> i & 1: LandmarkGen.press(d, st, es[i])
+					break
+		"statues":
+			for i in 3:
+				while st.puz[g].s[i] != pz.answer[i]: LandmarkGen.press(d, st, es[i])
+	return st.puz[g].done
+
+func _far(w: WorldGen) -> void:
+	# a trillion metres out the ground is still smooth and still generated
+	var o := 1.0e12
+	var jump := 0.0
+	for i in 200:
+		jump = maxf(jump, absf(w.height(o + i * 0.5, o) - w.height(o + i * 0.5 + 0.5, o)))
+	check(jump < 4.0, "terrain is intact 1,000,000,000 km out (max step %.2f)" % jump)
+
+func _building() -> void:
+	var all := {}
+	var put := func(t: String, gx: int, gz: int, e: int, y: int) -> bool:
+		var p := {"t": t, "gx": gx, "gz": gz, "e": e, "y": y}
+		if not Building.supported(all, p, 10.0): return false
+		all[Building.key(t, gx, gz, e, y)] = p
+		return true
+	check(not put.call("wall", 5, 5, 0, 20), "a wall needs a foundation")
+	check(put.call("foundation", 5, 5, 0, 21) and put.call("wall", 5, 5, 0, 21), "foundation then wall")
+	check(put.call("floor", 5, 5, 0, 27) and put.call("roof", 5, 6, 0, 27), "floor on walls, one cell of overhang")
+	check(not put.call("floor", 5, 7, 0, 27), "no second cell of overhang")

@@ -1,0 +1,274 @@
+class_name Player
+extends CharacterBody3D
+## Movement: run, sprint, jump, climb almost anything, glide, swim. All of it spends stamina,
+## and running out leaves you spent until the wheel refills.
+
+signal fell(damage: float)
+signal drowning
+
+const RUN := 5.4
+const SPRINT := 8.6
+const GRAVITY := 21.0
+const JUMP := 8.2
+const CLIMB := 2.5
+const CLIMBABLE := 1
+const SOLID := 3
+
+var avatar := Avatar.new()
+var pivot := Node3D.new()
+var cam := Camera3D.new()
+var yaw := 0.0
+var pitch := -0.18
+var zoom := 5.2
+var mode := Avatar.IDLE   # reported to others as the animation
+var climbing := false
+var gliding := false
+var wall := Vector3.ZERO  # normal of the surface being climbed
+var mantle := 0.0
+var lunge := 0.0
+var stamina := 100.0
+var max_stamina := 100.0
+var spent := false
+var since_use := 0.0
+var facing := 0.0
+var air_time := 0.0
+var fall_speed := 0.0
+var drown_clock := 0.0
+var push_time := 0.0
+var let_go := 0.0
+var has_glider := false
+var frozen := true
+var attack_time := 0.0
+var auto: Variant = null  # scripted input for tests: {move: Vector2, jump, sprint}
+
+func _ready() -> void:
+	collision_layer = 4
+	collision_mask = SOLID
+	floor_max_angle = deg_to_rad(47)
+	floor_snap_length = 0.45
+	var cs := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.32
+	cap.height = 1.7
+	cs.shape = cap
+	cs.position.y = 0.85
+	add_child(cs)
+	add_child(avatar)
+	pivot.top_level = true
+	add_child(pivot)
+	cam.fov = 62
+	cam.near = 0.08
+	cam.far = 2600
+	pivot.add_child(cam)
+	cam.make_current()
+
+func look(rel: Vector2, sens: float) -> void:
+	yaw -= rel.x * sens
+	pitch = clampf(pitch - rel.y * sens, -1.35, 0.95)
+
+func _pressed(a: String) -> bool:
+	return auto.get(a, false) if auto != null else (Input.is_action_pressed(a) and not frozen)
+
+func _just(a: String) -> bool:
+	if auto != null:
+		var v: bool = auto.get(a, false)
+		if v:
+			auto[a] = false
+		return v
+	return Input.is_action_just_pressed(a) and not frozen
+
+func _spend(x: float) -> void:
+	stamina -= x
+	since_use = 0.0
+	if stamina <= 0.0:
+		stamina = 0.0
+		spent = true
+
+func _ray(from: Vector3, dir: Vector3, mask: int) -> Dictionary:
+	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + dir, mask, [get_rid()]))
+
+func step(dt: float) -> void:
+	var move: Vector2 = auto.get("move", Vector2.ZERO) if auto != null else (Vector2.ZERO if frozen else Input.get_vector("left", "right", "forward", "back"))
+	var wish := Basis(Vector3.UP, yaw) * Vector3(move.x, 0, move.y)
+	since_use += dt
+	attack_time = maxf(attack_time - dt, 0.0)
+	let_go = maxf(let_go - dt, 0.0)
+	var in_water := position.y < Cfg.WATER - 1.15
+	if mantle > 0.0:
+		_mantle(dt)
+	elif climbing:
+		_climb(dt, move)
+	elif in_water:
+		_swim(dt, wish)
+	else:
+		_walk(dt, wish)
+	if since_use > 0.7 and (is_on_floor() or in_water and move == Vector2.ZERO) and not climbing:
+		stamina = minf(stamina + dt * (34.0 if not spent else 24.0), max_stamina)
+		if stamina >= max_stamina:
+			spent = false
+	rotation.y = lerp_angle(rotation.y, facing, 1.0 - exp(-dt * 13.0))
+	var sp := velocity.length() if climbing else Vector2(velocity.x, velocity.z).length()
+	avatar.animate(dt, mode, sp)
+
+func _walk(dt: float, wish: Vector3) -> void:
+	var on_floor := is_on_floor()
+	var sprint := _pressed("sprint") and wish.length() > 0.3 and not spent and on_floor
+	var top := RUN
+	if sprint:
+		top = SPRINT
+		_spend(dt * 11.0)
+	if attack_time > 0.0:
+		top *= 0.45
+	var flat := Vector3(velocity.x, 0, velocity.z)
+	if gliding:
+		flat = flat.lerp(wish * 9.2, 1.0 - exp(-dt * 1.8))
+		velocity.y = lerpf(velocity.y, -2.1, 1.0 - exp(-dt * 5.0))
+		_spend(dt * 4.0)
+		if on_floor or spent or _just("jump"):
+			gliding = false
+	else:
+		flat = flat.move_toward(wish * maxf(top, flat.length() if not on_floor else 0.0), dt * (46.0 if on_floor else 11.0))
+		velocity.y -= GRAVITY * dt
+		if on_floor and _just("jump"):
+			velocity.y = JUMP
+			floor_snap_length = 0.0
+		elif not on_floor and air_time > 0.18 and has_glider and not spent and _just("jump"):
+			var below := _ray(position + Vector3.UP * 0.2, Vector3.DOWN * 1.6, SOLID)
+			if not below:
+				gliding = true
+				velocity.y = maxf(velocity.y, -4.0)
+	velocity.x = flat.x
+	velocity.z = flat.z
+	if wish.length() > 0.1:
+		facing = atan2(wish.x, wish.z)
+	fall_speed = maxf(-velocity.y, 0.0)
+	move_and_slide()
+	floor_snap_length = 0.45
+	if is_on_floor():
+		if air_time > 0.2 and fall_speed > 17.0:
+			fell.emit((fall_speed - 17.0) * 6.5)
+		air_time = 0.0
+	else:
+		air_time += dt
+	mode = Avatar.GLIDE if gliding else Avatar.AIR if air_time > 0.16 else Avatar.SPRINT if sprint else Avatar.RUN if flat.length() > 0.6 else Avatar.IDLE
+	# pushing into something steep starts a climb
+	if wish.length() > 0.4 and not spent and let_go <= 0.0:
+		var dir := wish.normalized()
+		var hit := _ray(position + Vector3.UP * 0.95, dir * 0.75, SOLID)
+		if hit and hit.normal.y < 0.68 and hit.normal.y > -0.35 and hit.collider.collision_layer & CLIMBABLE and dir.dot(-hit.normal) > 0.35:
+			push_time += dt
+			if push_time > (0.0 if air_time > 0.05 else 0.14):
+				climbing = true
+				gliding = false
+				wall = hit.normal
+				velocity = Vector3.ZERO
+				air_time = 0.0
+				push_time = 0.0
+		else:
+			push_time = 0.0
+	else:
+		push_time = 0.0
+
+func _climb(dt: float, move: Vector2) -> void:
+	mode = Avatar.CLIMB
+	if _just("drop") or spent:
+		_release()
+		return
+	var into := -wall
+	var hit := _ray(position + Vector3.UP * 0.95 + wall * 0.35, into * 1.5, SOLID)
+	if not hit:
+		hit = _ray(position + Vector3.UP * 0.35 + wall * 0.35, into * 1.5, SOLID)
+		if hit and move.y < 0.1:
+			_start_mantle()  # hands are over the edge, feet are not
+			return
+	if not hit or not hit.collider.collision_layer & CLIMBABLE:
+		_release()
+		return
+	wall = wall.slerp(hit.normal, 1.0 - exp(-dt * 12.0)).normalized() if wall.dot(hit.normal) < 0.999 else hit.normal
+	if wall.y > 0.72:  # it levelled out: stand up
+		climbing = false
+		return
+	var side := Vector3.UP.cross(wall).normalized()
+	var up := wall.cross(side).normalized()
+	var v := side * move.x + up * -move.y
+	if lunge > 0.0:
+		lunge -= dt
+		v = v.normalized() * 2.6 if v.length() > 0.1 else up * 2.6
+	elif _just("jump"):
+		if move.y > 0.5:  # kick away from the wall
+			velocity = wall * 5.0 + Vector3.UP * 5.0
+			climbing = false
+			let_go = 0.35
+			return
+		lunge = 0.32
+		_spend(17.0)
+	velocity = v * CLIMB
+	if move.length() > 0.1 and lunge <= 0.0:
+		_spend(dt * 6.5)
+	since_use = 0.0
+	# stay pressed against the surface
+	var gap: float = (position + Vector3.UP * 0.95 - hit.position).dot(wall)
+	velocity += wall * (0.42 - gap) * 9.0
+	facing = atan2(into.x, into.z)
+	move_and_slide()
+	if is_on_floor() and move.y > 0.1:
+		climbing = false
+	elif move.y < -0.1 and not _ray(position + Vector3.UP * 1.75 + wall * 0.3, into * 1.6, SOLID) and not _ray(position + Vector3.UP * 1.2 + wall * 0.3, into * 1.2, SOLID):
+		_start_mantle()
+
+func _release() -> void:
+	climbing = false
+	let_go = 0.4
+	velocity = wall * 1.5
+
+func _start_mantle() -> void:
+	climbing = false
+	mantle = 0.62
+
+func _mantle(dt: float) -> void:
+	mode = Avatar.CLIMB
+	mantle -= dt
+	var into := Vector3(-wall.x, 0, -wall.z).normalized()
+	velocity = Vector3.UP * 4.2 if mantle > 0.28 else into * 3.6 + Vector3.UP * 0.8
+	move_and_slide()
+	if mantle <= 0.0 or (mantle < 0.24 and is_on_floor()):
+		mantle = 0.0
+		velocity = into * 1.5
+
+func _swim(dt: float, wish: Vector3) -> void:
+	mode = Avatar.SWIM
+	gliding = false
+	air_time = 0.0
+	var fast := _pressed("sprint") and not spent
+	var flat := Vector3(velocity.x, 0, velocity.z).lerp(wish * (4.6 if fast else 2.9), 1.0 - exp(-dt * 4.0))
+	velocity = Vector3(flat.x, (Cfg.WATER - 1.32 - position.y) * 5.0, flat.z)
+	if spent:
+		velocity *= 0.4
+		drown_clock += dt
+		if drown_clock > 1.6:
+			drown_clock = 0.0
+			drowning.emit()
+	elif wish.length() > 0.1:
+		_spend(dt * (8.0 if fast else 3.2))
+	if wish.length() > 0.1:
+		facing = atan2(wish.x, wish.z)
+	move_and_slide()
+	# climb out where the shore is steep
+	if wish.length() > 0.4 and not spent:
+		var hit := _ray(position + Vector3.UP * 1.2, wish.normalized() * 0.8, CLIMBABLE)
+		if hit and hit.normal.y < 0.68:
+			climbing = true
+			wall = hit.normal
+
+func update_camera(dt: float) -> void:
+	var target := position + Vector3.UP * (1.45 if mode != Avatar.SWIM else 1.7)
+	pivot.position = target if pivot.position.distance_to(target) > 8.0 else pivot.position.lerp(target, 1.0 - exp(-dt * 18.0))
+	pivot.rotation = Vector3(pitch, yaw, 0)
+	var want := zoom + (2.2 if mode == Avatar.GLIDE else 0.6 if mode == Avatar.SPRINT else 0.0)
+	var back := pivot.basis.z
+	var hit := _ray(pivot.position, back * (want + 0.3), SOLID)
+	if hit:
+		want = maxf(pivot.position.distance_to(hit.position) - 0.3, 0.5)
+	cam.position.z = want if want < cam.position.z else lerpf(cam.position.z, want, 1.0 - exp(-dt * 5.0))
+	cam.fov = lerpf(cam.fov, 70.0 if mode in [Avatar.SPRINT, Avatar.GLIDE] else 62.0, 1.0 - exp(-dt * 4.0))
+	avatar.visible = cam.position.z > 0.9

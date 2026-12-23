@@ -1,0 +1,97 @@
+class_name Items
+## Every item, recipe, harvest table and loot table.
+
+const DEF := {
+	"wood": {"name": "Wood"}, "stone": {"name": "Stone"}, "fiber": {"name": "Flax fibre"},
+	"hide": {"name": "Hide"}, "iron_ore": {"name": "Iron ore"}, "iron": {"name": "Iron ingot"},
+	"shard": {"name": "Ancient shard"},
+	"core": {"name": "Ancient core", "use": "core", "tip": "Absorb: +1 heart and +20 stamina"},
+	"berry": {"name": "Sunberries", "food": 8, "heal": 4}, "mushroom": {"name": "Mosscap", "food": 6, "heal": 8},
+	"raw_meat": {"name": "Raw meat", "food": 6}, "meat": {"name": "Seared meat", "food": 35, "heal": 20},
+	"stew": {"name": "Hearty stew", "food": 60, "heal": 60, "warm": 300},
+	"axe": {"name": "Stone axe", "chop": 2, "dmg": 9, "dur": 80}, "pick": {"name": "Stone pick", "mine": 2, "dmg": 8, "dur": 80},
+	"sword": {"name": "Flint sword", "dmg": 16, "dur": 60}, "torch": {"name": "Torch", "dmg": 5, "dur": 200, "light": true},
+	"iron_axe": {"name": "Iron axe", "chop": 4, "dmg": 14, "dur": 240}, "iron_pick": {"name": "Iron pick", "mine": 4, "dmg": 12, "dur": 240},
+	"iron_sword": {"name": "Iron sword", "dmg": 28, "dur": 180}, "ancient_blade": {"name": "Ancient blade", "dmg": 45, "dur": 260, "light": true},
+	"glider": {"name": "Paraglider", "tip": "Hold: press Space in the air"},
+	"cloak": {"name": "Warm cloak", "tip": "Carried: keeps out the cold"},
+}
+
+const START := {"torch": 1, "berry": 5, "glider": 1}
+
+const RECIPES := [
+	{"out": "axe", "n": 1, "cost": {"wood": 5, "stone": 3}},
+	{"out": "pick", "n": 1, "cost": {"wood": 5, "stone": 5}},
+	{"out": "sword", "n": 1, "cost": {"wood": 4, "stone": 8, "fiber": 2}},
+	{"out": "torch", "n": 1, "cost": {"wood": 3, "fiber": 1}},
+	{"out": "glider", "n": 1, "cost": {"wood": 12, "fiber": 10}},
+	{"out": "cloak", "n": 1, "cost": {"hide": 5, "fiber": 8}, "at": "workbench"},
+	{"out": "meat", "n": 1, "cost": {"raw_meat": 1}, "at": "campfire"},
+	{"out": "stew", "n": 1, "cost": {"raw_meat": 1, "mushroom": 2, "berry": 2}, "at": "campfire"},
+	{"out": "iron", "n": 1, "cost": {"iron_ore": 2, "wood": 2}, "at": "furnace"},
+	{"out": "iron_axe", "n": 1, "cost": {"wood": 8, "iron": 4}, "at": "workbench"},
+	{"out": "iron_pick", "n": 1, "cost": {"wood": 8, "iron": 4}, "at": "workbench"},
+	{"out": "iron_sword", "n": 1, "cost": {"wood": 4, "iron": 6, "hide": 2}, "at": "workbench"},
+	{"out": "ancient_blade", "n": 1, "cost": {"iron": 8, "shard": 6}, "at": "workbench"},
+]
+
+## Harvest nodes: hits needed, tool that helps, drops per hit, seconds until regrowth.
+const NODES := {
+	"oak": {"hp": 8, "tool": "chop", "drop": {"wood": 3}, "back": 900}, "pine": {"hp": 8, "tool": "chop", "drop": {"wood": 3}, "back": 900},
+	"maple": {"hp": 8, "tool": "chop", "drop": {"wood": 3}, "back": 900}, "cactus": {"hp": 4, "tool": "chop", "drop": {"fiber": 2}, "back": 900},
+	"rock": {"hp": 8, "tool": "mine", "drop": {"stone": 3}, "back": 1200},
+	"ore": {"hp": 10, "tool": "mine", "drop": {"iron_ore": 1, "stone": 1}, "back": 1800, "must": true},
+	"berry": {"hp": 1, "drop": {"berry": 4}, "back": 600}, "mushroom": {"hp": 1, "drop": {"mushroom": 2}, "back": 600},
+	"flax": {"hp": 1, "drop": {"fiber": 3}, "back": 600},
+}
+
+const MOBS := {
+	"deer": {"name": "Deer", "hp": 30, "speed": 7.0, "dmg": 0, "aggro": 0.0, "drop": {"raw_meat": 2, "hide": 1}},
+	"boar": {"name": "Boar", "hp": 40, "speed": 5.0, "dmg": 9, "aggro": 7.0, "drop": {"raw_meat": 2, "hide": 1}},
+	"wolf": {"name": "Wolf", "hp": 45, "speed": 6.4, "dmg": 12, "aggro": 20.0, "drop": {"raw_meat": 1, "hide": 2}},
+	"grub": {"name": "Grubkin", "hp": 50, "speed": 4.6, "dmg": 11, "aggro": 16.0, "drop": {"fiber": 2, "hide": 1}},
+	"brute": {"name": "Grubkin brute", "hp": 130, "speed": 3.8, "dmg": 24, "aggro": 18.0, "drop": {"iron_ore": 4, "hide": 2}},
+	"sentinel": {"name": "Vault sentinel", "hp": 90, "speed": 3.6, "dmg": 18, "aggro": 6.0, "drop": {"shard": 1, "iron_ore": 2}},
+}
+
+const LOOT := {
+	"small": {"shard": 1, "iron_ore": 4, "berry": 5}, "ruins": {"iron_ore": 6, "fiber": 8, "stew": 1},
+	"stones": {"shard": 2, "iron": 3}, "camp": {"iron": 4, "meat": 3, "hide": 3}, "vault": {"core": 1, "shard": 4, "iron": 5},
+}
+
+## Buildable pieces. "deploy" pieces stand freely; the rest snap to the grid.
+const BUILD := {
+	"foundation": {"name": "Foundation", "cost": {"wood": 6}, "hp": 250}, "wall": {"name": "Wall", "cost": {"wood": 4}, "hp": 180},
+	"doorway": {"name": "Doorway", "cost": {"wood": 4}, "hp": 180}, "window": {"name": "Window", "cost": {"wood": 4}, "hp": 180},
+	"floor": {"name": "Floor", "cost": {"wood": 4}, "hp": 150}, "stairs": {"name": "Stairs", "cost": {"wood": 5}, "hp": 150},
+	"roof": {"name": "Roof", "cost": {"wood": 4, "fiber": 2}, "hp": 150},
+	"campfire": {"name": "Campfire", "cost": {"wood": 6, "stone": 4}, "hp": 60, "deploy": true},
+	"workbench": {"name": "Workbench", "cost": {"wood": 15, "stone": 4}, "hp": 120, "deploy": true},
+	"furnace": {"name": "Furnace", "cost": {"stone": 25}, "hp": 250, "deploy": true},
+	"chest": {"name": "Storage chest", "cost": {"wood": 12, "fiber": 4}, "hp": 120, "deploy": true},
+	"bed": {"name": "Bedroll", "cost": {"hide": 2, "fiber": 6}, "hp": 60, "deploy": true},
+	"totem": {"name": "Claim totem", "cost": {"wood": 20, "stone": 20}, "hp": 400, "deploy": true},
+}
+const GRID := ["foundation", "wall", "doorway", "window", "floor", "stairs", "roof"]
+
+static func has(inv: Dictionary, cost: Dictionary) -> bool:
+	for k: String in cost:
+		if inv.get(k, 0) < cost[k]:
+			return false
+	return true
+
+static func take(inv: Dictionary, cost: Dictionary) -> void:
+	for k: String in cost:
+		inv[k] = inv.get(k, 0) - cost[k]
+		if inv[k] <= 0:
+			inv.erase(k)
+
+static func give(inv: Dictionary, gain: Dictionary) -> void:
+	for k: String in gain:
+		inv[k] = mini(inv.get(k, 0) + gain[k], 9999)
+
+static func label(cost: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for k: String in cost:
+		parts.append("%d %s" % [cost[k], DEF[k].name])
+	return ", ".join(parts)

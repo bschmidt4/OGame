@@ -1,0 +1,413 @@
+class_name WorldView
+extends Node3D
+## Draws the world around the player: a terrain quadtree, plants, grass, landmarks and buildings.
+## Positions are 64-bit world metres; scene coordinates are relative to `ox, oz`, which jumps
+## by 1024 m when the player strays, so distance never costs precision.
+
+const ROOT := 512
+const VIEW := 2100.0
+var builds_per_frame := 3  ## finished tiles added per frame, to keep frames smooth
+
+var gen := WorldGen.new()
+var session: Session
+var ox := 0.0
+var oz := 0.0
+var tiles := {}      # Vector3i(x, z, size) -> {node, body, props, x, z, size}
+var jobs := {}       # key -> task id
+var done := []       # finished jobs, filled by worker threads
+var lock := Mutex.new()
+var grass := {}      # Vector2i -> node
+var grass_jobs := {}
+var grass_density := 1.0
+var node_at := {}    # node key -> {tile, kind, index, t}
+var sites := {}      # Vector3i(rx, rz, q) -> Site
+var structs := {}    # "rx,rz/id" -> node
+var content := Node3D.new()
+var water := MeshInstance3D.new()
+var planned := [INF, INF]  # where landmarks were last checked
+var clock := 0.0
+var ground_mat: ShaderMaterial
+
+func _ready() -> void:
+	add_child(content)
+	ground_mat = Meshes.toon("ground", {"paint_amount": 0.34, "rim": 0.0})
+	var p := PlaneMesh.new()
+	p.size = Vector2(VIEW * 2.4, VIEW * 2.4)
+	water.mesh = p
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://client/shaders/water.gdshader")
+	m.set_shader_parameter("paint", Meshes.paint())
+	water.material_override = m
+	water.position.y = Cfg.WATER
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(water)
+	session.region_opened.connect(_region_opened)
+	session.region_closed.connect(_region_closed)
+	session.struct_set.connect(_struct_set)
+	session.struct_gone.connect(_struct_gone)
+	session.node_changed.connect(func(_r: Vector2i, k: String, alive: bool) -> void: _show_node(k, alive))
+	session.site_changed.connect(func(r: Vector2i, q: int, st: Dictionary) -> void:
+		var s: Variant = sites.get(Vector3i(r.x, r.y, q))
+		if s: s.set_state(st))
+
+func to_scene(x: float, y: float, z: float) -> Vector3:
+	return Vector3(x - ox, y, z - oz)
+
+## Moves the origin near (x, z). Returns how far scene coordinates moved.
+func recentre(x: float, z: float) -> Vector3:
+	var nx := roundf(x / 1024.0) * 1024.0
+	var nz := roundf(z / 1024.0) * 1024.0
+	var d := Vector3(ox - nx, 0, oz - nz)
+	ox = nx
+	oz = nz
+	for c: Node3D in content.get_children():
+		c.position += d
+	return d
+
+## True once there is ground to stand on here.
+func solid_at(x: float, z: float) -> bool:
+	if absf(planned[0] - x) + absf(planned[1] - z) > 20.0:  # landmarks not checked here yet
+		return false
+	var k := Vector3i(floori(x / 64.0) * 64, floori(z / 64.0) * 64, 64)
+	return tiles.has(k) and tiles[k].body != null
+
+func progress() -> float:
+	return float(tiles.size()) / maxf(tiles.size() + jobs.size(), 1.0)
+
+func update(x: float, z: float, dt: float) -> void:
+	water.position.x = snappedf(x - ox, 32.0)
+	water.position.z = snappedf(z - oz, 32.0)
+	clock -= dt
+	if clock <= 0.0:
+		clock = 0.25
+		_plan_tiles(x, z)
+		_plan_grass(x, z)
+		_plan_sites(x, z)
+		planned = [x, z]
+	lock.lock()
+	var batch := done.slice(0, builds_per_frame)
+	done = done.slice(builds_per_frame)
+	lock.unlock()
+	for b: Array in batch:
+		if b[0] == "tile":
+			_finish_tile(b[1], b[2])
+		else:
+			_finish_grass(b[1], b[2])
+
+# ---------------------------------------------------------------- terrain
+
+func _plan_tiles(x: float, z: float) -> void:
+	var want := {}
+	var r := int(ceil(VIEW / ROOT))
+	var c := Vector2i(floori(x / ROOT), floori(z / ROOT))
+	for j in range(-r, r + 1):
+		for i in range(-r, r + 1):
+			_split(want, (c.x + i) * ROOT, (c.y + j) * ROOT, ROOT, x, z)
+	var order := want.keys().filter(func(k: Vector3i) -> bool: return not tiles.has(k) and not jobs.has(k))
+	order.sort_custom(func(a: Vector3i, b: Vector3i) -> bool: return _dist(a, x, z) < _dist(b, x, z))
+	for k: Vector3i in order:
+		if jobs.size() >= 24:
+			break
+		jobs[k] = WorkerThreadPool.add_task(func() -> void:
+			var d := TerrainJob.tile(gen, k.x, k.y, k.z)
+			lock.lock()
+			done.append(["tile", k, d])
+			lock.unlock())
+	# an outdated tile stays until everything that replaces it has arrived
+	for k: Vector3i in tiles.keys():
+		if want.has(k):
+			continue
+		var covered := true
+		for q: Vector3i in want:
+			if not tiles.has(q) and q.x < k.x + k.z and k.x < q.x + q.z and q.y < k.y + k.z and k.y < q.y + q.z:
+				covered = false
+				break
+		if covered:
+			_drop_tile(k)
+
+func _dist(k: Vector3i, x: float, z: float) -> float:
+	return Vector2(maxf(absf(x - k.x - k.z * 0.5) - k.z * 0.5, 0.0), maxf(absf(z - k.y - k.z * 0.5) - k.z * 0.5, 0.0)).length()
+
+func _split(want: Dictionary, x0: int, z0: int, size: int, x: float, z: float) -> void:
+	var k := Vector3i(x0, z0, size)
+	var d := _dist(k, x, z)
+	if d > VIEW:
+		return
+	if size > Cfg.CHUNK and d < size * 0.95:
+		var h := size / 2
+		for o: Vector2i in [Vector2i(0, 0), Vector2i(h, 0), Vector2i(0, h), Vector2i(h, h)]:
+			_split(want, x0 + o.x, z0 + o.y, h, x, z)
+	else:
+		want[k] = true
+
+func _finish_tile(k: Vector3i, d: Dictionary) -> void:
+	WorkerThreadPool.wait_for_task_completion(jobs[k])
+	jobs.erase(k)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = d.v
+	arr[Mesh.ARRAY_NORMAL] = d.n
+	arr[Mesh.ARRAY_COLOR] = d.c
+	arr[Mesh.ARRAY_INDEX] = d.i
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	mesh.surface_set_material(0, ground_mat)
+	var n := MeshInstance3D.new()
+	n.mesh = mesh
+	n.position = to_scene(k.x, 0, k.y)
+	if k.z > 128:
+		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	content.add_child(n)
+	var t := {"node": n, "body": null, "keys": []}
+	tiles[k] = t
+	if d.has("faces"):
+		var body := StaticBody3D.new()
+		body.collision_layer = 1
+		body.collision_mask = 0
+		var cs := CollisionShape3D.new()
+		var sh := ConcavePolygonShape3D.new()
+		sh.set_faces(d.faces)
+		cs.shape = sh
+		body.add_child(cs)
+		n.add_child(body)
+		t.body = body
+	for kind: String in d.get("props", {}):
+		var list: Array = d.props[kind]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = Meshes.node_mesh(kind)
+		mm.instance_count = list.size()
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		if k.z > 128:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.add_child(mi)
+		for i in list.size():
+			var key: String = list[i][0]
+			var e := {"mm": mm, "i": i, "t": list[i][1], "shape": null, "kind": kind, "tile": k}
+			if t.body != null and kind not in ["berry", "mushroom", "flax"]:
+				var cs := CollisionShape3D.new()
+				if kind in ["rock", "ore"]:
+					var s := SphereShape3D.new()
+					s.radius = 1.0 * e.t.basis.get_scale().x
+					cs.shape = s
+					cs.position = e.t.origin + Vector3(0, 0.3, 0)
+				else:
+					var s := CylinderShape3D.new()
+					s.radius = 0.42
+					s.height = 7.0 if kind != "cactus" else 3.2
+					cs.shape = s
+					cs.position = e.t.origin + Vector3(0, s.height * 0.5 - 0.5, 0)
+				t.body.add_child(cs)
+				e.shape = cs
+			# coarse and fine tiles overlap for a moment: the finest one is the real one
+			if not node_at.has(key) or node_at[key].tile.z >= k.z:
+				node_at[key] = e
+			t.keys.append(key)
+			mm.set_instance_transform(i, _hidden(e) if _is_gone(key) else e.t)
+			if e.shape and _is_gone(key):
+				e.shape.disabled = true
+
+func _hidden(e: Dictionary) -> Transform3D:
+	return Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), e.t.origin - Vector3(0, 3, 0))
+
+func _drop_tile(k: Vector3i) -> void:
+	for key: String in tiles[k].keys:
+		if node_at.has(key) and node_at[key].tile == k:
+			node_at.erase(key)
+	tiles[k].node.queue_free()
+	tiles.erase(k)
+
+static func node_region(key: String) -> Vector2i:
+	return Vector2i(floori(int(key.get_slice(",", 0)) / 8.0), floori(int(key.get_slice(",", 1)) / 8.0))
+
+func _is_gone(key: String) -> bool:
+	var r := node_region(key)
+	return session.regions.has(r) and session.regions[r].gone.has(key)
+
+func _show_node(key: String, alive: bool) -> void:
+	if not node_at.has(key):
+		return
+	var e: Dictionary = node_at[key]
+	e.mm.set_instance_transform(e.i, e.t if alive else _hidden(e))
+	if e.shape:
+		e.shape.set_deferred("disabled", not alive)
+
+## Harvestable nodes near a scene position: [{key, kind, pos, d}]
+func nodes_near(p: Vector3, r: float) -> Array:
+	var out := []
+	var x := p.x + ox
+	var z := p.z + oz
+	var seen := {}
+	for c: Vector2 in [Vector2(-r, -r), Vector2(r, -r), Vector2(-r, r), Vector2(r, r)]:
+		seen[Vector3i(floori((x + c.x) / 64.0) * 64, floori((z + c.y) / 64.0) * 64, 64)] = true
+	for k: Vector3i in seen:
+		if not tiles.has(k):
+			continue
+		for key: String in tiles[k].keys:
+			var e: Dictionary = node_at.get(key, {})
+			if not e or _is_gone(key):
+				continue
+			var at: Vector3 = Vector3(k.x - ox, 0, k.y - oz) + e.t.origin
+			var d := Vector2(at.x - p.x, at.z - p.z).length()
+			if d < r and absf(at.y - p.y) < 3.0:
+				out.append({"key": key, "kind": e.kind, "pos": at, "d": d})
+	return out
+
+# ---------------------------------------------------------------- grass
+
+func _plan_grass(x: float, z: float) -> void:
+	var c := Vector2i(floori(x / 32.0), floori(z / 32.0))
+	var want := {}
+	if grass_density > 0.0:
+		for j in range(-3, 4):
+			for i in range(-3, 4):
+				var k := c + Vector2i(i, j)
+				if Vector2(maxf(absf(x - k.x * 32.0 - 16.0) - 16.0, 0), maxf(absf(z - k.y * 32.0 - 16.0) - 16.0, 0)).length() < 80.0:
+					want[k] = true
+	for k: Vector2i in want:
+		if not grass.has(k) and not grass_jobs.has(k):
+			var n := int(4200 * grass_density)
+			grass_jobs[k] = WorkerThreadPool.add_task(func() -> void:
+				var b := TerrainJob.grass(gen, k.x * 32.0, k.y * 32.0, n)
+				lock.lock()
+				done.append(["grass", k, b])
+				lock.unlock())
+	for k: Vector2i in grass.keys():
+		if want.has(k) and grass[k]:  # thin out with distance
+			var d := Vector2(maxf(absf(x - k.x * 32.0 - 16.0) - 16.0, 0), maxf(absf(z - k.y * 32.0 - 16.0) - 16.0, 0)).length()
+			var mm: MultiMesh = grass[k].multimesh
+			mm.visible_instance_count = int(mm.instance_count * lerpf(1.0, 0.28, smoothstep(6.0, 50.0, d)))
+		if not want.has(k):
+			if grass[k]:
+				grass[k].queue_free()
+			grass.erase(k)
+
+func set_grass(density: float) -> void:
+	grass_density = density
+	for k: Vector2i in grass:
+		if grass[k]:
+			grass[k].queue_free()
+	grass.clear()
+
+func _finish_grass(k: Vector2i, buf: PackedFloat32Array) -> void:
+	WorkerThreadPool.wait_for_task_completion(grass_jobs[k])
+	grass_jobs.erase(k)
+	grass[k] = null
+	if buf.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = Meshes.grass_tuft()
+	mm.instance_count = buf.size() / 16
+	mm.buffer = buf
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = to_scene(k.x * 32.0, 0, k.y * 32.0)
+	content.add_child(mi)
+	grass[k] = mi
+
+# ---------------------------------------------------------------- landmarks and buildings
+
+func _plan_sites(x: float, z: float) -> void:
+	for k: Vector3i in sites.keys():
+		var s: Site = sites[k]
+		var d := Vector2(s.lm.x - x, s.lm.z - z).length()
+		s.set_near(d < 170.0)
+		if d > 1100.0:
+			s.queue_free()
+			sites.erase(k)
+	var c := Cfg.region_of(x, z)
+	var far := {}
+	for j in range(-2, 3):
+		for i in range(-2, 3):
+			var r := c + Vector2i(i, j)
+			for lm: Dictionary in gen.landmarks(r):
+				var d := Vector2(lm.x - x, lm.z - z).length()
+				if d > 900.0 or sites.has(Vector3i(r.x, r.y, lm.q)):
+					continue
+				if d < 170.0:  # close enough to touch: it must exist, and be solid, now
+					_add_site(r, lm).set_near(true)
+				elif not far or d < far.d:
+					far = {"r": r, "lm": lm, "d": d}
+	if far:  # distant ones one per pass, which keeps frames smooth
+		_add_site(far.r, far.lm)
+
+func _add_site(r: Vector2i, lm: Dictionary) -> Site:
+	var s := Site.new()
+	s.setup(r, lm)
+	s.position = to_scene(lm.x, lm.y, lm.z)
+	content.add_child(s)
+	sites[Vector3i(r.x, r.y, lm.q)] = s
+	if session.regions.has(r) and session.regions[r].sites.has(lm.q):
+		s.set_state(session.regions[r].sites[lm.q])
+	return s
+
+func _region_opened(r: Vector2i) -> void:
+	var g: Dictionary = session.regions[r]
+	for id: String in g.structs:
+		_struct_set(r, id, g.structs[id])
+	for key: String in g.gone:
+		_show_node(key, false)
+	for q: int in g.sites:
+		var s: Variant = sites.get(Vector3i(r.x, r.y, q))
+		if s:
+			s.set_state(g.sites[q])
+
+func _region_closed(r: Vector2i) -> void:
+	var pre := "%d,%d/" % [r.x, r.y]
+	for k: String in structs.keys():
+		if k.begins_with(pre):
+			structs[k].queue_free()
+			structs.erase(k)
+
+func _struct_gone(r: Vector2i, id: String) -> void:
+	var k := "%d,%d/%s" % [r.x, r.y, id]
+	if structs.has(k):
+		structs[k].queue_free()
+		structs.erase(k)
+
+static func struct_yaw(s: Dictionary) -> float:
+	if s.has("yaw"):
+		return s.yaw
+	return PI / 2 if s.t in Building.WALLS and s.e == 1 else 0.0 if s.t in Building.WALLS else s.e * PI / 2
+
+func _struct_set(r: Vector2i, id: String, s: Dictionary) -> void:
+	_struct_gone(r, id)
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var mi := MeshInstance3D.new()
+	mi.mesh = Meshes.struct_mesh(s.t, s.get("mat", 0))
+	body.add_child(mi)
+	for b: Array in Meshes.struct_boxes(s.t):
+		if s.t in ["campfire", "bed", "pack"]:
+			break
+		var cs := CollisionShape3D.new()
+		var sh := BoxShape3D.new()
+		sh.size = b[1]
+		cs.shape = sh
+		cs.transform = Transform3D(Basis(Vector3.UP, b[3] if b.size() > 3 else 0.0) * Basis(Vector3.RIGHT, b[4] if b.size() > 4 else 0.0), b[0])
+		body.add_child(cs)
+	if s.t == "stairs":  # a smooth ramp underfoot
+		for c in body.get_children().slice(1):
+			c.queue_free()
+		var cs := CollisionShape3D.new()
+		var sh := ConvexPolygonShape3D.new()
+		sh.points = PackedVector3Array([Vector3(-1.2, 0, -2), Vector3(1.2, 0, -2), Vector3(-1.2, 0, 2), Vector3(1.2, 0, 2), Vector3(-1.2, 3, 2), Vector3(1.2, 3, 2)])
+		cs.shape = sh
+		body.add_child(cs)
+	if s.t in ["campfire", "furnace"]:
+		body.add_child(Site.fire(Vector3(0, 0.35 if s.t == "campfire" else 0.5, 0 if s.t == "campfire" else 0.72), 0.55 if s.t == "campfire" else 0.3))
+	var at := Building.pos(s)
+	body.position = to_scene(at[0], at[1], at[2])
+	body.rotation.y = struct_yaw(s)
+	body.set_meta("struct", [r, id])
+	content.add_child(body)
+	structs["%d,%d/%s" % [r.x, r.y, id]] = body
+
+func _exit_tree() -> void:
+	for id: int in jobs.values() + grass_jobs.values():
+		WorkerThreadPool.wait_for_task_completion(id)

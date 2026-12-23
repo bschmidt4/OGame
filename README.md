@@ -1,1 +1,97 @@
 # OGame
+
+One endless, shared, procedurally generated survival world, built in Godot 4.8.
+There are no separate servers to pick from. Each 512 m region runs on its own server
+process, and players walk between them without a loading screen.
+
+## Play
+
+1. Install [Godot 4.8](https://godotengine.org/download) (the standard build, not .NET).
+2. In Godot, import this folder and press **F5**.
+3. Type a name and choose **Start a world on this computer**.
+
+To play with others, one person hosts and everyone else enters that computer's address:
+
+```bash
+godot --headless --path . --import
+```
+
+```bash
+godot --headless --path . -- --coordinator
+```
+
+Players need to reach UDP port 7700 (sign-in, chat) and 7710 to 8109 (regions).
+Port 7701 is for the servers only and listens on localhost.
+
+### Controls
+
+| | |
+|---|---|
+| WASD, mouse | move, look |
+| Shift / Space | sprint / jump, then Space in the air opens the paraglider |
+| walk into a wall | climb it: Space leaps, C lets go |
+| Left mouse | strike, chop, mine |
+| E | use: puzzles, chests, beds, plants, towers |
+| Q | next tool or weapon |
+| Tab / M | satchel and crafting / map (click a woken tower to travel) |
+| B | build: click places, wheel chooses, R turns, X demolishes, F reinforces with stone |
+| Enter | chat. `/found NAME`, `/invite PLAYER`, `/join ALLIANCE`, `/leave`, `/a TEXT`, `/who` |
+| G / Esc | grass detail / free the mouse |
+
+## What is in the world
+
+- **Land** in five biomes, with mountains, stepped cliffs, lakes and seas. It is a pure
+  function of the seed, so it has no edge and takes no storage.
+- **Landmarks**, each generated from its own seed: vaults (dungeons of locked rooms), climbable
+  towers, stone circles, ruins and enemy camps. Vaults are built so they can always be solved.
+- **Survival**: gathering, crafting, cooking, hunger, cold, tool wear, wildlife, death packs.
+- **Bases**: snap-together pieces that need support, storage, beds, and claim totems. Unclaimed
+  buildings decay in three days. Anyone can attack a building, claimed or not.
+- **Alliances** share claims, storage, chat and map positions, and can't hurt each other.
+- **History**: the first player into a region is recorded there for good.
+
+## How it works
+
+```
+             coordinator  (accounts, alliances, who owns whom, starts regions)
+            /     |     \
+     region 0,0  1,0  2,0 ...   one process per 512 m, started on approach, stopped when idle
+            \     |     /
+              client             linked to every region within 175 m at once
+```
+
+- **Crossing a border.** The client links to the next region before reaching it. The old server
+  gives the character to the coordinator, which raises the character's *epoch* number and hands
+  it to the new server. Old epochs are refused, so a character can't exist twice.
+- **Reaching over a border.** Your own server checks and charges you, the target's server
+  changes the world, and the result returns to whichever server owns you by then.
+- **Crashes.** Regions and characters save every 5 seconds. If a region dies, the coordinator
+  starts it again and returns its players.
+
+| Folder | |
+|---|---|
+| `shared/` | world generator, landmarks and puzzles, items, building rules, networking |
+| `server/` | `coordinator.gd`, `region_server.gd` |
+| `client/` | rendering, movement, HUD. All models, shaders and sounds are made in code |
+| `tests/` | see below |
+
+## Tests
+
+```bash
+GODOT=godot tests/run.sh
+```
+
+This checks the generator and solves hundreds of vaults, then starts real servers and sends bots
+across borders, through crafting and building, a server crash, a restart, a vault and a death.
+It also plays the real client's movement headless. `tests/shots.gd` takes screenshots.
+
+## Known limits
+
+- Region servers all run on the coordinator's machine for now. `_ensure()` in
+  `server/coordinator.gd` is the one place to change to spread them across machines.
+- One region is one process, so a crowd in a single region is limited by one CPU core.
+- Servers check speed, reach, costs and puzzle order, but not walls. A modified client could
+  walk through one. Fall damage is also reported by the client.
+- Traffic is not encrypted yet. Add DTLS before opening a world to the public.
+- You can't build within 4 m of a region border.
+- Creatures stay in their own region.

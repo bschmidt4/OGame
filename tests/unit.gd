@@ -11,6 +11,10 @@ func check(ok: bool, what: String) -> void:
 		print("ok    ", what)
 
 func _init() -> void:
+	var suit := {"head": "iron_helm", "body": "iron_cuirass", "legs": "iron_greaves", "feet": "hide_boots", "back": "cloak"}
+	check(Items.total(suit, "armour") == 50 and Items.total({}, "armour") == 0, "the best armour stops half of a blow")
+	check(Items.WORN.all(func(k: String) -> bool: return Items.SLOTS.has(Items.DEF[k].slot) and Items.RECIPES.any(func(r: Dictionary) -> bool: return r.out == k)), "everything that can be worn can be made")
+	check(Items.START.is_empty(), "people start with nothing")
 	var w := WorldGen.new()
 	var w2 := WorldGen.new()
 	# grid and point sampling agree, near and very far from the origin

@@ -173,6 +173,10 @@ func _welcomed(x: float, y: float, z: float) -> void:
 	hud.eat.connect(func(k: String) -> void:
 		session.act("eat", [k])
 		sfx.play("pop"))
+	hud.wear.connect(func(k: String) -> void:
+		session.act("wear", [k])
+		sfx.play("pop", -8.0))
+	hud.strip.connect(func(k: String) -> void: session.act("strip", [k]))
 	hud.hold.connect(func(k: String) -> void: session.act("hold", [k]))
 	hud.stash.connect(func(k: String, n: int) -> void: session.act("stash", [hud.box_open.r.x, hud.box_open.r.y, hud.box_open.id, k, n]))
 	hud.piece.connect(func(t: String) -> void: piece = t)
@@ -231,7 +235,9 @@ func _process(dt: float) -> void:
 				menu.queue_free()
 				menu = null
 				_capture(true)
-				hud.hint = "WASD move   Shift sprint   Space jump, then glide   Mouse strike   E use   Tab satchel   B build   M map   Enter chat"
+				hud.hint = "WASD move   Shift sprint   Space jump   Mouse strike   E use   Tab satchel   B build   M map   Enter chat"
+				if session.me.get("inv", {}).is_empty() and session.me.get("gear", {}).is_empty():
+					hud.banner("You wake with nothing", "Pull flax and shrubs for fibre, strike trees for wood, then press Tab to make clothes and tools")
 				get_tree().create_timer(25.0).timeout.connect(func() -> void: if hud: hud.hint = "")
 		elif menu:
 			menu.say("Growing the world...  %d%%" % int(view.progress() * 100))
@@ -294,11 +300,11 @@ func _entities(r: Vector2i, ps: Array, ms: Array) -> void:
 	var o := view.to_scene(r.x * 512.0, 0, r.y * 512.0)
 	for p: Array in ps:
 		if p[0] != session.pid:
-			_see("p%d" % p[0], r, o + p[1], p[2], p[3], p[4], "", p[0], now, p[5], p[6])
+			_see("p%d" % p[0], r, o + p[1], p[2], p[3], p[4], "", p[0], now, p[5], p[6], p[7])
 	for m: Array in ms:
 		_see("m%d,%d,%d" % [r.x, r.y, m[0]], r, o + m[2], m[3], m[4], m[5], m[1], m[0], now)
 
-func _see(k: String, r: Vector2i, at: Vector3, yaw: float, act: int, hp: float, kind: String, id: int, now: int, held := "", dead := false) -> void:
+func _see(k: String, r: Vector2i, at: Vector3, yaw: float, act: int, hp: float, kind: String, id: int, now: int, held := "", dead := false, gear := 0) -> void:
 	if not bodies.has(k):
 		var n: Node3D
 		if kind == "":
@@ -331,6 +337,7 @@ func _see(k: String, r: Vector2i, at: Vector3, yaw: float, act: int, hp: float, 
 	b.hp = hp
 	if kind == "":
 		b.node.hold(held)
+		b.node.wear(gear)
 		b.node.visible = not dead
 		var nm: Array = session.names.get(id, ["", ""])
 		b.node.get_meta("label").text = nm[0] + ("\n" + nm[1] if nm[1] != "" else "")
@@ -362,6 +369,7 @@ func _event(m: Array) -> void:
 			player.max_stamina = m[1].stam
 			player.has_glider = m[1].inv.has("glider")
 			player.avatar.hold(m[1].held)
+			player.avatar.wear(Items.mask(m[1].gear))
 			hud.refresh()
 		"ouch":
 			hud.hurt_flash = 1.0

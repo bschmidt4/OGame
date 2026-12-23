@@ -61,6 +61,12 @@ func _ready() -> void:
 	cam.far = 5200
 	pivot.add_child(cam)
 	cam.make_current()
+	avatar.ground = _floor_under
+
+## Height of the floor beside us, for planting feet.
+func _floor_under(off: Vector3) -> float:
+	var hit := _ray(position + off + Vector3.UP * 0.5, Vector3.DOWN * 0.95, SOLID)
+	return hit.position.y - position.y if hit and is_on_floor() else NAN
 
 func look(rel: Vector2, sens: float) -> void:
 	yaw -= rel.x * sens
@@ -108,6 +114,9 @@ func step(dt: float) -> void:
 			spent = false
 	rotation.y = lerp_angle(rotation.y, facing, 1.0 - exp(-dt * 13.0))
 	var sp := velocity.length() if climbing else Vector2(velocity.x, velocity.z).length()
+	var turn := wrapf(yaw + PI - rotation.y, -PI, PI)
+	var see := Vector2(clampf(turn, -1.1, 1.1), clampf(pitch + 0.15, -0.6, 0.6)) if absf(turn) < 2.0 and attack_time <= 0.0 else Vector2.ZERO
+	avatar.look = avatar.look.lerp(see, 1.0 - exp(-dt * 5.0))
 	avatar.animate(dt, mode, sp)
 
 func _walk(dt: float, wish: Vector3) -> void:

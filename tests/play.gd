@@ -26,10 +26,20 @@ func put(x: float, y: float, z: float) -> void:
 	await until(func() -> bool: return game.spawned, 20)
 	await create_timer(0.3).timeout
 
+func tap_q() -> void:
+	for down: bool in [true, false]:
+		var e := InputEventKey.new()
+		e.physical_keycode = KEY_Q
+		e.keycode = KEY_Q
+		e.pressed = down
+		Input.parse_input_event(e)
+		await create_timer(0.1).timeout
+	check(await until(func() -> bool: return game.session.me.held == "torch", 2), "Q holds the torch")
+
 func _run() -> void:
 	port = int(Args.one(Args.parse(), "port", "20000"))
 	var data := OS.get_cache_dir().path_join("ogame-play-%d-%d" % [port, randi()])
-	OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", data, "--exit-when-empty", "3", "--peaceful", "--trust-clients", "--kit", '{"wood":50}'])
+	OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", data, "--exit-when-empty", "3", "--peaceful", "--trust-clients", "--kit", '{"wood":50,"glider":1,"torch":1,"flax_shirt":1}'])
 	game = Game.new()
 	root.add_child(game)
 	await process_frame
@@ -46,6 +56,12 @@ func _run() -> void:
 	check(a.distance_to(p.position) > 8.0 and p.stamina < 95.0, "sprints %.1f m and spends stamina" % a.distance_to(p.position))
 	p.auto = {"jump": true}
 	check(await until(func() -> bool: return p.velocity.y > 4.0, 1), "jumps")
+
+	game.session.act("wear", ["flax_shirt"])
+	check(await until(func() -> bool: return p.avatar.worn == 1 << Items.WORN.find("flax_shirt"), 3), "puts on a shirt, and it shows")
+	game.session.act("strip", ["body"])
+	check(await until(func() -> bool: return p.avatar.worn == 0 and game.session.me.inv.has("flax_shirt"), 3), "and takes it off")
+	await tap_q()
 
 	# climb the tower, resting nowhere: 200 stamina is what two cores give
 	var l: Dictionary = w.landmarks(Vector2i.ZERO).filter(func(t: Dictionary) -> bool: return t.type == "tower")[0]

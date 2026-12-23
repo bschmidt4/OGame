@@ -28,12 +28,12 @@ Port 7701 is for the servers only and listens on localhost.
 | | |
 |---|---|
 | WASD, mouse | move, look |
-| Shift / Space | sprint / jump, then Space in the air opens the paraglider |
+| Shift / Space | sprint / jump. With a paraglider, Space in the air opens it |
 | walk into a wall | climb it: Space leaps, C lets go |
 | Left mouse | strike, chop, mine |
 | E | use: puzzles, chests, beds, plants, towers |
 | Q | next tool or weapon |
-| Tab / M | satchel and crafting / map (click a woken tower to travel) |
+| Tab / M | satchel, clothes and crafting / map (click a woken tower to travel) |
 | B | build: click places, wheel chooses, R turns, X demolishes, F reinforces with stone |
 | Enter | chat. `/found NAME`, `/invite PLAYER`, `/join ALLIANCE`, `/leave`, `/a TEXT`, `/who` |
 | G / Esc | picture quality (low, medium, high, ultra) / free the mouse |
@@ -47,7 +47,12 @@ Port 7701 is for the servers only and listens on localhost.
 - **Landmarks**, each generated from its own seed: vaults (dungeons of locked rooms), climbable
   towers, ruined abbeys, great walls, painted doors in the rock, stone circles, ruins and enemy
   camps. Every puzzle is built so it can be solved.
-- **Survival**: gathering, crafting, cooking, hunger, cold, lava, tool wear, wildlife, death packs.
+- **Survival**: you wake with nothing but your underwear. Pull flax and shrubs for fibre, strike
+  trees for wood, and make the rest. Hunger, cold, lava, tool wear and wildlife all bite.
+- **Clothes** go on five parts of the body: flax by hand, hide and iron at a workbench. Each adds
+  warmth, and armour that takes up to half off a blow. Everyone sees what you wear.
+- **Death** leaves everything you had where you fell, clothes and paraglider included. Go back for
+  the pack before someone else finds it.
 - **Bases**: snap-together pieces that need support, storage, beds, and claim totems. Unclaimed
   buildings decay in three days. Anyone can attack a building, claimed or not.
 - **Alliances** share claims, storage, chat and map positions, and can't hurt each other.
@@ -85,6 +90,10 @@ Everything is modelled, painted and shaded in code.
 - **Terrain**: noise shaped into hills, sheer steps and ranges, then cut by branching gullies
   that follow the slope (`_erode` in `shared/world_gen.gd`). Rock, strata, ice, moss and sand
   ripples are drawn per pixel in `client/shaders/ground.gdshader`.
+- **People**: `tools/people.gd` describes two bodies, their hair and every garment as smoothly
+  blended shapes. `tools/bake_people.gd` turns them into skinned meshes in `client/people/`, and
+  `client/avatar.gd` moves them: feet planted at the speed of the land, knees and hips solved to
+  meet the floor, springs for landings, hair and cloak. A player's looks follow from their account.
 - **Plants**: leaf cards with crown-shaped normals; grass grows in clumps that share height,
   lean and tint (`client/foliage.gd`, `client/terrain_job.gd`).
 - **Light**: `client/daylight.gd` tints sky, haze and ambient light for the hour and the land
@@ -96,6 +105,18 @@ Preview places without starting a server:
 
 ```bash
 godot --path . -s tests/look.gd -- --out /tmp --scenes meadow,desert,ash,gloam,abbey,rampart,mural
+```
+
+After changing `tools/people.gd`, bake again (allow a good few minutes; `--only` takes parts of the work):
+
+```bash
+godot --headless --path . -s tools/bake_people.gd
+```
+
+See the people without a server (`start`, `gear`, `faces`, `moves`, `run`, `beasts`):
+
+```bash
+godot --path . -s tests/cast.gd -- --view gear --out /tmp/gear.png
 ```
 
 ## Tests

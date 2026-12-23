@@ -43,6 +43,10 @@ func _ready() -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_max_distance = 190.0
 	sun.shadow_blur = 1.2
+	sun.shadow_normal_bias = 3.2
+	sun.shadow_bias = 0.06
+	sun.directional_shadow_split_1 = 0.055  # people stand in the sharpest part
+	sun.directional_shadow_split_2 = 0.16
 	add_child(sun)
 
 const LEVELS := ["low", "medium", "high", "ultra"]

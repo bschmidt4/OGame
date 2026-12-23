@@ -5,6 +5,8 @@ extends CanvasLayer
 signal craft(i: int)
 signal eat(item: String)
 signal hold(item: String)
+signal wear(item: String)
+signal strip(slot: String)
 signal stash(item: String, n: int)
 signal piece(t: String)
 signal travel(r: Vector2i)
@@ -23,6 +25,11 @@ var subtitle := Label.new()
 var bag := PanelContainer.new()
 var bag_list := VBoxContainer.new()
 var craft_list := VBoxContainer.new()
+var gear_list := VBoxContainer.new()
+var worth := Label.new()
+var doll: Avatar
+var doll_view := SubViewport.new()
+var doll_turn := 0.35
 var box_col := VBoxContainer.new()
 var box_list := VBoxContainer.new()
 var build_bar := HBoxContainer.new()
@@ -174,6 +181,7 @@ func _make_bag(root: Control) -> void:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 26)
 	bag.add_child(h)
+	_make_doll(h)
 	_column(h, "Satchel", bag_list, 290)
 	box_col = _column(h, "Storage", box_list, 250)
 	_column(h, "Crafting", craft_list, 380)
@@ -224,6 +232,7 @@ func refresh() -> void:
 		for c in l.get_children():
 			c.queue_free()
 	box_col.visible = not box_open.is_empty()
+	_dress()
 	for k: String in me.inv:
 		var d: Dictionary = Items.DEF[k]
 		var row := HBoxContainer.new()
@@ -239,9 +248,17 @@ func refresh() -> void:
 			_btn(row, "Store", func() -> void: stash.emit(k, me.inv.get(k, 0)))
 		elif d.has("food") or d.has("use"):
 			_btn(row, "Eat" if d.has("food") else "Absorb", func() -> void: eat.emit(k))
+		elif d.has("slot"):
+			_btn(row, "Wear", func() -> void: wear.emit(k))
 		elif d.has("dmg"):
 			_btn(row, "Stow" if me.held == k else "Hold", func() -> void: hold.emit("" if me.held == k else k))
 		bag_list.add_child(row)
+	if me.inv.is_empty():
+		var n := Label.new()
+		n.text = "Nothing yet.\n\nPull flax and shrubs for fibre, pick berries to eat, and strike trees for wood and boulders for stone. Bare hands will do."
+		n.autowrap_mode = TextServer.AUTOWRAP_WORD
+		n.modulate.a = 0.7
+		bag_list.add_child(n)
 	if box_open:
 		for k: String in box_open.inv:
 			var row := HBoxContainer.new()
@@ -255,7 +272,7 @@ func refresh() -> void:
 		var r: Dictionary = Items.RECIPES[i]
 		var row := HBoxContainer.new()
 		var n := Label.new()
-		n.text = "%s\n%s%s" % [Items.DEF[r.out].name, Items.label(r.cost), "  (at a %s)" % Items.BUILD[r.at].name.to_lower() if r.has("at") else ""]
+		n.text = "%s\n%s%s" % [Items.DEF[r.out].name + _worth(Items.DEF[r.out]), Items.label(r.cost), "  (at a %s)" % Items.BUILD[r.at].name.to_lower() if r.has("at") else ""]
 		n.add_theme_font_size_override("font_size", 13)
 		n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		n.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -264,6 +281,73 @@ func refresh() -> void:
 		b.disabled = not Items.has(me.inv, r.cost)
 		n.modulate.a = 0.5 if b.disabled else 1.0
 		craft_list.add_child(row)
+
+static func _worth(d: Dictionary) -> String:
+	return "   armour %d%%, warmth +%d°" % [d.armour, d.warm] if d.has("slot") else ""
+
+## Who you are and what you have on, turning slowly.
+func _dress() -> void:
+	for c in gear_list.get_children():
+		c.queue_free()
+	if doll == null and my_pid != 0:
+		doll = Avatar.new()
+		doll.setup(my_pid)
+		doll_view.add_child(doll)
+	if doll:
+		doll.wear(Items.mask(me.gear))
+		doll.hold(me.held)
+	for slot: String in Items.SLOTS:
+		var row := HBoxContainer.new()
+		var n := Label.new()
+		var item: String = me.gear.get(slot, "")
+		n.text = "%s:  %s" % [Items.SLOTS[slot], Items.DEF[item].name if item != "" else "nothing"]
+		n.modulate.a = 1.0 if item != "" else 0.5
+		n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(n)
+		if item != "":
+			_btn(row, "Take off", func() -> void: strip.emit(slot))
+		gear_list.add_child(row)
+	worth.text = "Armour %d%%     Warmth +%d°" % [Items.total(me.gear, "armour"), Items.total(me.gear, "warm")]
+
+func _make_doll(h: HBoxContainer) -> void:
+	var col := VBoxContainer.new()
+	col.custom_minimum_size.x = 230
+	h.add_child(col)
+	var box := SubViewportContainer.new()
+	box.custom_minimum_size = Vector2(230, 270)
+	box.stretch = true
+	box.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			doll_turn += e.relative.x * 0.012)
+	col.add_child(box)
+	doll_view.own_world_3d = true
+	doll_view.transparent_bg = true
+	doll_view.msaa_3d = Viewport.MSAA_4X
+	doll_view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	box.add_child(doll_view)
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color(0, 0, 0, 0)
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color(0.72, 0.80, 0.92)
+	env.environment.ambient_light_energy = 0.75
+	env.environment.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.environment.tonemap_exposure = 1.25
+	doll_view.add_child(env)
+	var sun := DirectionalLight3D.new()
+	sun.rotation = Vector3(-0.65, 0.65, 0)
+	sun.light_color = Color(1.0, 0.95, 0.86)
+	sun.light_energy = 1.15
+	doll_view.add_child(sun)
+	var cam := Camera3D.new()
+	cam.fov = 24
+	cam.position = Vector3(0, 1.0, 4.35)
+	cam.rotation.x = -0.02
+	doll_view.add_child(cam)
+	worth.add_theme_font_size_override("font_size", 13)
+	col.add_child(worth)
+	col.add_child(gear_list)
 
 func _btn(row: Control, text: String, f: Callable) -> Button:
 	var b := Button.new()
@@ -313,6 +397,9 @@ func tick(dt: float) -> void:
 	build_bar.visible = building != ""
 	for b: Button in build_bar.get_children():
 		b.modulate = Color(0.5, 1.0, 1.0) if b.get_meta("t") == building else Color.WHITE
+	if doll and bag.visible:
+		doll.rotation.y = doll_turn + sin(Time.get_ticks_msec() * 0.0004) * 0.35
+		doll.animate(minf(dt, 0.05), Avatar.IDLE, 0.0)
 	paint.queue_redraw()
 	if map.visible:
 		map_view.queue_redraw()
@@ -357,7 +444,7 @@ func _paint() -> void:
 	var cold: bool = temp < 0.0
 	_text(paint, Vector2(sz.x - 180, 40), "%d°  %02d:%02d" % [roundi(temp), int(clock_t * 24), int(fmod(clock_t * 24, 1.0) * 60)], 18, Color(0.6, 0.85, 1.0) if cold else PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 156)
 	if cold:
-		_text(paint, Vector2(sz.x - 260, 62), "Freezing: find fire or a warm cloak", 13, Color(0.6, 0.85, 1.0), HORIZONTAL_ALIGNMENT_RIGHT, 236)
+		_text(paint, Vector2(sz.x - 260, 62), "Freezing: find fire or warmer clothes", 13, Color(0.6, 0.85, 1.0), HORIZONTAL_ALIGNMENT_RIGHT, 236)
 	# compass
 	var c := Vector2(sz.x * 0.5, 30)
 	paint.draw_line(c + Vector2(-170, 10), c + Vector2(170, 10), Color(1, 1, 1, 0.35), 1.0)

@@ -404,7 +404,7 @@ func _new_state() -> Dictionary:
 	var inv := Items.START.duplicate()
 	Items.give(inv, kit)
 	return {"x": x, "y": world.height(x, z) + 0.5, "z": z, "yaw": 0.0, "hp": 100.0, "max_hp": 100.0, "hunger": 100.0, "stam": 100.0, "warm": 0.0,
-		"inv": inv, "wear": {}, "held": "", "towers": [], "seen": [], "bed": null, "dead": false}
+		"inv": inv, "gear": {}, "wear": {}, "held": "", "towers": [], "seen": [], "bed": null, "dead": false}
 
 # ---------------------------------------------------------------- chat and alliances
 

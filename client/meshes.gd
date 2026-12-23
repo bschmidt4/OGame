@@ -246,30 +246,111 @@ static func struct_mesh(t: String, mat := 0) -> ArrayMesh:
 		_cache[k] = boxes(struct_boxes(t, mat), masonry() if mat or t == "furnace" else timber())
 	return _cache[k]
 
+## A worn wooden handle with a leather grip.
+static func _haft(st: SurfaceTool, top: float) -> void:
+	var at := [Vector3(0, -0.20, 0.006), Vector3(0, -0.06, -0.004), Vector3(0.002, 0.18, 0.003), Vector3(-0.001, 0.42, -0.002), Vector3(0, top - 0.06, 0)]
+	var fat := [0.022, 0.0165, 0.0170, 0.0180, 0.0195]
+	for i in 4:
+		rod(st, at[i], at[i + 1], fat[i], fat[i + 1], WOOD if i % 2 else WOOD.darkened(0.06), 9)
+	_lash(st, -0.08, 0.09, 0.0195, 8, Color(0.36, 0.22, 0.13))
+
+## Cord wound round a handle.
+static func _lash(st: SurfaceTool, y0: float, y1: float, r: float, turns: int, col := Color(0.72, 0.62, 0.42)) -> void:
+	for i in turns:
+		var a := lerpf(y0, y1, float(i) / turns)
+		var b := lerpf(y0, y1, (i + 1.0) / turns)
+		var m := (a + b) * 0.5
+		rod(st, Vector3(0, a, 0), Vector3(0, m, 0.002), r * 0.86, r * 1.04, col.darkened(0.10 * (i % 2)), 10, false)
+		rod(st, Vector3(0, m, 0.002), Vector3(0, b, 0), r * 1.04, r * 0.86, col.darkened(0.10 * (i % 2)), 10, false)
+
+## A ground blade: an outline thickest along its middle, with a bright bevel out to a sharp edge.
+static func _blade(st: SurfaceTool, t: Transform3D, poly: Array, thick: float, inner: float, col: Color, edge: Color) -> void:
+	var mid := Vector2.ZERO
+	for p: Vector2 in poly: mid += p / poly.size()
+	var n := poly.size()
+	var tri := func(a: Vector3, b: Vector3, c: Vector3, s: float, cl: Color) -> void:
+		var nm := (t.basis * (b - a).cross(c - a)).normalized() * s
+		if nm.dot(t.basis.z) * s < 0.0: nm = -nm
+		var flip: bool = (t.basis * (b - a).cross(c - a)).dot(nm) > 0.0
+		for v: Vector3 in ([a, c, b] if flip else [a, b, c]):
+			st.set_color(cl); st.set_normal(nm); st.add_vertex(t * v)
+	for s: float in [1.0, -1.0]:
+		for i in n:
+			var p: Vector2 = poly[i]
+			var q: Vector2 = poly[(i + 1) % n]
+			var pi_ := Vector2(p.x * inner, p.y * lerpf(inner, 1.0, 0.6)) if absf(p.y) > absf(p.x) * 2.0 else p.lerp(mid, 1.0 - inner)
+			var qi := Vector2(q.x * inner, q.y * lerpf(inner, 1.0, 0.6)) if absf(q.y) > absf(q.x) * 2.0 else q.lerp(mid, 1.0 - inner)
+			var zi := thick * 0.40 * s
+			var a := Vector3(p.x, p.y, 0); var b := Vector3(q.x, q.y, 0)
+			var c := Vector3(qi.x, qi.y, zi); var d := Vector3(pi_.x, pi_.y, zi)
+			tri.call(a, b, c, s, edge); tri.call(a, c, d, s, edge)
+			tri.call(d, c, Vector3(mid.x, mid.y, thick * 0.5 * s), s, col.darkened(0.05 * (i % 3)))
+
+## Flames as layered teardrops, hottest inside.
+static func _flame(st: SurfaceTool) -> void:
+	for f: Array in [[Vector3(0, 0.55, 0), 0.052, 0.20, Color(1.0, 0.45, 0.10)], [Vector3(0.028, 0.53, 0.018), 0.032, 0.13, Color(1.0, 0.55, 0.14)], [Vector3(-0.026, 0.53, -0.020), 0.030, 0.15, Color(1.0, 0.50, 0.12)], [Vector3(0, 0.525, 0.030), 0.030, 0.11, Color(1.0, 0.86, 0.42)]]:
+		var c: Vector3 = f[0]
+		var r: float = f[1]
+		var fat := [0.35, 0.86, 1.0, 0.80, 0.48, 0.20, 0.0]
+		for i in 6:
+			var y0: float = c.y - r + f[2] * i / 6.0
+			var y1: float = c.y - r + f[2] * (i + 1) / 6.0
+			var lean := func(y: float) -> Vector3: return Vector3(c.x + sin(y * 24.0 + c.z * 90.0) * 0.010, y, c.z)
+			rod(st, lean.call(y0), lean.call(y1), r * fat[i], r * fat[i + 1], (f[3] as Color).lerp(Color(1.0, 0.80, 0.36), 0.5 - i / 12.0), 8, false)
+
 static func item_mesh(item: String) -> ArrayMesh:
 	var k := "item/" + item
 	if _cache.has(k):
 		return _cache[k]
 	var st := begin()
-	var metal := Color(0.82, 0.86, 0.90) if item.begins_with("iron") else Color(0.55, 0.54, 0.52)
-	var id := Transform3D.IDENTITY
+	var iron := item.begins_with("iron")
+	var steel := Color(0.70, 0.73, 0.77) if iron else Color(0.46, 0.46, 0.47)
+	var edge := Color(0.90, 0.93, 0.96) if iron else Color(0.66, 0.66, 0.65)
+	var side := Basis(Vector3.UP, -PI / 2)  # drawn in x,y with the edge towards +x, which becomes +z
 	match item:
 		"axe", "iron_axe":
-			rod(st, Vector3(0, -0.2, 0), Vector3(0, 0.65, 0), 0.03, 0.03, WOOD, 6)
-			box(st, Transform3D(Basis.IDENTITY, Vector3(0, 0.55, 0.12)), Vector3(0.05, 0.22, 0.26), metal)
+			_haft(st, 0.70)
+			if iron:
+				_blade(st, Transform3D(side, Vector3(0, 0.56, 0)), [Vector2(-0.055, 0.032), Vector2(0.035, 0.034), Vector2(0.105, 0.075), Vector2(0.165, 0.110), Vector2(0.188, 0.045), Vector2(0.190, -0.030), Vector2(0.172, -0.115), Vector2(0.100, -0.062), Vector2(0.035, -0.036), Vector2(-0.055, -0.030)], 0.040, 0.72, steel, edge)
+			else:
+				_blade(st, Transform3D(side, Vector3(0, 0.56, 0)), [Vector2(-0.085, 0.020), Vector2(-0.030, 0.046), Vector2(0.070, 0.054), Vector2(0.140, 0.070), Vector2(0.168, 0.020), Vector2(0.162, -0.044), Vector2(0.120, -0.074), Vector2(0.040, -0.048), Vector2(-0.040, -0.040), Vector2(-0.080, -0.022)], 0.058, 0.62, steel, edge)
+				_lash(st, 0.50, 0.62, 0.030, 5)
 		"pick", "iron_pick":
-			rod(st, Vector3(0, -0.2, 0), Vector3(0, 0.65, 0), 0.03, 0.03, WOOD, 6)
-			rod(st, Vector3(0, 0.6, 0), Vector3(0, 0.48, 0.36), 0.05, 0.01, metal, 5)
-			rod(st, Vector3(0, 0.6, 0), Vector3(0, 0.48, -0.36), 0.05, 0.01, metal, 5)
+			_haft(st, 0.70)
+			var bend := [Vector3(0, 0.455, 0.285), Vector3(0, 0.520, 0.185), Vector3(0, 0.560, 0.080), Vector3(0, 0.570, 0.0), Vector3(0, 0.560, -0.080), Vector3(0, 0.520, -0.170), Vector3(0, 0.475, -0.235)]
+			var fat := [0.003, 0.016, 0.026, 0.032, 0.026, 0.018, 0.006]
+			for i in bend.size() - 1:
+				rod(st, bend[i], bend[i + 1], fat[i], fat[i + 1], steel if i in [1, 2, 3, 4] else edge, 6, false)
+			if not iron:
+				_lash(st, 0.51, 0.63, 0.030, 5)
 		"sword", "iron_sword", "ancient_blade":
-			if item == "ancient_blade": metal = Color(0.45, 0.92, 1.0)
-			rod(st, Vector3(0, -0.16, 0), Vector3(0, 0.1, 0), 0.03, 0.03, WOOD2, 6)
-			box(st, id.translated(Vector3(0, 0.11, 0)), Vector3(0.06, 0.05, 0.26), Color(0.8, 0.65, 0.3))
-			box(st, id.translated(Vector3(0, 0.55, 0)), Vector3(0.025, 0.85, 0.09), metal)
+			var old := item == "ancient_blade"
+			var brass := Color(0.72, 0.52, 0.24)
+			rod(st, Vector3(0, -0.105, 0), Vector3(0, 0.085, 0), 0.0155, 0.0170, Color(0.30, 0.17, 0.10), 8)
+			_lash(st, -0.095, 0.075, 0.0175, 9, Color(0.40, 0.25, 0.15))
+			if item == "sword":  # knapped stone, bound to a stick
+				_blade(st, Transform3D(side, Vector3(0, 0.36, 0)), [Vector2(-0.030, -0.27), Vector2(0.030, -0.27), Vector2(0.050, -0.17), Vector2(0.041, -0.09), Vector2(0.052, 0.0), Vector2(0.040, 0.09), Vector2(0.043, 0.17), Vector2(0.004, 0.30), Vector2(-0.036, 0.18), Vector2(-0.044, 0.08), Vector2(-0.038, -0.02), Vector2(-0.050, -0.12)], 0.030, 0.40, Color(0.30, 0.31, 0.34), Color(0.52, 0.54, 0.57))
+				_lash(st, 0.075, 0.150, 0.034, 5)
+			else:
+				blob(st, Vector3(0, -0.125, 0), Vector3(0.026, 0.026, 0.026), brass, 0.0, 2)
+				for s: float in [1.0, -1.0]:
+					rod(st, Vector3(0, 0.098, 0), Vector3(0, 0.104, s * 0.075), 0.019, 0.012, brass, 8)
+					rod(st, Vector3(0, 0.104, s * 0.075), Vector3(0, 0.128, s * 0.108), 0.012, 0.014, brass, 8)
+				var body := Color(0.45, 0.92, 1.0) if old else steel
+				var lip := Color(0.80, 1.0, 1.0) if old else edge
+				_blade(st, Transform3D(side, Vector3(0, 0.50, 0)), [Vector2(-0.034, -0.39), Vector2(0.034, -0.39), Vector2(0.031, -0.10), Vector2(0.036, 0.18), Vector2(0.027, 0.34), Vector2(0.0, 0.43), Vector2(-0.027, 0.34), Vector2(-0.036, 0.18), Vector2(-0.031, -0.10)], 0.014, 0.34, body, lip)
 		"torch":
-			rod(st, Vector3(0, -0.2, 0), Vector3(0, 0.5, 0), 0.03, 0.04, WOOD2, 6)
-			blob(st, Vector3(0, 0.6, 0), Vector3(0.09, 0.16, 0.09), Color(1.0, 0.65, 0.25), 0.1, 1)
+			rod(st, Vector3(0, -0.20, 0), Vector3(0.004, 0.16, 0.0), 0.014, 0.019, WOOD2, 7)
+			rod(st, Vector3(0.004, 0.16, 0.0), Vector3(0, 0.46, 0.0), 0.019, 0.024, WOOD2, 7)
+			_lash(st, 0.36, 0.50, 0.036, 6, Color(0.44, 0.36, 0.25))
 		_:
 			return null
-	_cache[k] = finish(st, glowing() if item in ["ancient_blade"] else plain())
+	var mesh := finish(st, glowing() if item == "ancient_blade" else plain())
+	if item == "torch":
+		var fire := begin()
+		_flame(fire)
+		fire.index()
+		fire.set_material(glowing())
+		fire.commit(mesh)
+	_cache[k] = mesh
 	return _cache[k]

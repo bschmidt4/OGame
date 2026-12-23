@@ -37,6 +37,8 @@ class Bot extends Node:
 	var refused := ""
 	var mobs := {}
 	var last_box := {}
+	var hurt := []
+	var worn := {}           # other pid -> what they are seen wearing
 	func _ready() -> void:
 		add_child(s)
 		s.placed.connect(func(px: float, py: float, pz: float, forced: bool) -> void:
@@ -46,13 +48,16 @@ class Bot extends Node:
 		s.welcomed.connect(func(px: float, py: float, pz: float) -> void: x = px; y = py; z = pz)
 		s.refused.connect(func(why: String) -> void: refused = why)
 		s.chat.connect(func(_k: String, who: String, t: String) -> void: log.append(who + ":" + t))
-		s.event.connect(func(m: Array) -> void: if m[0] == "box": last_box = m[4])
+		s.event.connect(func(m: Array) -> void: 
+			if m[0] == "box": last_box = m[4]
+			if m[0] == "ouch": hurt.append(m[1]))
 		s.entities.connect(func(r: Vector2i, ps: Array, ms: Array) -> void:
 			if r == s.owner_region:
 				var t := Time.get_ticks_msec()
 				if last_own and goal != null: worst_gap = maxi(worst_gap, t - last_own)
 				last_own = t
 			for m: Array in ms: mobs[[r, m[0]]] = [r.x * 512.0 + m[2].x, r.y * 512.0 + m[2].z, m[1]]
+			for p: Array in ps: worn[p[0]] = p[7]
 			for p: Array in ps: seen[p[0]] = [r.x * 512.0 + p[1].x, r.y * 512.0 + p[1].z])
 	func _process(dt: float) -> void:
 		if s.pid == 0: return
@@ -141,7 +146,7 @@ func _travel() -> void:
 	boot()
 	var a := bot("Asha")
 	check(await landed(a), "a new player lands in a region started on demand")
-	check(a.inv("glider") == 1 and Vector2(a.x - 256, a.z - 256).length() < 10, "starts at Dawnrest with a paraglider")
+	check(a.s.me.inv.is_empty() and a.s.me.gear.is_empty() and Vector2(a.x - 256, a.z - 256).length() < 10, "starts at Dawnrest with nothing at all")
 	var thief := bot("asha", "some-other-token-entirely")
 	check(await until(func() -> bool: return thief.refused != "", 5), "a taken name is refused: " + thief.refused)
 	thief.queue_free()
@@ -287,9 +292,11 @@ func _build() -> void:
 	leave([a])
 
 func _quest() -> void:
+	kit = {"fiber": 8, "flax_shirt": 1, "iron_cuirass": 1, "glider": 1}
 	boot()
 	var a := bot("Asha")
 	await landed(a)
+	await _clothes(a)
 	var lm := {}
 	var tower := {}
 	for l: Dictionary in w.landmarks(Vector2i.ZERO):
@@ -350,7 +357,7 @@ func _quest() -> void:
 	var shards := a.inv("shard")
 	await act(a, "fall", [500.0])
 	await until(func() -> bool: return a.s.me.dead, 2)
-	check(shards > 0 and a.inv("shard") == 0 and a.inv("glider") == 1, "death drops belongings but keeps the paraglider")
+	check(shards > 0 and a.s.me.inv.is_empty() and a.s.me.gear.is_empty(), "death takes everything, down to the shirt")
 	a.s.act("respawn", [])
 	check(await until(func() -> bool: return not a.s.me.dead and Vector2(a.x - 256, a.z - 256).length() < 5, 3), "respawns at Dawnrest")
 	var pack := ""
@@ -363,7 +370,46 @@ func _quest() -> void:
 	await create_timer(0.3).timeout
 	await act(a, "stash", [0, 0, pack, "shard", -99])
 	check(await until(func() -> bool: return a.inv("shard") == shards, 2), "and gets the pack back")
+	await act(a, "stash", [0, 0, pack, "flax_shirt", -99])
+	check(await until(func() -> bool: return a.inv("flax_shirt") == 1, 2), "with the shirt they were wearing")
 	leave([a])
+
+func _clothes(a: Bot) -> void:
+	var b := bot("Bram")
+	await landed(b)
+	# well outside Dawnrest, where blows count
+	var line := _dry_line()
+	b.goal = [400.0, line]
+	await go(a, 401.0, line, 60)
+	await until(func() -> bool: return absf(b.x - 400.0) < 0.1 and absf(b.z - line) < 0.1, 60)
+	a.goal = null
+	b.goal = null
+	await create_timer(0.4).timeout
+	var blow := func() -> float:
+		b.hurt.clear()
+		await create_timer(0.34).timeout
+		await act(a, "hit", ["player", 0, 0, str(b.s.pid)])
+		await until(func() -> bool: return b.hurt.size() > 0, 2)
+		return b.hurt[0] if b.hurt else -1.0
+	var bare: float = await blow.call()
+	await act(b, "wear", ["flax_shirt"])
+	await act(b, "wear", ["iron_cuirass"])
+	check(await until(func() -> bool: return b.s.me.gear == {"body": "iron_cuirass"} and b.inv("flax_shirt") == 1 and b.inv("iron_cuirass") == 0, 2), "putting on a cuirass puts the shirt back in the satchel")
+	check(await until(func() -> bool: return a.worn.get(b.s.pid, 0) == Items.mask(b.s.me.gear) and a.worn[b.s.pid] != 0, 2), "others see what you wear")
+	var armoured: float = await blow.call()
+	check(bare > 0.0 and is_equal_approx(armoured, bare * 0.8), "armour softens a blow (%.1f, then %.1f)" % [bare, armoured])
+	var make := func(id: String) -> int:
+		for i in Items.RECIPES.size():
+			if Items.RECIPES[i].out == id: return i
+		return -1
+	await act(b, "craft", [make.call("flax_trousers")])
+	await act(b, "wear", ["flax_trousers"])
+	check(await until(func() -> bool: return b.s.me.gear.get("legs", "") == "flax_trousers" and b.inv("fiber") == 0, 2), "makes trousers by hand from flax")
+	b.s.act("wear", ["iron_helm"])
+	await create_timer(0.4).timeout
+	check(not b.s.me.gear.has("head"), "can't wear what you don't have")
+	await act(a, "wear", ["flax_shirt"])
+	leave([b])
 
 ## A z where the walk from x=430 to 610 stays on land.
 func _dry_line() -> float:

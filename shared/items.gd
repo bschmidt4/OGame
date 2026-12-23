@@ -14,10 +14,25 @@ const DEF := {
 	"iron_axe": {"name": "Iron axe", "chop": 4, "dmg": 14, "dur": 240}, "iron_pick": {"name": "Iron pick", "mine": 4, "dmg": 12, "dur": 240},
 	"iron_sword": {"name": "Iron sword", "dmg": 28, "dur": 180}, "ancient_blade": {"name": "Ancient blade", "dmg": 45, "dur": 260, "light": true},
 	"glider": {"name": "Paraglider", "tip": "Hold: press Space in the air"},
-	"cloak": {"name": "Warm cloak", "tip": "Carried: keeps out the cold"},
+	"flax_shirt": {"name": "Flax shirt", "slot": "body", "armour": 2, "warm": 4},
+	"hide_jerkin": {"name": "Hide jerkin", "slot": "body", "armour": 8, "warm": 8},
+	"iron_cuirass": {"name": "Iron cuirass", "slot": "body", "armour": 20, "warm": 3},
+	"flax_trousers": {"name": "Flax trousers", "slot": "legs", "armour": 2, "warm": 3},
+	"hide_trousers": {"name": "Hide trousers", "slot": "legs", "armour": 6, "warm": 5},
+	"iron_greaves": {"name": "Iron greaves", "slot": "legs", "armour": 14, "warm": 2},
+	"foot_wraps": {"name": "Foot wraps", "slot": "feet", "armour": 1, "warm": 2},
+	"hide_boots": {"name": "Hide boots", "slot": "feet", "armour": 4, "warm": 4},
+	"fur_hood": {"name": "Fur hood", "slot": "head", "armour": 3, "warm": 7},
+	"iron_helm": {"name": "Iron helm", "slot": "head", "armour": 10, "warm": 1},
+	"cloak": {"name": "Warm cloak", "slot": "back", "armour": 2, "warm": 11},
 }
 
-const START := {"torch": 1, "berry": 5, "glider": 1}
+## Everything that can be worn. The order is part of the network format: only ever add to the end.
+const WORN: Array[String] = ["flax_shirt", "hide_jerkin", "iron_cuirass", "flax_trousers", "hide_trousers", "iron_greaves", "foot_wraps", "hide_boots", "fur_hood", "iron_helm", "cloak"]
+const SLOTS := {"head": "Head", "body": "Body", "legs": "Legs", "feet": "Feet", "back": "Back"}
+
+## People wake with nothing but their underwear.
+const START := {}
 
 const RECIPES := [
 	{"out": "axe", "n": 1, "cost": {"wood": 5, "stone": 3}},
@@ -25,6 +40,13 @@ const RECIPES := [
 	{"out": "sword", "n": 1, "cost": {"wood": 4, "stone": 8, "fiber": 2}},
 	{"out": "torch", "n": 1, "cost": {"wood": 3, "fiber": 1}},
 	{"out": "glider", "n": 1, "cost": {"wood": 12, "fiber": 10}},
+	{"out": "foot_wraps", "n": 1, "cost": {"fiber": 4}},
+	{"out": "flax_trousers", "n": 1, "cost": {"fiber": 8}},
+	{"out": "flax_shirt", "n": 1, "cost": {"fiber": 8}},
+	{"out": "hide_boots", "n": 1, "cost": {"hide": 2, "fiber": 2}, "at": "workbench"},
+	{"out": "hide_trousers", "n": 1, "cost": {"hide": 3, "fiber": 3}, "at": "workbench"},
+	{"out": "hide_jerkin", "n": 1, "cost": {"hide": 4, "fiber": 4}, "at": "workbench"},
+	{"out": "fur_hood", "n": 1, "cost": {"hide": 3, "fiber": 2}, "at": "workbench"},
 	{"out": "cloak", "n": 1, "cost": {"hide": 5, "fiber": 8}, "at": "workbench"},
 	{"out": "meat", "n": 1, "cost": {"raw_meat": 1}, "at": "campfire"},
 	{"out": "stew", "n": 1, "cost": {"raw_meat": 1, "mushroom": 2, "berry": 2}, "at": "campfire"},
@@ -32,6 +54,9 @@ const RECIPES := [
 	{"out": "iron_axe", "n": 1, "cost": {"wood": 8, "iron": 4}, "at": "workbench"},
 	{"out": "iron_pick", "n": 1, "cost": {"wood": 8, "iron": 4}, "at": "workbench"},
 	{"out": "iron_sword", "n": 1, "cost": {"wood": 4, "iron": 6, "hide": 2}, "at": "workbench"},
+	{"out": "iron_helm", "n": 1, "cost": {"iron": 5, "hide": 1}, "at": "workbench"},
+	{"out": "iron_greaves", "n": 1, "cost": {"iron": 7, "hide": 2}, "at": "workbench"},
+	{"out": "iron_cuirass", "n": 1, "cost": {"iron": 10, "hide": 2}, "at": "workbench"},
 	{"out": "ancient_blade", "n": 1, "cost": {"iron": 8, "shard": 6}, "at": "workbench"},
 ]
 
@@ -93,6 +118,20 @@ static func take(inv: Dictionary, cost: Dictionary) -> void:
 static func give(inv: Dictionary, gain: Dictionary) -> void:
 	for k: String in gain:
 		inv[k] = mini(inv.get(k, 0) + gain[k], 9999)
+
+## What someone wears ({slot: item}) as one bit per garment.
+static func mask(gear: Dictionary) -> int:
+	var m := 0
+	for item: String in gear.values():
+		m |= 1 << WORN.find(item)
+	return m
+
+## Adds up "armour" (percent of a blow kept off) or "warm" (degrees) over everything worn.
+static func total(gear: Dictionary, what: String) -> int:
+	var n := 0
+	for item: String in gear.values():
+		n += DEF[item].get(what, 0)
+	return n
 
 static func label(cost: Dictionary) -> String:
 	var parts := PackedStringArray()

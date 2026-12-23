@@ -44,7 +44,7 @@ func _run() -> void:
 	out = Args.one(a, "out", "/tmp")
 	port = int(Args.one(a, "port", "19500"))
 	var data := OS.get_cache_dir().path_join("ogame-shots-%d" % port)
-	coord = OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", data, "--exit-when-empty", "3", "--peaceful", "--trust-clients", "--kit", '{"wood":400,"stone":400,"fiber":60,"hide":20,"iron_sword":1,"axe":1,"iron":20,"shard":8,"core":1,"meat":4,"mushroom":6}'])
+	coord = OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", data, "--exit-when-empty", "3", "--peaceful", "--trust-clients", "--kit", Args.one(a, "kit", '{"wood":400,"stone":400,"fiber":60,"hide":20,"iron_sword":1,"axe":1,"iron":20,"shard":8,"core":1,"meat":4,"mushroom":6,"hide_jerkin":1,"hide_trousers":1,"hide_boots":1,"cloak":1,"iron_helm":1}')])
 	game = Game.new()
 	RenderingServer.render_loop_enabled = false  # a software renderer cannot load and draw at once
 	root.add_child(game)
@@ -82,6 +82,24 @@ func _meadow() -> void:
 	game.player.auto = {"move": Vector2(0, -1), "sprint": true}
 	await wait(1.5)
 	await shot("sprint")
+	game.player.auto = {}
+
+## The first minute: nothing but underwear. Use with --kit {}
+func _wake() -> void:
+	face(2.6, -0.12, 3.4)
+	game.player.facing = 2.6
+	await wait(1.2)
+	await shot("wake")
+
+func _dressed() -> void:
+	for id: String in ["hide_jerkin", "hide_trousers", "hide_boots", "cloak"]:
+		game.session.act("wear", [id])
+	game.session.act("hold", ["iron_sword"])
+	await wait(0.8)
+	face(0.9, -0.10, 4.2)
+	game.player.auto = {"move": Vector2(0, -1), "sprint": true}
+	await wait(1.6)
+	await shot("dressed_run")
 	game.player.auto = {}
 
 func _lm(type: String) -> Dictionary:

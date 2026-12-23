@@ -10,7 +10,6 @@ const TICK := 0.1
 const IDLE_QUIT := 40.0
 const SITE_RESET := 2700.0
 const DECAY_SECS := 259200.0  # unclaimed buildings last three days
-const KEEP_ON_DEATH := ["glider", "cloak", "torch"]
 
 var world := WorldGen.new()
 var region: Vector2i
@@ -187,6 +186,7 @@ func _coord_msg(_peer: int, m: Array) -> void:
 			_all(["names", _names()])
 		"adopt":  # pid, epoch, name, state
 			var p: Dictionary = m[4].duplicate(true)
+			p.merge({"gear": {}})  # saved before clothes existed
 			p.merge({"pid": m[1], "epoch": m[2], "name": m[3], "leaving": false, "anim": 0, "allow": 20.0, "allow_y": 12.0, "moved": Time.get_ticks_msec(), "swing": 0, "dirty": true, "gone": false, "corr": 0}, true)
 			players[m[1]] = p
 			up.send(1, ["adopted", m[1], m[2]])
@@ -243,6 +243,7 @@ func _public_structs() -> Dictionary:
 
 # ---------------------------------------------------------------- players
 
+const BARE := 13.0  ## how warm mild daylight feels on bare skin
 const RUNTIME := ["pid", "epoch", "name", "leaving", "anim", "allow", "allow_y", "moved", "swing", "dirty", "gone", "corr"]
 
 func _state(p: Dictionary) -> Dictionary:
@@ -296,7 +297,7 @@ func _teleport(p: Dictionary, x: float, y: float, z: float) -> void:
 func _tick_player(p: Dictionary, now: float) -> void:
 	if p.dirty and frame % 2 == 0:
 		p.dirty = false
-		_tell(p, ["me", {"hp": p.hp, "max_hp": p.max_hp, "hunger": p.hunger, "stam": p.stam, "inv": p.inv, "wear": p.wear, "held": p.held, "towers": p.towers, "seen": p.seen, "dead": p.dead, "temp": p.get("temp", 15.0), "bed": p.bed}])
+		_tell(p, ["me", {"hp": p.hp, "max_hp": p.max_hp, "hunger": p.hunger, "stam": p.stam, "inv": p.inv, "gear": p.gear, "wear": p.wear, "held": p.held, "towers": p.towers, "seen": p.seen, "dead": p.dead, "temp": p.get("temp", 15.0), "bed": p.bed}])
 	if not p.dead and not p.leaving and (frame + p.pid) % 5 == 0 and world.in_lava(p.x, p.y, p.z):
 		_hurt(p, 14.0, "the fire")
 	if p.dead or p.leaving or (frame + p.pid) % 30 != 0:
@@ -307,10 +308,10 @@ func _tick_player(p: Dictionary, now: float) -> void:
 		p.seen.append(key)
 	p.hunger = maxf(p.hunger - 0.12, 0.0)
 	var h := world.height(p.x, p.z)
-	var t := 17.0 + world.climate(p.x, p.z).x * 28.0 - maxf(h - 40.0, 0.0) * 0.14 + WorldGen.ashen(world.climate(p.x, p.z)) * 18.0
+	var t := BARE + world.climate(p.x, p.z).x * 28.0 - maxf(h - 40.0, 0.0) * 0.14 + WorldGen.ashen(world.climate(p.x, p.z)) * 18.0
 	if Cfg.is_night(Cfg.day_time(now)):
 		t -= 9.0
-	if p.inv.has("cloak"): t += 18.0
+	t += Items.total(p.gear, "warm")
 	if p.held == "torch": t += 6.0
 	if p.warm > now: t += 20.0
 	if _station(p, "campfire", 8.0): t += 30.0
@@ -323,9 +324,12 @@ func _tick_player(p: Dictionary, now: float) -> void:
 		p.hp = minf(p.hp + 2.0, p.max_hp)
 	p.dirty = true
 
-func _hurt(p: Dictionary, dmg: float, by: String) -> void:
+## A blow is softened by armour. Hunger, cold, fire and falls are not.
+func _hurt(p: Dictionary, dmg: float, by: String, blow := false) -> void:
 	if p.dead or p.leaving:
 		return
+	if blow:
+		dmg *= 1.0 - Items.total(p.gear, "armour") / 100.0
 	p.hp -= dmg
 	p.dirty = true
 	_tell(p, ["ouch", dmg])
@@ -333,11 +337,12 @@ func _hurt(p: Dictionary, dmg: float, by: String) -> void:
 		return
 	p.hp = 0.0
 	p.dead = true
-	var drop := {}
-	for k: String in p.inv.keys():
-		if k not in KEEP_ON_DEATH:
-			drop[k] = p.inv[k]
-			p.inv.erase(k)
+	# everything stays where you fell, down to the shirt
+	var drop: Dictionary = p.inv
+	for item: String in p.gear.values():
+		Items.give(drop, {item: 1})
+	p.inv = {}
+	p.gear = {}
 	p.held = ""
 	if drop:
 		_drop_pack(p.x, p.y, p.z, drop, p.pid, p.name)
@@ -476,6 +481,23 @@ func _act(p: Dictionary, seq: int, name_: String, a: Array) -> void:
 			if _args(a, [TYPE_STRING]) and (a[0] == "" or p.inv.has(a[0])):
 				p.held = a[0]
 				p.dirty = true
+		"wear":  # item: put it on, swapping with whatever was there
+			if not _args(a, [TYPE_STRING]) or not p.inv.has(a[0]) or not Items.DEF[a[0]].has("slot"):
+				return
+			var slot: String = Items.DEF[a[0]].slot
+			Items.take(p.inv, {a[0]: 1})
+			if p.gear.has(slot):
+				Items.give(p.inv, {p.gear[slot]: 1})
+			p.gear[slot] = a[0]
+			p.dirty = true
+			_res(p, seq, true)
+		"strip":  # slot
+			if not _args(a, [TYPE_STRING]) or not p.gear.has(a[0]):
+				return
+			Items.give(p.inv, {p.gear[a[0]]: 1})
+			p.gear.erase(a[0])
+			p.dirty = true
+			_res(p, seq, true)
 		"fall":
 			if _args(a, [TYPE_FLOAT]) and a[0] > 0.0:
 				_hurt(p, minf(a[0], 500.0), "a fall")
@@ -531,7 +553,7 @@ func _apply(p: Dictionary, fx: Dictionary) -> void:
 	if fx.has("open"):
 		_tell(p, ["box", fx.rx, fx.rz, fx.id, fx.open])
 	if fx.has("hurt"):
-		_hurt(p, fx.hurt, fx.get("from", "something"))
+		_hurt(p, fx.hurt, fx.get("from", "something"), true)
 	p.dirty = true
 	if fx.has("seq"):
 		_res(p, fx.seq, fx.get("ok", false), fx.get("msg", ""))
@@ -657,7 +679,7 @@ func _hit_player(by: Dictionary, d: Dictionary) -> Dictionary:
 		return _no("They are your ally")
 	if Vector2(p.x - Cfg.SPAWN.x, p.z - Cfg.SPAWN.y).length() < 60.0:
 		return _no("Dawnrest is a place of peace")
-	_hurt(p, d.dmg, by.name)
+	_hurt(p, d.dmg, by.name, true)
 	_all(["thud", p.x, p.y + 1.0, p.z, "flesh"])
 	return {"ok": true, "wear": d.tool}
 
@@ -933,7 +955,7 @@ func _pick_foe(m: Dictionary, def: Dictionary) -> Dictionary:
 
 func _strike(m: Dictionary, def: Dictionary) -> void:
 	if players.has(m.foe) and not players[m.foe].leaving:
-		_hurt(players[m.foe], def.dmg, "a " + def.name.to_lower())
+		_hurt(players[m.foe], def.dmg, "a " + def.name.to_lower(), true)
 	else:  # they stand near us but a neighbour owns them
 		up.send(1, ["pfx", m.foe, {"hurt": float(def.dmg), "from": "a " + def.name.to_lower()}])
 
@@ -963,7 +985,7 @@ func _send_entities() -> void:
 		var ms := []
 		for p: Dictionary in players.values():
 			if p.pid != pid and not p.leaving and maxf(absf(p.x - g.x), absf(p.z - g.z)) < Cfg.INTEREST:
-				ps.append([p.pid, Vector3(p.x - ox, p.y, p.z - oz), p.yaw, p.anim, p.hp / p.max_hp, p.held, p.dead])
+				ps.append([p.pid, Vector3(p.x - ox, p.y, p.z - oz), p.yaw, p.anim, p.hp / p.max_hp, p.held, p.dead, Items.mask(p.gear)])
 		for m: Dictionary in mobs.values():
 			if maxf(absf(m.x - g.x), absf(m.z - g.z)) < 110.0:
 				ms.append([m.id, m.kind, Vector3(m.x - ox, m.y, m.z - oz), m.yaw, m.act, m.hp / Items.MOBS[m.kind].hp])

@@ -10,7 +10,7 @@ func check(ok: bool, what: String) -> void:
 	if ok: good += 1
 	else:
 		bad += 1
-		print("FAIL ", what)
+		print("FAIL  ", what)
 
 ## Plays a fight against someone who circles, rolls and strikes. Returns what happened.
 func fight(kind: String, rng_seed: int, skill: float, damage: float, people := 1) -> Dictionary:
@@ -125,5 +125,5 @@ func _init() -> void:
 		var many := fight(kind, 9, 0.7, 20.0, 3)
 		check(many.won, "%s falls to three" % kind)
 		print("%s against three: %.0f s" % [kind, many.time])
-	print("%d ok, %d failed" % [good, bad])
+	print("%s: %d checks, %d failures" % ["FAILED" if bad else "ALL PASSED", good + bad, bad])
 	quit(1 if bad else 0)

@@ -180,7 +180,7 @@ across borders, through crafting and building, a raid on a locked house, a serve
 It also plays the real client's movement headless and walks a player through an abbey, both arenas and a
 painted door. `tests/shots.gd` takes screenshots of the running game.
 
-`tests/duel.gd` plays hundreds of boss fights against simulated players of every skill, and checks that each
+`tests/duel.gd` plays 18 boss fights against simulated players of middling skill, and checks that each
 move can be rolled through at up to 120 ms of lag. `tests/fight.gd` fights both for real, client and servers.
 
 See a boss's moves moment by moment:

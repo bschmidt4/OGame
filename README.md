@@ -41,9 +41,9 @@ Port 7701 is for the servers only and listens on localhost.
 
 ## What is in the world
 
-- **Land** in seven biomes: meadow, forest, autumn hills, snow, dune desert with red mesas,
-  volcanic ground with lakes of fire, and a twilight hollow of glowing plants. Between them run
-  cliffs, plateaus and eroded mountain ranges. It is a pure function of the seed, so it has no
+- **Land** in nine biomes: meadow, forest, autumn hills, snow, dune desert with red mesas,
+  volcanic ground with lakes of fire, a twilight hollow of glowing plants, drowned fens of moss-hung
+  cypress, and terraced hills under cherry and bamboo. Between them run cliffs, plateaus and eroded mountain ranges. It is a pure function of the seed, so it has no
   edge and takes no storage.
 - **Rivers** rise in the hills, drop over cliffs as waterfalls, fill lakes and run to the sea. The
   current carries swimmers along.
@@ -52,7 +52,15 @@ Port 7701 is for the servers only and listens on localhost.
   camps. Every puzzle is built so it can be solved.
 - **Survival**: you wake with nothing but your underwear. Pull flax and shrubs for fibre, strike
   trees for wood, and make the rest. Hunger, cold, lava, tool wear and wildlife all bite.
-- **Creatures**: deer, boar and wolves roam the land; Grubkin hold the camps and stone sentinels the
+- **Weather** drifts over the world in fronts and is the same for everyone: rain, thunderstorms, snow
+  on high ground, sandstorms in the desert. Rain soaks and chills people and puts out fires in the
+  open, so cook under a roof, or wear a resin cape.
+- **Fishing**: hold a rod, strike at open water, and strike again when the float goes under. Fish bite
+  sooner in rain and in low light.
+- **Poison**: a mirejaw's bite keeps hurting and stops wounds mending. A tonic of bitterroot, which
+  grows where mirejaws live, cures it and keeps it off for four minutes.
+- **Creatures**: deer, boar and wolves roam the land; mirejaws lie in fen pools with only their eyes
+  showing; Grubkin hold the camps and stone sentinels the
   vaults. Every blow is announced by a pose, a sound and lit eyes, and is aimed when it starts, so
   step aside or back. A solid hit breaks a wind-up, though not twice in a row.
 - **Clothes** go on five parts of the body: flax by hand, hide and iron at a workbench. Each adds
@@ -120,13 +128,19 @@ Everything is modelled, painted and shaded in code.
   lean and tint (`client/foliage.gd`, `client/terrain_job.gd`).
 - **Light**: `client/daylight.gd` tints sky, haze and ambient light for the hour and the land
   you stand in. `client/air.gd` adds pollen, snow, blown sand, embers, fireflies and mist.
+- **Clouds** (`client/clouds.gd`, `client/gpu/`): a layer of real volume, marched by compute shaders into
+  a map of the sky a few tiles a frame. The same clouds shade the ground.
+- **Ray tracing** (`client/rays.gd`, `client/gpu/rays_*.glsl`): on cards that can, land, trees and
+  buildings cast traced soft shadows, bounce their colour onto what is near, and show in water and rain
+  pools. Settings offer it only where it works. People and creatures still use shadow maps, and
+  don't show in reflections.
 - **Changing the land**: raise `TERRAIN` in `shared/cfg.gd`. A world saved on older land is
   moved aside, never deleted, and a new one begins.
 
 Preview places without starting a server:
 
 ```bash
-godot --path . -s tests/look.gd -- --out /tmp --scenes meadow,cliff,mesa,snow,fall,stream,lake,valley,abbey
+godot --path . -s tests/look.gd -- --out /tmp --scenes meadow,cliff,mesa,snow,fall,stream,lake,valley,abbey,fen,blossom,steps
 ```
 
 After changing `tools/people.gd` or `tools/beasts.gd`, bake again (allow a good few minutes; `--only` takes parts of the work):
@@ -135,7 +149,7 @@ After changing `tools/people.gd` or `tools/beasts.gd`, bake again (allow a good 
 godot --headless --path . -s tools/bake.gd
 ```
 
-See people and creatures without a server (`start`, `gear`, `faces`, `looks`, `looks2`, `moves`, `run`, `beasts`, `foes`, `herd`, `strike`, `blow`):
+See people and creatures without a server (`start`, `gear`, `faces`, `looks`, `looks2`, `moves`, `run`, `beasts`, `foes`, `herd`, `strike`, `blow`, `mire`, `tools`):
 
 ```bash
 godot --path . -s tests/cast.gd -- --view gear --out /tmp/gear.png

@@ -598,8 +598,9 @@ func _do(p: Dictionary, seq: int, name_: String, a: Array) -> void:
 			var t := _tool(p)
 			_send_op(p, seq, Vector2i(a[1], a[2]), "hit", {"kind": a[0], "id": a[3], "dmg": t.get("dmg", 5), "chop": t.get("chop", 1), "mine": t.get("mine", 1), "tool": p.held if t else ""})
 		"fish":  # which way: throws the line, or pulls it in
-			if not _args(a, [TYPE_FLOAT]) or p.held != "rod" or not is_finite(a[0]):
+			if not _args(a, [TYPE_FLOAT]) or p.held != "rod" or not is_finite(a[0]) or Time.get_ticks_msec() - p.swing < 320:
 				return
+			p.swing = Time.get_ticks_msec()
 			if p.has("line"):
 				_pull(p, seq)
 			else:

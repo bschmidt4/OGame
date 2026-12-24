@@ -149,7 +149,7 @@ func _wilds(w: WorldGen) -> void:
 			if not at and w.height(x, z) > 0.3 and w.height(x, z) < 3.0 and w.height(x, z + 8.0) < -0.7 and w.rivers.at(w, x, z + 8.0)[0] > 40.0: at = [x, z]
 	check(at.size() == 2, "dry ground beside a pool")
 	rs.region = Cfg.region_of(at[0], at[1])
-	var p := {"pid": 7, "epoch": 1, "name": "Wren", "x": at[0], "y": w.height(at[0], at[1]), "z": at[1], "hp": 100.0, "max_hp": 100.0, "hunger": 80.0, "stam": 100.0, "warm": 1e12, "inv": {"tonic": 1, "rod": 1}, "gear": {}, "wear": {}, "held": "rod", "towers": [], "seen": [], "bed": null, "dead": false, "leaving": false, "dirty": false, "lone": 0.0, "blow": 0.0, "swing": 0}
+	var p := {"pid": 7, "epoch": 1, "name": "Wren", "x": at[0], "y": w.height(at[0], at[1]), "z": at[1], "hp": 100.0, "max_hp": 100.0, "hunger": 80.0, "stam": 100.0, "warm": 1e12, "inv": {"tonic": 1, "rod": 1}, "gear": {}, "wear": {}, "held": "rod", "towers": [], "seen": [], "bed": null, "dead": false, "leaving": false, "dirty": false, "lone": 0.0, "blow": 0.0, "swing": -1000}
 	rs.players[7] = p
 	rs._spawn("mirejaw", at[0], p.y, at[1] + 1.5)
 	var m: Dictionary = rs.mobs.values()[0]
@@ -168,24 +168,31 @@ func _wilds(w: WorldGen) -> void:
 	p.lone = 0.0
 	check(rs._pick_foe(m, Items.MOBS.mirejaw).is_empty(), "but nobody is hunted who isn't there")
 	rs.mobs.clear()
+	p.swing = -1000
 	rs._do(p, 2, "fish", [0.0])
 	check(p.has("line"), "a line can be thrown into a pool")
+	p.swing = -1000
 	rs._do(p, 3, "fish", [0.0])
 	check(not p.has("line") and not p.inv.has("fish"), "pulled in too soon it comes up empty")
+	p.swing = -1000
 	rs._do(p, 4, "fish", [0.0])
 	rs._tick_line(p, p.line.at + 0.01)
+	p.swing = -1000
 	rs._do(p, 5, "fish", [0.0])
 	check(p.inv.get("fish", 0) > 0 and p.wear.get("rod", 0) == 1, "pulled in on the bite it brings a fish")
+	p.swing = -1000
 	rs._do(p, 6, "fish", [0.0])
 	rs._tick_line(p, p.line.at + 0.01)
 	var had: int = p.inv.fish
 	rs._tick_line(p, p.line.at + 9.0)
 	check(not p.has("line") and p.inv.fish == had, "too late and it is gone")
+	p.swing = -1000
 	rs._do(p, 7, "fish", [0.0])
 	p.x += 3.0
 	rs._tick_line(p, 0.0)
 	check(not p.has("line"), "walking off pulls the line in")
 	p.x -= 3.0
+	p.swing = -1000
 	rs._do(p, 8, "fish", [NAN])
 	check(not p.has("line"), "nonsense is refused")
 	# creatures of the fen keep to it, afloat

@@ -44,7 +44,7 @@ func _run() -> void:
 	out = Args.one(a, "out", "/tmp")
 	port = int(Args.one(a, "port", "19500"))
 	var data := OS.get_cache_dir().path_join("ogame-shots-%d" % port)
-	coord = OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", data, "--exit-when-empty", "3", "--peaceful", "--trust-clients", "--kit", Args.one(a, "kit", '{"wood":400,"stone":400,"fiber":60,"hide":20,"iron_sword":1,"axe":1,"iron":20,"shard":8,"core":1,"meat":4,"mushroom":6,"hide_jerkin":1,"hide_trousers":1,"hide_boots":1,"cloak":1,"iron_helm":1}')])
+	coord = OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", data, "--exit-when-empty", "3", "--peaceful", "--trust-clients", "--kit", Args.one(a, "kit", '{"wood":400,"stone":400,"fiber":60,"hide":20,"iron_sword":1,"axe":1,"iron":20,"shard":8,"core":1,"meat":4,"mushroom":6,"hide_jerkin":1,"hide_trousers":1,"hide_boots":1,"cloak":1,"iron_helm":1,"rod":1}')])
 	game = Game.new()
 	RenderingServer.render_loop_enabled = false  # a software renderer cannot load and draw at once
 	root.add_child(game)
@@ -223,6 +223,43 @@ func _far(n: String, biome: int) -> void:
 			await shot(n)
 			return
 	print("no site for ", n)
+
+## Beside a pool in the drowned fens: a line in the water, a bite, and something that was a log a moment ago.
+func _fen() -> void:
+	for i in 20000:
+		var x := (w.rand01(i, 5, 9) - 0.5) * 12000.0
+		var z := (w.rand01(i, 6, 9) - 0.5) * 12000.0
+		if WorldGen.fenny(w.climate(x, z)) < 0.98 or w.height(x, z) < 0.35 or w.height(x, z) > 2.5 or w.height(x, z - 8.0) > -0.8 or w.height(x, z - 20.0) > -0.5: continue
+		await jump_to(x, z)
+		face(0.35, -0.16, 5.0)
+		print("held ", await act("hold", ["rod"]))
+		await until(func() -> bool: return game.session.me.held == "rod", 5)
+		game.player.yaw = 0.0
+		game.strike()
+		await until(func() -> bool: return not game.lines.is_empty(), 5)
+		face(0.35, -0.16, 5.0)
+		await wait(1.5)
+		await shot("fishing")
+		await until(func() -> bool: return game.lines.is_empty() or game.lines[game.session.pid].dip > 0.0, 15)
+		var fish: int = game.session.me.inv.get("fish", 0)
+		game.swing_at = 0
+		game.strike()
+		print("caught ", await until(func() -> bool: return game.session.me.inv.get("fish", 0) > fish, 5), " bodies ", game.bodies.values().map(func(b: Dictionary) -> String: return b.kind))
+		var c := Creature.new()
+		c.setup("mirejaw")
+		game.view.content.add_child(c)
+		c.position = game.player.position + Vector3(-1.5, 0, -7.0)
+		c.position.y = -game.view.oy - 0.36 if "oy" in game.view else -0.36
+		c.rotation.y = 0.5
+		for k in 40: c.animate(1.0 / 60, 1, 3.0, 1.0)
+		await shot("mirejaw")
+		return
+
+func act(n: String, args: Array) -> bool:
+	var r := []
+	game.session.act(n, args, func(ok: bool, _t: String) -> void: r.append(ok))
+	await until(func() -> bool: return not r.is_empty(), 5)
+	return not r.is_empty() and r[0]
 
 func _night() -> void:
 	game.force_time = 0.93

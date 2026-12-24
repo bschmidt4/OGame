@@ -80,8 +80,11 @@ func _land(n: String) -> Array:
 				q = clampf(h - near, 0, 12) + clampf(near - w.height(x + d.x * 90, z + d.y * 90), 0, 14) + clampf(w.height(x + d.x * 90, z + d.y * 90) - w.height(x + d.x * 170, z + d.y * 170), 0, 14)
 			if n == "blossom":  # gentle steps with trees on them
 				if k > 0 or absf(w.height(x + 60, z) - h) + absf(w.height(x, z - 60) - h) > 22.0: break
-				var ahead := Vector2(floorf((x + d.x * 24) / 64), floorf((z + d.y * 40) / 64))
-				q = w.nodes(int(ahead.x), int(ahead.y)).filter(func(e: Dictionary) -> bool: return e.kind == "cherry").size()
+				q = 0.0
+				for e: Dictionary in w.nodes(floori(x / 64), floori(z / 64)) + w.nodes(floori(x / 64), floori(z / 64) - 1):
+					var to := Vector2(e.x - x, e.z - z)
+					if e.kind == "cherry" and to.y < -14.0 and absf(to.x) < -to.y: q += 1.0
+					elif to.length() < 13.0 and e.kind in Foliage.FAR: q -= 5.0
 			if q > score:
 				score = q
 				best = [x, z, yaw, -0.10 if n != "steps" else -0.22, 6.0 if n != "steps" else 9.0]

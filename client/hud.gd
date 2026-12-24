@@ -50,6 +50,13 @@ var stamina_spent := false
 var wheel_show := 0.0
 var prompt := ""
 var hint := ""
+var foe := {}        ## the great foe being fought: title, hp (0..1), broken, fury
+var foe_show := 0.0
+var foe_was := 1.0   # the part of its strength lost just now, still draining
+var foe_hold := 0.0
+var foe_last := {"title": "", "hp": 0.0}
+var lock_at := Vector2.INF   ## where on the screen the eyes are locked
+var verdict := ["", 9.0, Color.WHITE]  ## great words across the middle: text, age, colour
 var aimed := {}  # the built piece being looked at: name, hp, full, tip
 var heading := 0.0
 var where := [0.0, 0.0]
@@ -371,6 +378,15 @@ func add_chat(kind: String, who: String, text: String) -> void:
 func tick(dt: float) -> void:
 	hurt_flash = maxf(hurt_flash - dt * 1.8, 0.0)
 	wheel_show = move_toward(wheel_show, 1.0 if stamina < stamina_max - 0.5 else 0.0, dt * 4.0)
+	verdict[1] += dt
+	foe_show = move_toward(foe_show, 1.0 if foe else 0.0, dt * (1.6 if foe else 0.7))
+	if foe:
+		if foe.hp < foe_last.get("hp", 1.0) - 0.0005: foe_hold = 0.8
+		if foe_last.get("title", "") != foe.title: foe_was = foe.hp
+		foe_last = foe.duplicate()
+	foe_hold -= dt
+	if foe_hold <= 0.0: foe_was = move_toward(foe_was, foe_last.get("hp", 0.0), dt * 0.35)
+	foe_was = maxf(foe_was, foe_last.get("hp", 0.0))
 	fade.color = Color(0.7, 0.08, 0.05, hurt_flash * 0.32)
 	dead_panel.visible = me.get("dead", false)
 	build_bar.visible = building != ""
@@ -382,7 +398,7 @@ func tick(dt: float) -> void:
 
 func _text(c: Control, p: Vector2, s: String, size: int, col := PAPER, align := HORIZONTAL_ALIGNMENT_LEFT, w := -1.0) -> void:
 	var f := ThemeDB.fallback_font
-	c.draw_string_outline(f, p, s, align, w, size, 5, Color(0, 0, 0, 0.5))
+	c.draw_string_outline(f, p, s, align, w, size, 6, Color(0.03, 0.04, 0.06, 0.72 * col.a))
 	c.draw_string(f, p, s, align, w, size, col)
 
 func _heart(p: Vector2, r: float, fill: float) -> void:
@@ -450,7 +466,13 @@ func _paint() -> void:
 			var col := Color(0.95, 0.30, 0.25) if stamina_spent else Color(0.48, 0.90, 0.36) if stamina > 25 else Color(0.98, 0.75, 0.25)
 			if have > 0.01:
 				paint.draw_arc(w, r, -PI / 2, -PI / 2 + TAU * have, 40, Color(col, wheel_show), 5.5, true)
-	paint.draw_circle(sz * 0.5, 2.2, Color(1, 1, 1, 0.55))
+	if lock_at != Vector2.INF:
+		paint.draw_circle(lock_at, 9.0, Color(1, 1, 1, 0.16))
+		paint.draw_circle(lock_at, 4.0, Color(1.0, 0.97, 0.88, 0.95))
+	else:
+		paint.draw_circle(sz * 0.5, 2.2, Color(1, 1, 1, 0.55))
+	if foe_show > 0.01: _paint_foe(sz)
+	if verdict[1] < 5.5: _paint_verdict(sz)
 	if prompt != "":
 		var f := ThemeDB.fallback_font
 		var pw := f.get_string_size(prompt, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
@@ -472,6 +494,44 @@ func _paint() -> void:
 		_text(paint, Vector2(0, sz.y - 26), hint, 13, Color(PAPER, 0.75), HORIZONTAL_ALIGNMENT_CENTER, sz.x)
 	if me.held != "":
 		_text(paint, Vector2(sz.x - 240, sz.y - 30), Items.DEF[me.held].name, 16, PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 216)
+
+## Its name and strength across the foot of the screen.
+func _paint_foe(sz: Vector2) -> void:
+	var w := minf(sz.x * 0.56, 900.0)
+	var o := Vector2((sz.x - w) * 0.5, sz.y - 92.0)
+	var a := foe_show
+	_text(paint, o + Vector2(2, -9), foe_last.title, 19, Color(PAPER, a))
+	paint.draw_rect(Rect2(o - Vector2(2, 2), Vector2(w + 4, 14)), Color(0.02, 0.02, 0.03, 0.72 * a))
+	paint.draw_rect(Rect2(o - Vector2(2, 2), Vector2(w + 4, 14)), Color(0.72, 0.62, 0.40, 0.65 * a), false, 1.0)
+	var part := clampf(foe_last.hp, 0.0, 1.0)
+	paint.draw_rect(Rect2(o, Vector2(w * clampf(foe_was, 0.0, 1.0), 10)), Color(0.92, 0.74, 0.30, 0.9 * a))
+	paint.draw_rect(Rect2(o, Vector2(w * part, 10)), Color(0.62, 0.10, 0.10, a))
+	paint.draw_rect(Rect2(o, Vector2(w * part, 4)), Color(0.80, 0.22, 0.18, a))
+	if foe_last.get("broken", false):
+		_text(paint, o + Vector2(0, -34), "Off balance: strike now", 15, Color(1.0, 0.86, 0.45, a * (0.65 + 0.35 * sin(Time.get_ticks_msec() * 0.009))), HORIZONTAL_ALIGNMENT_CENTER, w)
+
+func say(text: String, col: Color) -> void:
+	verdict = [text, 0.0, col]
+
+func _paint_verdict(sz: Vector2) -> void:
+	var t: float = verdict[1]
+	var a := smoothstep(0.0, 0.9, t) * (1.0 - smoothstep(4.0, 5.4, t))
+	var mid := sz.y * 0.44
+	for q: Array in [[-86.0, -34.0, 0.0, 0.64], [-34.0, 34.0, 0.64, 0.64], [34.0, 86.0, 0.64, 0.0]]:  # a band of dusk behind the words
+		var c0 := Color(0, 0, 0, q[2] * a)
+		var c1 := Color(0, 0, 0, q[3] * a)
+		paint.draw_polygon(PackedVector2Array([Vector2(0, mid + q[0]), Vector2(sz.x, mid + q[0]), Vector2(sz.x, mid + q[1]), Vector2(0, mid + q[1])]), PackedColorArray([c0, c0, c1, c1]))
+	var size := int(minf(sz.x / 19.0, 66.0))
+	var f := ThemeDB.fallback_font
+	var text: String = " ".join(verdict[0].split("")).replace("   ", "    ")
+	var grow := 1.0 + 0.035 * t / 5.0
+	var wide := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	if wide * grow > sz.x * 0.94: grow = sz.x * 0.94 / wide
+	paint.draw_set_transform(Vector2(sz.x * 0.5, mid + size * 0.34), 0.0, Vector2(grow, grow))
+	var col: Color = verdict[2]
+	paint.draw_string_outline(f, Vector2(-wide * 0.5, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 14, Color(col, 0.10 * a))
+	paint.draw_string(f, Vector2(-wide * 0.5, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(col, a))
+	paint.draw_set_transform(Vector2.ZERO)
 
 # ---------------------------------------------------------------- map
 
@@ -568,7 +628,14 @@ func _paint_map() -> void:
 			_text(map_view, p + Vector2(0, 14), Names.region(world, r), 10, Color(PAPER, 0.9), HORIZONTAL_ALIGNMENT_CENTER, cell)
 			for lm: Dictionary in world.landmarks(r):
 				var q := _map_pos(lm.x, lm.z)
-				var col: Color = {"vault": Color(1.0, 0.62, 0.2), "tower": TEAL, "camp": Color(0.95, 0.35, 0.3), "ruins": Color(0.92, 0.9, 0.82), "stones": Color(0.75, 0.6, 1.0), "abbey": Color(0.45, 0.62, 1.0), "rampart": Color(0.80, 0.80, 0.70), "mural": Color(0.25, 0.85, 0.80)}[lm.type]
+				var col: Color = {"vault": Color(1.0, 0.62, 0.2), "tower": TEAL, "camp": Color(0.95, 0.35, 0.3), "ruins": Color(0.92, 0.9, 0.82), "stones": Color(0.75, 0.6, 1.0), "abbey": Color(0.45, 0.62, 1.0), "rampart": Color(0.80, 0.80, 0.70), "mural": Color(0.25, 0.85, 0.80), "court": Color(1.0, 0.84, 0.25), "lair": Color(0.55, 0.88, 1.0)}[lm.type]
+				if lm.type in ["court", "lair"]:  # a great foe
+					var s := PackedVector2Array()
+					for i in 16: s.append(q + Vector2.from_angle(TAU * i / 16.0) * (9.0 if i % 2 == 0 else 4.5))
+					map_view.draw_colored_polygon(s, Color(0, 0, 0, 0.6))
+					for i in 16: s[i] = q + (s[i] - q) * 0.78
+					map_view.draw_colored_polygon(s, col)
+					continue
 				map_view.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -5), q + Vector2(5, 0), q + Vector2(0, 5), q + Vector2(-5, 0)]), Color(0, 0, 0, 0.6))
 				map_view.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -3.5), q + Vector2(3.5, 0), q + Vector2(0, 3.5), q + Vector2(-3.5, 0)]), col)
 	for t: Array in _towers():
@@ -582,7 +649,7 @@ func _paint_map() -> void:
 	var p := _map_pos(where[0], where[1])
 	var f := Vector2(-sin(heading), -cos(heading))
 	map_view.draw_colored_polygon(PackedVector2Array([p + f * 11, p + f.rotated(2.5) * 8, p + f.rotated(-2.5) * 8]), Color(1.0, 0.85, 0.25))
-	_text(map_view, Vector2(10, map_view.size.y - 12), "Click a ringed tower to travel    ◆ orange vault  blue tower  red camp  white ruins  violet stones  light blue abbey  grey rampart  teal painted door", 11)
+	_text(map_view, Vector2(10, map_view.size.y - 12), "Click a ringed tower to travel    ◆ orange vault  blue tower  red camp  white ruins  violet stones  light blue abbey  grey rampart  teal painted door   ✶ gold or ice star: a great foe", 11)
 
 func _map_click(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:

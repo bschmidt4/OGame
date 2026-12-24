@@ -11,6 +11,7 @@ instance uniform float fury = 0.0;   // about to strike
 instance uniform float fade = 0.0;   // falling apart after death
 instance uniform vec4 war = vec4(0.0); // paint: shoulder height, shoulder width, size, chin height
 instance uniform vec3 tint = vec3(1.0);
+instance uniform float heat = 0.0;   // a great foe in its second phase: what burns inside shows through
 
 varying vec3 bp;
 varying flat float kind;
@@ -83,11 +84,35 @@ void fragment() {
 		c *= (0.80 + 0.35 * worn + (chip - 0.5) * 0.30) * (1.0 - crack * 0.40);
 		c = mix(c, vec3(0.30, 0.32, 0.17), smoothstep(0.66, 0.74, chip) * 0.35);
 		NORMAL = facing_of(NORMAL + (chip - 0.5) * 0.18 * vec3(1.0, 0.7, 0.0));
+	} else if (kind > 7.5 && kind < 8.9) { // plate the sea has been at: dents, pits, verdigris (8.2 mail, 8.5 gilding)
+		float dent = texture(paint, bp.xy * 1.7 + bp.z * 1.3).r;
+		float pit = texture(paint, bp.xy * 9.0 + bp.zy * 6.0).r;
+		c *= 0.62 + 0.62 * worn + (pit - 0.5) * 0.55 * near + (dent - 0.5) * 0.35;
+		if (kind > 8.1 && kind < 8.3) { // rings
+			vec2 m = fract(vec2(atan(bp.x, bp.z) * 26.0, bp.y * 62.0 + step(0.5, fract(atan(bp.x, bp.z) * 13.0)) * 0.5)) - 0.5;
+			c *= 0.6 + 0.9 * smoothstep(0.12, 0.05, abs(length(m) - 0.33)) * near + 0.3 * (1.0 - near);
+		}
+		c = mix(c, c * 1.9 + 0.02, smoothstep(0.80, 1.0, ao) * smoothstep(0.55, 0.75, worn) * 0.6); // edges rubbed bright
+		NORMAL = facing_of(NORMAL + (dent - 0.5) * 0.30 * vec3(1.0, 0.7, 0.0));
+		gloss = kind > 8.4 ? 1.5 : 0.75;
+		power = kind > 8.4 ? 22.0 : 30.0;
+		if (heat > 0.0 && kind < 8.1) { // molten light in the cracks
+			float v = abs(texture(paint, bp.zy * 0.75 + bp.x * 0.55).r - 0.5);
+			float vein = 1.0 - smoothstep(0.004, 0.020 + 0.018 * heat, v);
+			EMISSION = vec3(1.0, 0.36, 0.07) * vein * heat * (2.4 + 0.6 * sin(TIME * 3.0 + bp.y * 6.0)) * (1.0 - fade);
+		}
+	} else if (kind > 7.5) { // ice: dark in the depth, bright at the edges, lit from within in anger
+		float deep = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 1.6);
+		float flaw = 1.0 - smoothstep(0.0, 0.04, abs(texture(paint, bp.xy * 1.2 + bp.z).r - 0.5));
+		c = c * (0.45 + 0.35 * worn) + vec3(0.55, 0.85, 1.0) * (deep * 0.55 + flaw * 0.18);
+		EMISSION = vec3(0.16, 0.52, 0.95) * (0.16 + 0.10 * worn + fury * 0.8 + heat * (0.7 + 0.25 * sin(TIME * 2.6 + bp.y * 4.0))) * (1.0 - fade);
+		gloss = 1.6;
+		power = 44.0;
 	} else { // light, breathing; it reddens before a blow
 		float beat = 0.82 + 0.18 * sin(TIME * 2.2 + bp.y * 3.0);
 		vec3 g = mix(c, vec3(1.0, 0.16, 0.05), clamp(fury, 0.0, 1.0));
 		c = g;
-		EMISSION = g * beat * (1.7 + fury * 1.4) * (1.0 - fade);
+		EMISSION = g * beat * (1.7 + fury * 1.4 + heat * 1.6) * (1.0 - fade);
 	}
 	if (fade > 0.0) { // drifts away as pale ash
 		float n = texture(paint, bp.xy * 2.2 + bp.z * 1.7).r + bp.y * 0.12;

@@ -373,6 +373,23 @@ static func item_mesh(item: String) -> ArrayMesh:
 			for s: float in [1.0, -1.0]:
 				rod(st, Vector3(0, 0.93, 0.012 * s), Vector3(0, 1.00, 0.088 * s), 0.016, 0.002, Color(0.84, 0.76, 0.56), 6)
 			_lash(st, 0.86, 1.00, 0.026, 7, Color(0.70, 0.42, 0.16))
+		"sun_blade":  # broad, two-edged, with a sun for a guard
+			rod(st, Vector3(0, -0.20, 0), Vector3(0, 0.10, 0), 0.0165, 0.0185, Color(0.24, 0.14, 0.10), 8)
+			_lash(st, -0.19, 0.09, 0.0190, 13, Color(0.42, 0.20, 0.14))
+			blob(st, Vector3(0, -0.225, 0), Vector3(0.030, 0.030, 0.030), Color(1.0, 0.62, 0.22), 0.0, 2)
+			for i in 12:
+				var a := TAU * i / 12.0
+				rod(st, Vector3(0, 0.150 + cos(a) * 0.050, sin(a) * 0.050), Vector3(0, 0.150 + cos(a) * (0.105 if i % 2 else 0.135), sin(a) * (0.105 if i % 2 else 0.150)), 0.013, 0.003, Color(0.86, 0.64, 0.28), 6)
+			blob(st, Vector3(0, 0.150, 0), Vector3(0.026, 0.062, 0.062), Color(0.80, 0.58, 0.25), 0.0, 2)
+			_blade(st, Transform3D(side, Vector3(0, 0.72, 0)), [Vector2(-0.046, -0.52), Vector2(0.046, -0.52), Vector2(0.058, -0.30), Vector2(0.050, 0.05), Vector2(0.060, 0.38), Vector2(0.0, 0.62), Vector2(-0.060, 0.38), Vector2(-0.050, 0.05), Vector2(-0.058, -0.30)], 0.020, 0.5, Color(0.40, 0.36, 0.33), Color(0.92, 0.80, 0.58))
+			for i in 5: rod(st, Vector3(0, 0.30 + i * 0.17, 0), Vector3(0, 0.40 + i * 0.17, 0), 0.0155, 0.0155, Color(1.0, 0.55, 0.18), 6)
+		"rime_glaive":
+			rod(st, Vector3(0, -0.70, 0), Vector3(0, 0.62, 0), 0.0170, 0.0185, Color(0.30, 0.32, 0.38), 8)
+			_lash(st, -0.16, 0.12, 0.0205, 11, Color(0.55, 0.60, 0.66))
+			_lash(st, 0.50, 0.64, 0.026, 6, Color(0.62, 0.66, 0.70))
+			_blade(st, Transform3D(side, Vector3(0, 0.90, 0)), [Vector2(-0.035, -0.28), Vector2(0.040, -0.28), Vector2(0.105, -0.12), Vector2(0.118, 0.10), Vector2(0.080, 0.32), Vector2(-0.020, 0.52), Vector2(0.012, 0.26), Vector2(0.004, 0.05), Vector2(-0.040, -0.10)], 0.020, 0.5, Color(0.62, 0.84, 0.95), Color(0.90, 0.98, 1.0))
+			rod(st, Vector3(0, 0.62, -0.02), Vector3(0, 0.70, -0.16), 0.018, 0.002, Color(0.72, 0.90, 0.98), 6)
+			rod(st, Vector3(0, -0.70, 0), Vector3(0, -0.84, 0), 0.020, 0.002, Color(0.72, 0.90, 0.98), 6)
 		"torch":
 			rod(st, Vector3(0, -0.20, 0), Vector3(0.004, 0.16, 0.0), 0.014, 0.019, WOOD2, 7)
 			rod(st, Vector3(0.004, 0.16, 0.0), Vector3(0, 0.46, 0.0), 0.019, 0.024, WOOD2, 7)

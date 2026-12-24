@@ -20,6 +20,9 @@ const FOUR := {
 	"wolf": {HIPS: Vector3(0, 0.74, -0.36), SPINE: Vector3(0, 0.74, -0.08), CHEST: Vector3(0, 0.71, 0.20), NECK: Vector3(0, 0.80, 0.34), NECK2: Vector3(0, 0.89, 0.47), HEAD: Vector3(0, 0.98, 0.58), JAW: Vector3(0, 0.930, 0.65), TAIL1: Vector3(0, 0.78, -0.50), TAIL2: Vector3(0, 0.64, -0.68),
 		"front": [Vector3(0.065, 0.80, 0.20), Vector3(0.085, 0.61, 0.32), Vector3(0.080, 0.47, 0.21), Vector3(0.080, 0.20, 0.24), Vector3(0.080, 0.065, 0.235)],
 		"hind": [Vector3(0.070, 0.71, -0.36), Vector3(0.090, 0.50, -0.24), Vector3(0.080, 0.27, -0.46), Vector3(0.080, 0.065, -0.41)], "ear": Vector3(0.052, 1.045, 0.56)},
+	"rimefang": {HIPS: Vector3(0, 0.74, -0.36), SPINE: Vector3(0, 0.74, -0.08), CHEST: Vector3(0, 0.71, 0.20), NECK: Vector3(0, 0.80, 0.34), NECK2: Vector3(0, 0.89, 0.47), HEAD: Vector3(0, 0.98, 0.58), JAW: Vector3(0, 0.930, 0.65), TAIL1: Vector3(0, 0.78, -0.50), TAIL2: Vector3(0, 0.64, -0.68),
+		"front": [Vector3(0.065, 0.80, 0.20), Vector3(0.085, 0.61, 0.32), Vector3(0.080, 0.47, 0.21), Vector3(0.080, 0.20, 0.24), Vector3(0.080, 0.065, 0.235)],
+		"hind": [Vector3(0.070, 0.71, -0.36), Vector3(0.090, 0.50, -0.24), Vector3(0.080, 0.27, -0.46), Vector3(0.080, 0.065, -0.41)], "ear": Vector3(0.052, 1.045, 0.56)},
 	"boar": {HIPS: Vector3(0, 0.66, -0.40), SPINE: Vector3(0, 0.70, -0.08), CHEST: Vector3(0, 0.70, 0.22), NECK: Vector3(0, 0.72, 0.40), NECK2: Vector3(0, 0.70, 0.52), HEAD: Vector3(0, 0.66, 0.62), JAW: Vector3(0, 0.570, 0.70), TAIL1: Vector3(0, 0.74, -0.62), TAIL2: Vector3(0, 0.62, -0.67),
 		"front": [Vector3(0.110, 0.76, 0.24), Vector3(0.145, 0.53, 0.35), Vector3(0.130, 0.40, 0.25), Vector3(0.125, 0.20, 0.28), Vector3(0.125, 0.070, 0.275)],
 		"hind": [Vector3(0.100, 0.63, -0.40), Vector3(0.140, 0.45, -0.27), Vector3(0.125, 0.25, -0.45), Vector3(0.125, 0.070, -0.40)], "ear": Vector3(0.095, 0.78, 0.57)},
@@ -35,10 +38,20 @@ const TWO := {
 		"arm": Vector3(0.440, 1.76, 0.02), "ua": 0.48, "fa": 0.50, "leg": Vector3(0.200, 0.92, 0.0), "th": 0.40, "sh": 0.40},
 	"sentinel": {"hip": Vector3(0, 0.98, 0), "spine": Vector3(0, 1.16, 0), "chest": Vector3(0, 1.45, 0), "neck": Vector3(0, 1.94, 0.02), "head": Vector3(0, 2.02, 0.04), "jaw": Vector3(0, 2.02, 0.10), "ear": Vector3(0.2, 2.2, 0),
 		"arm": Vector3(0.500, 1.80, 0.0), "ua": 0.44, "fa": 0.46, "leg": Vector3(0.210, 0.90, 0.0), "th": 0.39, "sh": 0.40},
+	# a knight: TAIL1 and TAIL2 are his cloak, NECK2 the cloth before his legs, and 31 the sword
+	"warden": {"hip": Vector3(0, 1.10, 0), "spine": Vector3(0, 1.24, 0), "chest": Vector3(0, 1.46, 0), "neck": Vector3(0, 1.86, 0.01), "head": Vector3(0, 1.95, 0.03), "jaw": Vector3(0, 1.98, 0.06), "ear": Vector3(0, 1.72, -0.20),
+		"arm": Vector3(0.300, 1.74, 0.0), "ua": 0.40, "fa": 0.38, "leg": Vector3(0.130, 1.04, 0.0), "th": 0.46, "sh": 0.47},
 }
+## How much larger than sculpted a body is in the world.
+const SIZE := {"warden": 2.0, "rimefang": 2.7}
 
 static func parent(kind: String, b: int) -> int:
 	if TWO.has(kind):
+		if kind == "warden":
+			match b:
+				TAIL1: return Rig.CHEST
+				TAIL2: return TAIL1
+				31: return -1
 		if b in [TAIL1, TAIL2, JAW]: return Rig.HEAD  # ears and jaw
 		if b in [NECK2, 31]: return Rig.HIPS
 		return Rig.parent(b)
@@ -84,6 +97,8 @@ static func rest(kind: String) -> Array[Transform3D]:
 	for b in COUNT: at.call(b, d.hip)
 	at.call(Rig.SPINE, d.spine); at.call(Rig.CHEST, d.chest); at.call(Rig.NECK, d.neck); at.call(Rig.HEAD, d.head)
 	at.call(JAW, d.jaw); at.call(TAIL1, d.ear); at.call(TAIL2, d.ear * Vector3(-1, 1, 1))
+	if kind == "warden":
+		at.call(TAIL2, Vector3(0, 1.10, -0.26)); at.call(NECK2, Vector3(0, 1.10, 0.12)); at.call(31, Vector3.ZERO)
 	for side: int in [L, R]:
 		var s := 1.0 if side == L else -1.0
 		at.call(side + Rig.CLAV, Vector3(d.arm.x * 0.4 * s, d.arm.y, d.arm.z))

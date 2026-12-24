@@ -10,6 +10,7 @@ uniform float paint_amount = 0.0;
 uniform float paint_scale = 0.03125; // 32 m: divides the 1024 m origin shift, so it never jumps
 uniform vec3 paint_stretch = vec3(1.0);
 uniform float moss = 0.0;
+uniform float moss_at = 0.52;  // how much of it: higher is less
 uniform float weather = 0.0;
 uniform vec2 course = vec2(0.0); // stone or plank size in metres; x = 0 draws rows only
 uniform bool local_space = false;
@@ -48,7 +49,7 @@ void fragment() {
 		float n = texture(paint, p.zy).r * b.x + texture(paint, p.xz).r * b.y + texture(paint, p.xy).r * b.z;
 		float m = texture(paint, p.zy * 4.0).r * b.x + texture(paint, p.xz * 4.0).r * b.y + texture(paint, p.xy * 4.0).r * b.z;
 		c *= 1.0 + ((n - 0.5) * 1.3 + (m - 0.5) * 0.7) * paint_amount;
-		grown = smoothstep(0.52, 0.72, n * 0.55 + m * 0.35 + wn.y * 0.28 - max(wpos.y, 0.0) * 0.012) * moss;
+		grown = smoothstep(moss_at, moss_at + 0.20, n * 0.55 + m * 0.35 + wn.y * 0.28 - max(wpos.y, 0.0) * 0.012) * moss;
 	}
 	if (course.y > 0.0) { // drawn joints, softened with distance
 		vec2 uv;

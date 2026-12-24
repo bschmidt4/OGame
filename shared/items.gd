@@ -29,6 +29,10 @@ const DEF := {
 	"cloak": {"name": "Warm cloak", "slot": "back", "armour": 2, "warm": 11},
 	"rain_cape": {"name": "Resin cape", "slot": "back", "armour": 1, "warm": 4, "dry": 100, "tip": "Keeps the rain out"},
 	"fang_spear": {"name": "Fang spear", "dmg": 23, "dur": 140},
+	"sunstone": {"name": "Drowned sunstone", "tip": "Still warm. Orrin's strength can be hammered into a blade"},
+	"rimeheart": {"name": "Rimeheart", "tip": "It will not thaw. Vharn's cold can be set in a glaive"},
+	"sun_blade": {"name": "Blade of the Drowned Sun", "dmg": 62, "dur": 340, "shock": 16.0, "light": true, "tip": "Breaks a great foe's footing faster than anything else"},
+	"rime_glaive": {"name": "Rimefang glaive", "dmg": 52, "dur": 340, "shock": 10.0, "tip": "Long and quick"},
 	"rod": {"name": "Fishing rod", "dmg": 2, "dur": 40, "tip": "Hold it and strike at open water; strike again when the float goes under"},
 }
 
@@ -69,6 +73,8 @@ const RECIPES := [
 	{"out": "iron_greaves", "n": 1, "cost": {"iron": 7, "hide": 2}, "at": "workbench"},
 	{"out": "iron_cuirass", "n": 1, "cost": {"iron": 10, "hide": 2}, "at": "workbench"},
 	{"out": "ancient_blade", "n": 1, "cost": {"iron": 8, "shard": 6}, "at": "workbench"},
+	{"out": "sun_blade", "n": 1, "cost": {"sunstone": 1, "iron": 14, "shard": 6}, "at": "workbench"},
+	{"out": "rime_glaive", "n": 1, "cost": {"rimeheart": 1, "iron": 10, "shard": 6}, "at": "workbench"},
 ]
 
 ## Harvest nodes: hits needed, tool that helps, drops per hit, seconds until regrowth.
@@ -95,10 +101,14 @@ const MOBS := {
 	"grub": {"name": "Grubkin", "hp": 50, "speed": 4.6, "dmg": 11, "aggro": 16.0, "wind": 0.6, "reach": 2.0, "drop": {"fiber": 2, "hide": 1}},
 	"brute": {"name": "Grubkin brute", "hp": 130, "speed": 3.8, "dmg": 24, "aggro": 18.0, "wind": 0.95, "reach": 2.9, "drop": {"iron_ore": 4, "hide": 2}},
 	"sentinel": {"name": "Vault sentinel", "hp": 90, "speed": 3.6, "dmg": 18, "aggro": 6.0, "wind": 0.85, "reach": 2.6, "drop": {"shard": 1, "iron_ore": 2}},
+	# great foes: how they fight is in Bosses
+	"warden": {"name": "Orrin, Warden of the Drowned Sun", "hp": 1500, "speed": 6.2, "dmg": 30, "aggro": 15.0, "wind": 0.9, "reach": 6.4, "drop": {"sunstone": 1, "core": 1, "shard": 5}},
+	"rimefang": {"name": "Vharn, the Rimefang", "hp": 1150, "speed": 9.0, "dmg": 26, "aggro": 14.0, "wind": 0.6, "reach": 4.9, "drop": {"rimeheart": 1, "core": 1, "hide": 6}},
 }
 
 const LOOT := {
 	"abbey": {"shard": 3, "iron": 4, "stew": 1}, "mural": {"shard": 3, "iron": 5},
+	"court": {"iron": 8, "shard": 4, "stew": 2}, "lair": {"iron": 6, "shard": 3, "hide": 6, "stew": 2},
 	"small": {"shard": 1, "iron_ore": 4, "berry": 5}, "ruins": {"iron_ore": 6, "fiber": 8, "stew": 1},
 	"stones": {"shard": 2, "iron": 3}, "camp": {"iron": 4, "meat": 3, "hide": 3}, "vault": {"core": 1, "shard": 4, "iron": 5},
 }

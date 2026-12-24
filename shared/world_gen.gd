@@ -441,8 +441,8 @@ static func rock_kind(c: Vector2, h: float) -> float:
 
 const APRON := 30.0  ## how far the earthworks round a site may reach
 ## Level ground a site needs: half its width and depth, and how round the corners are.
-const FOOT := {"ruins": Vector3(22, 22, 22), "stones": Vector3(12, 12, 12), "camp": Vector3(15, 15, 15), "vault": Vector3(24.8, 26.8, 4), "tower": Vector3(8, 8, 3), "abbey": Vector3(11.8, 35, 5), "rampart": Vector3(34, 34, 34), "mural": Vector3(14, 18, 8)}
-const SITE_R := {"ruins": 24.0, "stones": 13.0, "camp": 17.0, "vault": 32.0, "tower": 10.0, "abbey": 34.0, "rampart": 35.0, "mural": 19.0}
+const FOOT := {"ruins": Vector3(22, 22, 22), "stones": Vector3(12, 12, 12), "camp": Vector3(15, 15, 15), "vault": Vector3(24.8, 26.8, 4), "tower": Vector3(8, 8, 3), "abbey": Vector3(11.8, 35, 5), "rampart": Vector3(34, 34, 34), "mural": Vector3(14, 18, 8), "court": Vector3(33, 33, 33), "lair": Vector3(29, 29, 29)}
+const SITE_R := {"ruins": 24.0, "stones": 13.0, "camp": 17.0, "vault": 32.0, "tower": 10.0, "abbey": 34.0, "rampart": 35.0, "mural": 19.0, "court": 36.0, "lair": 31.0}
 
 ## Landmark sites of a region: [{q, type, x, z, y, r, seed}]. Always well inside the region,
 ## so every puzzle and dungeon belongs to exactly one server.
@@ -457,7 +457,7 @@ func landmarks(r: Vector2i) -> Array:
 		var s := hash2(r.x * 2 + (q & 1), r.y * 2 + (q >> 1), 77)
 		var x := float(r.x) * Cfg.REGION + (q & 1) * 256 + 80 + float((s >> 8) % 96)
 		var z := float(r.y) * Cfg.REGION + (q >> 1) * 256 + 80 + float((s >> 20) % 96)
-		var type: String = ["", "ruins", "ruins", "stones", "stones", "camp", "camp", "camp", "vault", "vault", "abbey", "rampart", "rampart", "mural"][(s >> 32) % 14]
+		var type: String = ["", "ruins", "ruins", "stones", "stones", "camp", "camp", "camp", "vault", "vault", "abbey", "rampart", "rampart", "mural", "court", "lair"][(s >> 32) % 16]
 		# at most one tower, in about half of all regions
 		if q == (hash2(r.x, r.y, 78) & 7):
 			type = "tower"
@@ -468,6 +468,8 @@ func landmarks(r: Vector2i) -> Array:
 		var c := climate(x, z)
 		if type in ["ruins", "stones"] and gloaming(c) > 0.5:
 			type = "mural"
+		if type == "lair" and (sandy(c) > 0.3 or ashen(c) > 0.3 or fenny(c) > 0.3):  # it keeps to cold and temperate land
+			type = "court"
 		# sit at the average height of the ground, and keep off cliffs
 		var rad: float = SITE_R[type]
 		var y := raw_height(x, z)

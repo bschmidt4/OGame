@@ -4,7 +4,7 @@ extends Node3D
 ## motion is worked out here: feet planted at the speed of the ground, in a walk, trot or gallop
 ## chosen by pace, with a clear wind-up before every blow and a flinch after one lands.
 
-const HIGH := {"deer": 2.55, "boar": 1.45, "wolf": 1.45, "mirejaw": 1.0, "grub": 1.95, "brute": 2.95, "sentinel": 2.95}
+const HIGH := {"deer": 2.55, "boar": 1.45, "wolf": 1.45, "mirejaw": 1.0, "grub": 1.95, "brute": 2.95, "sentinel": 2.95, "warden": 5.6, "rimefang": 3.6}
 
 var kind := ""
 var four := false
@@ -28,6 +28,10 @@ var off := PackedFloat32Array([0.0, 0.5, 0.5, 0.0])  # when each foot lands: LF 
 var rock := 0.0
 var last_yaw := 0.0
 var lean := 0.0
+
+var _add := {}  ## what a great foe does on top of walking: see Boss.WOLF
+
+func _more(k: String) -> float: return _add.get(k, 0.0)
 
 static var _mat: ShaderMaterial
 
@@ -120,7 +124,7 @@ static func _dir(a: float) -> Vector3: return Vector3(0, cos(a), sin(a))
 
 func _four(dt: float) -> void:
 	var hip_h: float = at[BeastRig.L + BeastRig.THIGH].origin.y
-	var v := pace / sqrt(9.8 * hip_h)  # the pace that matters is relative to leg length
+	var v := pace / sqrt(9.8 * hip_h / BeastRig.SIZE.get(kind, 1.0))  # the pace that matters is relative to leg length
 	var crawl := kind == "mirejaw"
 	var gallop := smoothstep(1.05, 1.45, v) if not crawl else 0.0
 	var trot := smoothstep(0.42, 0.62, v) * (1.0 - gallop)
@@ -174,7 +178,8 @@ func _four(dt: float) -> void:
 			jaw = wind * 0.85 + smoothstep(1.0, 0.8, blow) * smoothstep(0.55, 0.8, blow) * 0.5 + maxf(sin(clock * 0.31) - 0.8, 0.0) * 2.0 * (1.0 - going)
 			z += -wind * 0.18 + sin(blow * PI) * 0.55
 			crouch += wind * 0.03 + 0.02 * (1.0 - going)
-		"wolf":
+		"wolf", "rimefang":
+			if kind == "rimefang": _graze = 0.0
 			neck = 0.10 + _graze * 0.55 + rock * 0.22 + walk * going * 0.12
 			head = -0.05 - rock * 0.15 - _graze * 0.05
 			neck += wind * 0.34 - blow * 0.34
@@ -182,33 +187,39 @@ func _four(dt: float) -> void:
 			jaw = wind * 0.42 + smoothstep(1.0, 0.7, blow) * blow * 0.55 + going * gallop * 0.12
 			z += -wind * 0.16 + sin(blow * PI) * 0.42
 			crouch += wind * 0.11 - sin(blow * PI) * 0.05
-	z -= hurt * 0.08
-	y += breath - crouch
+	neck += _more("neck")
+	head += _more("head")
+	jaw += _more("jaw")
+	crouch += _more("crouch")
+	pitch += _more("pitch")
+	z -= hurt * (0.08 if _add.is_empty() else 0.02)
+	z += _more("z")
+	y += breath - crouch + _more("y")
 	var hips := Transform3D(Basis(Vector3.RIGHT, pitch - wind * 0.06 + sin(blow * PI) * -0.08), at[0].origin + Vector3(0, y, z))
 	sk.set_bone_pose_position(0, hips.origin)
 	sk.set_bone_pose_rotation(0, hips.basis.get_rotation_quaternion())
 	var snake := (sin(w) * 0.16 * going + sin(clock * 0.8) * 0.02) if crawl else 0.0  # a reptile walks with its whole back
-	_rot(BeastRig.SPINE, bend, snake, 0)
+	_rot(BeastRig.SPINE, bend, snake + _more("twist"), 0)
 	_rot(BeastRig.CHEST, -bend * 0.7 + wind * 0.10, snake * 0.6, 0)
 	var spine := hips * Transform3D(Basis(Vector3.RIGHT, bend), at[1].origin - at[0].origin)
 	var chest := spine * Transform3D(Basis(Vector3.RIGHT, -bend * 0.7 + wind * 0.10), at[2].origin - at[1].origin)
 	var gaze := sin(clock * 0.37) * 0.5 * (1.0 - going) * (1.0 - wind) * (1.0 - _graze)
-	_rot(BeastRig.NECK, neck * 0.9 - pitch * 0.5, gaze * 0.35 - snake * 1.4)
-	_rot(BeastRig.NECK2, neck * 0.7, gaze * 0.35)
-	_rot(BeastRig.HEAD, head - neck * (0.55 if kind != "boar" else 0.2) - pitch * 0.4 + _graze * 0.5, gaze * 0.5, sin(clock * 0.9) * 0.03)
+	_rot(BeastRig.NECK, neck * 0.9 - pitch * 0.5, gaze * 0.35 - snake * 1.4 + _more("nyaw") * 0.4)
+	_rot(BeastRig.NECK2, neck * 0.7, gaze * 0.35 + _more("nyaw") * 0.35)
+	_rot(BeastRig.HEAD, head - neck * (0.55 if kind != "boar" else 0.2) - pitch * 0.4 + _graze * 0.5, gaze * 0.5 + _more("nyaw") * 0.25, sin(clock * 0.9) * 0.03)
 	_rot(BeastRig.JAW, jaw)
 	for i in 2:  # ears swivel; laid flat in anger
 		var s := 1.0 if i == 0 else -1.0
 		var flick := maxf(sin(clock * 1.3 + i * 2.0) - 0.93, 0.0) * 9.0
 		_rot((BeastRig.L if i == 0 else BeastRig.R) + BeastRig.EAR, -wind * 0.8 - rock * 0.5 - flick * 0.3, flick * 0.6 * s, 0)
 	var wag := sin(clock * (7.0 if kind == "deer" else 2.2)) * (0.25 if kind != "deer" else 0.12)
-	var tail_up := {"deer": -0.9 * rock, "wolf": -0.62 * rock - wind * 0.55 - 0.20 * going, "boar": -1.2 * maxf(rock, wind), "mirejaw": -0.10 * wind}[kind] as float
+	var tail_up := {"deer": -0.9 * rock, "wolf": -0.62 * rock - wind * 0.55 - 0.20 * going, "boar": -1.2 * maxf(rock, wind), "mirejaw": -0.10 * wind, "rimefang": -0.55 * rock - 0.25 * going - _more("tail")}[kind] as float
 	if crawl:
 		_rot(BeastRig.TAIL1, -tail_up, sin(w - 0.9) * 0.34 * going + sin(clock * 0.7) * 0.10)
 		_rot(BeastRig.TAIL2, -tail_up * 0.5, sin(w - 1.9) * 0.50 * going + sin(clock * 0.7 - 0.8) * 0.16)
 	else:
-		_rot(BeastRig.TAIL1, -tail_up + sin(w * 2.0) * 0.10 * going, wag * 0.6)
-		_rot(BeastRig.TAIL2, -tail_up * 0.4 + sin(w * 2.0 - 1.0) * 0.14 * going, wag)
+		_rot(BeastRig.TAIL1, -tail_up + sin(w * 2.0) * 0.10 * going, wag * 0.6 + _more("wag"))
+		_rot(BeastRig.TAIL2, -tail_up * 0.4 + sin(w * 2.0 - 1.0) * 0.14 * going, wag + _more("wag") * 0.7)
 	var travel := cycle * duty
 	var lift := hip_h * (0.10 * walk + 0.17 * trot + 0.26 * gallop)
 	for i in 4:
@@ -233,6 +244,12 @@ func _four(dt: float) -> void:
 			up += paw * 0.09
 			zed -= paw * 0.10
 			fold += paw * 0.7
+		if front and _add:
+			var l := "l" if i == 0 else "r"
+			var raised := _more(l + "u")
+			up += raised
+			zed += _more(l + "f") - _more("z") * 0.0
+			fold += raised * 1.1
 		_leg(side, front, chest if front else hips, zed, up, fold, hip_h)
 
 var _graze := 0.0

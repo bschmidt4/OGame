@@ -5,18 +5,21 @@ class_name Beasts
 
 const F := Sculpt.Field
 const B := preload("res://client/beast_rig.gd")
-const KINDS: Array[String] = ["deer", "wolf", "boar", "grub", "brute", "sentinel", "mirejaw"]
+const KINDS: Array[String] = ["deer", "wolf", "boar", "grub", "brute", "sentinel", "mirejaw", "warden", "rimefang"]
 const BOXES := {
 	"deer": AABB(Vector3(-0.50, -0.03, -0.80), Vector3(1.00, 2.45, 1.90)), "wolf": AABB(Vector3(-0.30, -0.03, -1.05), Vector3(0.60, 1.30, 2.00)),
 	"boar": AABB(Vector3(-0.36, -0.03, -0.85), Vector3(0.72, 1.35, 1.95)), "grub": AABB(Vector3(-0.85, -0.03, -0.42), Vector3(1.70, 1.75, 0.95)),
 	"mirejaw": AABB(Vector3(-0.56, -0.03, -2.05), Vector3(1.12, 0.78, 3.60)), "brute": AABB(Vector3(-1.35, -0.03, -0.75), Vector3(2.70, 2.75, 1.65)), "sentinel": AABB(Vector3(-1.35, -0.03, -0.65), Vector3(2.70, 2.75, 1.30)),
+	"warden": AABB(Vector3(-0.95, -1.00, -0.62), Vector3(1.90, 3.75, 1.10)), "rimefang": AABB(Vector3(-0.50, -0.03, -1.25), Vector3(1.00, 1.95, 2.25)),
 }
-const STEP := {"deer": 0.0070, "wolf": 0.0060, "boar": 0.0066, "grub": 0.0062, "brute": 0.0105, "sentinel": 0.0100, "mirejaw": 0.0095}
+const STEP := {"deer": 0.0070, "wolf": 0.0060, "boar": 0.0066, "grub": 0.0062, "brute": 0.0105, "sentinel": 0.0100, "mirejaw": 0.0095, "warden": 0.0082, "rimefang": 0.0062}
 
 static func parts(kind: String) -> Dictionary:
 	match kind:
 		"deer": return _deer()
 		"wolf": return _wolf()
+		"rimefang": return _rimefang()
+		"warden": return _warden()
 		"boar": return _boar()
 		"mirejaw": return _mirejaw()
 		"grub": return _grubkin("grub")
@@ -472,3 +475,274 @@ static func _sentinel() -> Dictionary:
 		return c.lerp(Color(0.25, 0.33, 0.14), smoothstep(0.35, 0.95, n.y + _n(p, 5.0) * 0.7) * 0.75)
 	var trim := func(p: Vector3, _n_: Vector3) -> Color: return Color(0.62, 0.50, 0.32).lerp(Color(0.44, 0.36, 0.25), 0.5 + 0.5 * _n(p, 9.0))
 	return {"parts": [part(f, 9000, 6, stone, 0.002), part(g, 4500, 6, trim, 0.002), part(glow, 2500, 7, Color(0.30, 0.86, 1.0), 0.002)], "eyes": []}
+
+## Orrin: a knight twice a man's height in plate the sea has been at, a sun-wheel behind an empty helm.
+static func _warden() -> Dictionary:
+	var d: Dictionary = B.TWO.warden
+	var plate := F.new()
+	var gold := F.new()
+	var mail := F.new()   # what shows between the plates
+	var cloth := F.new()
+	var glow := F.new()
+	# trunk
+	mail.ell(Rig.HIPS, Vector3(0, 1.075, 0), Vector3(0.165, 0.110, 0.125), 0.04)
+	mail.ell(Rig.SPINE, Vector3(0, 1.265, 0.005), Vector3(0.150, 0.130, 0.115), 0.04)
+	mail.cone(Rig.NECK, Vector3(0, 1.78, 0.0), Vector3(0, 1.93, 0.02), 0.080, 0.066, 0.03)
+	plate.ell(Rig.CHEST, Vector3(0, 1.640, 0.000), Vector3(0.246, 0.165, 0.150), 0.04)
+	plate.ell(Rig.CHEST, Vector3(0, 1.500, 0.012), Vector3(0.196, 0.165, 0.140), 0.05)
+	for s: float in [1.0, -1.0]:
+		plate.ell(Rig.CHEST, Vector3(0.092 * s, 1.660, 0.078), Vector3(0.112, 0.092, 0.080), 0.03)
+		for i in 5:  # flutes fanning up from the waist
+			var u := i / 4.0
+			plate.cone(Rig.CHEST, Vector3((0.020 + u * 0.075) * s, 1.375 + u * 0.012, 0.150 - u * u * 0.060), Vector3((0.034 + u * 0.150) * s, 1.555 + u * 0.020, 0.158 - u * u * 0.085), 0.0050, 0.0105, 0.012)
+		plate.cone(Rig.CHEST, Vector3(0.018 * s, 1.545, 0.160), Vector3(0.200 * s, 1.600, 0.075), 0.009, 0.011, 0.012)  # the upper plate laps the lower
+	plate.cone(Rig.CHEST, Vector3(0, 1.74, 0.128), Vector3(0, 1.38, 0.152), 0.018, 0.012, 0.030)  # keel of the breastplate
+	for i in 4:  # lames over the belly, each tucked beneath the one above
+		plate.ell(Rig.SPINE if i else Rig.CHEST, Vector3(0, 1.372 - i * 0.050, 0.006), Vector3(0.186 - absf(i - 1.0) * 0.004, 0.046, 0.142 - i * 0.003), 0.003, false, Basis(Vector3.RIGHT, 0.10))
+	plate.ell(Rig.CHEST, Vector3(0, 1.795, 0.004), Vector3(0.150, 0.058, 0.122), 0.02)  # gorget
+	gold.ell(Rig.CHEST, Vector3(0, 1.842, 0.006), Vector3(0.118, 0.020, 0.100), 0.006)
+	gold.ell(Rig.HIPS, Vector3(0, 1.168, 0.006), Vector3(0.186, 0.026, 0.148), 0.008)
+	# a sun on the breast
+	var hub := Vector3(0, 1.600, 0.186)
+	gold.ell(Rig.CHEST, hub, Vector3(0.044, 0.044, 0.022), 0.006)
+	glow.ell(Rig.CHEST, hub + Vector3(0, 0, 0.012), Vector3(0.026, 0.026, 0.018), 0.004)
+	for i in 12:
+		var a := TAU * i / 12
+		var u := Vector3(sin(a), cos(a), 0)
+		var far := 0.120 if i % 2 == 0 else 0.086
+		gold.cone(Rig.CHEST, hub + u * 0.040 - Vector3(0, 0, 0.004), hub + u * far - Vector3(0, 0, 0.004 + far * far * 1.0), 0.0125, 0.004, 0.004)
+	# faulds: overlapping leaves round the hips
+	for i in 9:
+		var a := lerpf(-2.6, 2.6, i / 8.0)
+		var c := Vector3(sin(a) * 0.175, 1.035, cos(a) * 0.140)
+		var turn := Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, -0.20)
+		plate.ell(Rig.HIPS, c, Vector3(0.078, 0.135, 0.018), 0.004, false, turn)
+		gold.ell(Rig.HIPS, c + turn * Vector3(0, -0.098, 0.008), Vector3(0.050, 0.012, 0.014), 0.004, false, turn)
+	# helm: narrow, closed, a slit of dark with two embers in it
+	plate.ell(Rig.HEAD, Vector3(0, 2.075, 0.030), Vector3(0.108, 0.150, 0.132), 0.02)
+	plate.cone(Rig.HEAD, Vector3(0, 2.02, 0.085), Vector3(0, 1.925, 0.128), 0.074, 0.030, 0.04)  # a beaked jaw
+	plate.cone(Rig.HEAD, Vector3(0, 2.205, 0.02), Vector3(0, 2.150, 0.148), 0.018, 0.014, 0.03)
+	plate.box(Rig.HEAD, Vector3(0, 2.082, 0.160), Vector3(0.090, 0.0125, 0.045), 0.005).sub = true
+	for s: float in [1.0, -1.0]:
+		plate.box(Rig.HEAD, Vector3(0.030 * s, 1.985, 0.160), Vector3(0.004, 0.030, 0.040), 0.002).sub = true
+		plate.box(Rig.HEAD, Vector3(0.052 * s, 1.990, 0.150), Vector3(0.004, 0.026, 0.040), 0.002).sub = true
+		glow.ell(Rig.HEAD, Vector3(0.040 * s, 2.083, 0.112), Vector3(0.020, 0.010, 0.012), 0.002)
+	gold.cone(Rig.HEAD, Vector3(-0.108, 2.118, 0.070), Vector3(0.0, 2.150, 0.166), 0.0095, 0.012, 0.006)
+	gold.cone(Rig.HEAD, Vector3(0.108, 2.118, 0.070), Vector3(0.0, 2.150, 0.166), 0.0095, 0.012, 0.006)
+	# the wheel behind it
+	var w := Vector3(0, 2.165, -0.135)
+	var n := 30
+	for i in n:
+		if i in [6, 7, 19]: continue
+		var a := TAU * i / n
+		var b2 := TAU * (i + 1) / n
+		gold.cone(Rig.HEAD, w + Vector3(sin(a), cos(a), 0) * 0.255, w + Vector3(sin(b2), cos(b2), 0) * 0.255, 0.0155, 0.0155, 0.004)
+		gold.cone(Rig.HEAD, w + Vector3(sin(a), cos(a), 0) * 0.200, w + Vector3(sin(b2), cos(b2), 0) * 0.200, 0.0080, 0.0080, 0.003)
+	for i in 15:
+		var a := TAU * i / 15
+		var u := Vector3(sin(a), cos(a), 0)
+		if i in [3, 9]: continue
+		gold.cone(Rig.HEAD, w + u * 0.262, w + u * (0.430 if i % 2 == 0 else 0.350), 0.0190, 0.0025, 0.004)
+		if i % 3 == 0: gold.cone(Rig.HEAD, w + u * 0.09, w + u * 0.255, 0.0075, 0.0075, 0.003)
+	# limbs
+	for s: float in [1.0, -1.0]:
+		var side := Rig.L if s > 0 else Rig.R
+		var a := B.arm("warden", s)
+		var ua: float = d.ua
+		var h: float = d.ua + d.fa
+		mail.cone(side + Rig.UARM, a * Vector3.ZERO, a * Vector3(0, -ua, 0), 0.078, 0.060, 0.02)
+		mail.cone(side + Rig.FARM, a * Vector3(0, -ua, 0), a * Vector3(0, -h, 0), 0.060, 0.044, 0.02)
+		var big := 1.18 if s > 0 else 1.0  # the left shoulder carries the heavier guard
+		for i in 4:
+			var q := a * Vector3(0.018 * s, 0.045 - i * 0.066, 0)
+			plate.ell(side + Rig.UARM, q, Vector3(0.132 - i * 0.009, 0.066, 0.140 - i * 0.010) * big, 0.006, false, a.basis)
+			gold.ell(side + Rig.UARM, q + a.basis * Vector3(0.004 * s, -0.036 * big, 0), Vector3(0.132 - i * 0.009, 0.0120, 0.140 - i * 0.010) * big, 0.004, false, a.basis)
+		if s > 0:  # a crest to turn blades away from the neck
+			for i in 5:
+				plate.cone(side + Rig.UARM, a * Vector3(-0.030 + i * 0.030, 0.110, -0.090 + i * 0.045), a * Vector3(-0.052 + i * 0.044, 0.215 - absf(i - 2) * 0.022, -0.100 + i * 0.050), 0.028, 0.008, 0.02)
+		plate.cone(side + Rig.UARM, a * Vector3(0, -0.250, 0), a * Vector3(0, -0.340, 0), 0.082, 0.074, 0.006)
+		plate.ell(side + Rig.FARM, a * Vector3(0, -ua, -0.012), Vector3(0.080, 0.062, 0.088), 0.008, false, a.basis)
+		plate.cone(side + Rig.FARM, a * Vector3(0, -ua + 0.01, -0.070), a * Vector3(0, -ua + 0.045, -0.145), 0.034, 0.004, 0.02)
+		plate.cone(side + Rig.FARM, a * Vector3(0, -ua - 0.085, 0), a * Vector3(0, -h + 0.040, 0), 0.078, 0.060, 0.006)
+		plate.cone(side + Rig.FARM, a * Vector3(0, -h + 0.075, 0), a * Vector3(0, -h + 0.020, 0), 0.066, 0.084, 0.006)
+		gold.ell(side + Rig.FARM, a * Vector3(0, -h + 0.016, 0), Vector3(0.092, 0.012, 0.092), 0.004, false, a.basis)
+		gold.ell(side + Rig.FARM, a * Vector3(0, -ua - 0.090, 0), Vector3(0.088, 0.012, 0.088), 0.004, false, a.basis)
+		# a fist closed round a grip that lies fore and aft
+		plate.ell(side + Rig.HAND, a * Vector3(0, -h - 0.052, 0), Vector3(0.040, 0.060, 0.058), 0.012, false, a.basis)
+		for i in 4:
+			var z := (i - 1.5) * 0.030
+			plate.cone(side + Rig.HAND, a * Vector3(0.012 * s, -h - 0.092, z), a * Vector3(-0.034 * s, -h - 0.118, z), 0.0195, 0.0175, 0.004)
+			plate.cone(side + Rig.HAND, a * Vector3(-0.034 * s, -h - 0.118, z), a * Vector3(-0.052 * s, -h - 0.082, z), 0.0170, 0.0145, 0.004)
+		plate.cone(side + Rig.HAND, a * Vector3(-0.014 * s, -h - 0.030, 0.048), a * Vector3(-0.054 * s, -h - 0.066, 0.036), 0.019, 0.014, 0.006)
+		var l: Vector3 = d.leg * Vector3(s, 1, 1)
+		var knee := l - Vector3(0, d.th, 0)
+		var ankle := knee - Vector3(0, d.sh, 0)
+		mail.cone(side + Rig.THIGH, l + Vector3(0, 0.02, 0), knee, 0.105, 0.070, 0.03)
+		mail.cone(side + Rig.SHIN, knee, ankle, 0.070, 0.048, 0.02)
+		plate.cone(side + Rig.THIGH, l + Vector3(0.006 * s, -0.10, 0.012), knee + Vector3(0, 0.085, 0.010), 0.108, 0.084, 0.006)
+		gold.ell(side + Rig.THIGH, knee + Vector3(0, 0.082, 0.010), Vector3(0.095, 0.012, 0.095), 0.004)
+		plate.ell(side + Rig.SHIN, knee + Vector3(0, 0.004, 0.026), Vector3(0.076, 0.070, 0.080), 0.010)
+		plate.cone(side + Rig.SHIN, knee + Vector3(0, 0.0, 0.085), knee + Vector3(0, 0.055, 0.150), 0.036, 0.005, 0.02)
+		plate.cone(side + Rig.SHIN, knee + Vector3(0, -0.095, 0.004), ankle + Vector3(0, 0.055, 0.002), 0.086, 0.060, 0.006)
+		plate.cone(side + Rig.SHIN, knee + Vector3(0, -0.095, 0.078), ankle + Vector3(0, 0.075, 0.056), 0.016, 0.010, 0.02)
+		gold.ell(side + Rig.SHIN, knee + Vector3(0, -0.096, 0.004), Vector3(0.092, 0.010, 0.092), 0.004)
+		for i in 4:  # sabatons, lame over lame
+			plate.ell(side + Rig.FOOT if i < 3 else side + Rig.TOE, Vector3(l.x + 0.004 * s * i, 0.062 - i * 0.007, 0.010 + i * 0.058), Vector3(0.062 - i * 0.005, 0.056 - i * 0.008, 0.066), 0.006)
+		plate.cone(side + Rig.TOE, Vector3(l.x + 0.014 * s, 0.036, 0.215), Vector3(l.x + 0.020 * s, 0.040, 0.300), 0.032, 0.005, 0.014)
+		plate.ell(side + Rig.FOOT, Vector3(l.x, 0.050, -0.050), Vector3(0.050, 0.050, 0.046), 0.006)
+	plate.clip = func(p: Vector3) -> float: return -p.y
+	# cloak: torn strips, heavier towards the middle, shed from both shoulders
+	for i in 13:
+		var t := i / 12.0
+		var x := lerpf(-0.255, 0.255, t)
+		var bow := 1.0 - pow(absf(t - 0.5) * 2.0, 2.0)
+		var end := 0.24 + 0.17 * absf(sin(i * 2.7)) + (1.0 - bow) * 0.22
+		var a := Vector3(x * 0.92, 1.775 - (1.0 - bow) * 0.030, -0.095 - bow * 0.060)
+		var b := Vector3(x * 1.10, 1.42, -0.150 - bow * 0.070)
+		var c := Vector3(x * 1.32, 1.02, -0.185 - bow * 0.085)
+		var e := Vector3(x * 1.62, end, -0.235 - bow * 0.105 - 0.02 * sin(i * 1.9))
+		var wide := 0.052
+		cloth.cone(Rig.CHEST, a, b, wide * 0.85, wide, 0.014, false, Vector3.BACK, 2.7)
+		cloth.cone(B.TAIL1, b, c, wide, wide * 1.10, 0.014, false, Vector3.BACK, 2.9)
+		cloth.cone(B.TAIL2, c, e, wide * 1.12, 0.010, 0.012, false, Vector3.BACK, 3.0)
+	for i in 5:  # a tabard, in ribbons
+		var x := (i - 2) * 0.047
+		cloth.cone(Rig.HIPS, Vector3(x, 1.150, 0.150), Vector3(x * 1.05, 0.98, 0.172), 0.034, 0.034, 0.010, false, Vector3.BACK, 2.8)
+		cloth.cone(B.NECK2, Vector3(x * 1.05, 0.98, 0.172), Vector3(x * 1.25, 0.50 + 0.11 * absf(sin(i * 2.3 + 0.5)), 0.185), 0.036, 0.008, 0.010, false, Vector3.BACK, 2.8)
+	# the sword, hilt at the origin and point upwards
+	var blade := F.new()
+	var hilt := F.new()
+	var fire := F.new()
+	blade.ell(31, Vector3(0, 0.90, 0), Vector3(0.112, 1.16, 0.026), 0.004)
+	blade.ell(31, Vector3(0, 0.62, 0), Vector3(0.106, 0.62, 0.024), 0.02)
+	blade.cone(31, Vector3(0.062, 0.34, 0), Vector3(0.150, 0.24, 0), 0.026, 0.003, 0.02, false, Vector3.BACK, 2.0)
+	blade.cone(31, Vector3(-0.062, 0.34, 0), Vector3(-0.150, 0.24, 0), 0.026, 0.003, 0.02, false, Vector3.BACK, 2.0)
+	for s: float in [1.0, -1.0]:
+		blade.cone(31, Vector3(0, 0.26, 0.034 * s), Vector3(0, 1.50, 0.032 * s), 0.018, 0.016, 0.006, true)
+		for q: Array in [[0.70, 0.105, 0.030], [1.12, -0.100, 0.024], [1.42, 0.094, 0.018]]:  # notches
+			blade.ell(31, Vector3(q[1] * s, q[0], 0), Vector3(q[2], q[2] * 1.4, 0.05), 0.004, true)
+	fire.cone(31, Vector3(0, 0.30, 0), Vector3(0, 1.46, 0), 0.0135, 0.0115, 0.002)
+	hilt.cone(31, Vector3(0, -0.36, 0), Vector3(0, 0.14, 0), 0.0215, 0.0235, 0.004)
+	hilt.ell(31, Vector3(0, -0.39, 0), Vector3(0.044, 0.044, 0.036), 0.008)
+	hilt.ell(31, Vector3(0, 0.155, 0), Vector3(0.070, 0.070, 0.040), 0.008)
+	fire.ell(31, Vector3(0, 0.155, 0), Vector3(0.034, 0.034, 0.048), 0.004)
+	for i in 14:
+		var a := TAU * i / 14
+		var u := Vector3(sin(a), cos(a) * 0.75, 0)
+		hilt.cone(31, Vector3(0, 0.155, 0) + u * 0.060, Vector3(0, 0.155, 0) + u * (0.200 if i % 2 == 0 else 0.130), 0.0150, 0.0025, 0.004)
+	var bronze := func(p: Vector3, nm: Vector3) -> Color:
+		var c := Color(0.300, 0.270, 0.235).lerp(Color(0.185, 0.180, 0.185), 0.5 + 0.5 * _n(p, 7.0))
+		return c.lerp(Color(0.24, 0.44, 0.40), smoothstep(0.15, 0.75, nm.y * 0.35 + _n(p, 5.0) * 0.8 + (1.2 - p.y) * 0.30) * 0.72)  # verdigris, thicker where the water stood
+	var gilt := func(p: Vector3, _nm: Vector3) -> Color: return Color(0.86, 0.62, 0.25).lerp(Color(0.52, 0.36, 0.17), 0.5 + 0.5 * _n(p, 11.0))
+	var ring := func(p: Vector3, _nm: Vector3) -> Color: return Color(0.135, 0.130, 0.135).lerp(Color(0.19, 0.18, 0.17), 0.5 + 0.5 * _n(p, 20.0))
+	var weave := func(p: Vector3, _nm: Vector3) -> Color:
+		var c := Color(0.40, 0.095, 0.075).lerp(Color(0.24, 0.060, 0.065), 0.5 + 0.5 * _n(p, 5.0))
+		return c.lerp(Color(0.12, 0.12, 0.10), smoothstep(0.85, 0.30, p.y) * 0.75)
+	var steel := func(p: Vector3, _nm: Vector3) -> Color: return Color(0.34, 0.33, 0.34).lerp(Color(0.72, 0.66, 0.56), smoothstep(0.060, 0.095, absf(p.x)) * 0.8).lerp(Color(0.26, 0.42, 0.40), smoothstep(0.3, 0.8, _n(p, 4.0)) * 0.4)
+	var ember := Color(1.0, 0.56, 0.18)
+	return {"parts": [part(plate, 21000, 8, bronze, 0.006), part(gold, 12000, 8.5, gilt, 0.006), part(mail, 3500, 8.2, ring, 0.02), part(cloth, 7000, 5, weave, 0.040), part(glow, 900, 7, ember, 0.004),
+		part(blade, 4200, 8, steel, 0.004), part(hilt, 3000, 8.5, gilt, 0.004), part(fire, 1300, 7, ember, 0.004)], "eyes": []}
+
+## Vharn: a wolf's bones, grown to the height of a house, maned and crowned with ice.
+static func _rimefang() -> Dictionary:
+	var f := F.new()
+	f.ell(B.HIPS, Vector3(0, 0.715, -0.36), Vector3(0.128, 0.140, 0.180), 0.06)
+	f.ell(B.SPINE, Vector3(0, 0.705, -0.10), Vector3(0.132, 0.142, 0.26), 0.08)
+	f.ell(B.CHEST, Vector3(0, 0.675, 0.17), Vector3(0.176, 0.215, 0.235), 0.07)
+	f.ell(B.CHEST, Vector3(0, 0.630, 0.335), Vector3(0.105, 0.130, 0.085), 0.05)
+	f.ell(B.CHEST, Vector3(0, 0.860, 0.17), Vector3(0.105, 0.070, 0.150), 0.05)  # hackles
+	f.cone(B.NECK, Vector3(0, 0.775, 0.27), Vector3(0, 0.90, 0.46), 0.160, 0.125, 0.05)
+	f.cone(B.NECK2, Vector3(0, 0.90, 0.46), Vector3(0, 0.968, 0.560), 0.122, 0.090, 0.04)
+	_legs(f, "rimefang", [0.098, 0.096, 0.064, 0.0400, 0.0350], [0.126, 0.096, 0.0410, 0.0340])
+	_paws(f, "rimefang", 0.046)
+	# skull: long, heavy-browed, scarred
+	f.ell(B.HEAD, Vector3(0, 0.990, 0.600), Vector3(0.100, 0.082, 0.092), 0.03)
+	f.cone(B.HEAD, Vector3(0, 0.982, 0.650), Vector3(0, 0.962, 0.815), 0.066, 0.046, 0.022)
+	f.ell(B.HEAD, Vector3(0, 0.966, 0.815), Vector3(0.050, 0.040, 0.046), 0.02)
+	f.cone(B.HEAD, Vector3(0, 1.042, 0.620), Vector3(0, 0.998, 0.815), 0.018, 0.014, 0.02)
+	for i in 3: f.cone(B.HEAD, Vector3(-0.036, 1.018 - i * 0.004, 0.740 + i * 0.026), Vector3(0.036, 1.018 - i * 0.004, 0.740 + i * 0.026), 0.0042, 0.0042, 0.010)  # snarling
+	f.ell(B.HEAD, Vector3(0, 0.984, 0.858), Vector3(0.022, 0.015, 0.016), 0.006)
+	f.cone(B.JAW, Vector3(0, 0.922, 0.63), Vector3(0, 0.906, 0.800), 0.052, 0.0300, 0.010)
+	f.ell(B.JAW, Vector3(0, 0.900, 0.800), Vector3(0.030, 0.024, 0.026), 0.012)
+	f.ell(B.JAW, Vector3(0, 0.936, 0.745), Vector3(0.019, 0.010, 0.070), 0.006, true)
+	for i in 4: f.cone(B.HEAD, Vector3(-0.040, 1.010 - i * 0.004, 0.700 + i * 0.026), Vector3(-0.044, 0.965, 0.712 + i * 0.030), 0.0028, 0.0012, 0.004, true)
+	var lock := func(bone: int, a: Vector3, b: Vector3, r: float) -> void: f.cone(bone, a, b, r, r * 0.08, 0.010)
+	for s: float in [1.0, -1.0]:
+		var side := B.L if s > 0 else B.R
+		f.cone(B.HEAD, Vector3(0.080 * s, 1.050, 0.625), Vector3(0.026 * s, 1.016, 0.722), 0.022, 0.015, 0.008)  # a brow like a cliff
+		f.cone(B.HEAD, Vector3(0.076 * s, 0.965, 0.610), Vector3(0.056 * s, 0.985, 0.710), 0.030, 0.014, 0.02)
+		f.ell(B.HEAD, Vector3(0.0660 * s, 1.007, 0.692), Vector3(0.016, 0.011, 0.018), 0.008, true)
+		f.ell(B.HEAD, Vector3(0.0110 * s, 0.984, 0.874), Vector3(0.005, 0.005, 0.008), 0.003, true)
+		var e := side + B.EAR
+		f.cone(e, Vector3(0.052 * s, 1.030, 0.565), Vector3(0.088 * s, 1.150, 0.520), 0.036, 0.004, 0.014, false, Vector3.BACK, 1.8)
+		f.cone(e, Vector3(0.056 * s, 1.045, 0.596), Vector3(0.084 * s, 1.122, 0.548), 0.018, 0.003, 0.006, true)
+		for i in 8:  # the mane, in three heavy tiers
+			var t := i / 7.0
+			lock.call(B.NECK2, Vector3(0.078 * s, 1.000 - t * 0.120, 0.560 - t * 0.03), Vector3((0.185 - t * 0.05) * s, 0.965 - t * 0.200, 0.440 - t * 0.02), 0.040)
+			lock.call(B.NECK, Vector3((0.115 - t * 0.04) * s, 0.930 - t * 0.200, 0.400 + t * 0.03), Vector3((0.225 - t * 0.10) * s, 0.840 - t * 0.290, 0.245 + t * 0.07), 0.052)
+			lock.call(B.CHEST, Vector3((0.140 - t * 0.02) * s, 0.860 - t * 0.200, 0.200 + t * 0.02), Vector3((0.225 - t * 0.06) * s, 0.740 - t * 0.260, 0.045 + t * 0.04), 0.052)
+			lock.call(B.HIPS, Vector3(0.095 * s, 0.700 - t * 0.12, -0.42 + t * 0.03), Vector3(0.135 * s, 0.600 - t * 0.15, -0.555 + t * 0.03), 0.038)
+		for i in 4:
+			lock.call(side + B.UPPER, Vector3(0.105 * s, 0.52 - i * 0.035, 0.205), Vector3(0.112 * s, 0.42 - i * 0.055, 0.115), 0.030)
+			lock.call(side + B.SHIN, Vector3(0.095 * s, 0.47 - i * 0.030, -0.330 - i * 0.02), Vector3(0.105 * s, 0.38 - i * 0.045, -0.440 - i * 0.015), 0.026)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8
+	for i in 90:  # shaggy all over: tufts lie back along the body
+		var u := rng.randf()
+		var a := rng.randf_range(-2.3, 2.3)
+		var z := lerpf(0.46, -0.44, u)
+		var mid := lerpf(0.80, 0.70, smoothstep(0.0, 0.4, u))
+		var r := lerpf(0.150, 0.118, smoothstep(0.25, 0.7, u)) + 0.045 * exp(-pow((u - 0.28) / 0.16, 2.0))
+		var o := Vector3(sin(a), cos(a) * 1.12, 0)
+		var bone := B.NECK if u < 0.16 else B.CHEST if u < 0.45 else B.SPINE if u < 0.75 else B.HIPS
+		lock.call(bone, Vector3(0, mid, z) + o * r * 0.86, Vector3(0, mid - 0.035, z - rng.randf_range(0.09, 0.15)) + o * r * rng.randf_range(1.10, 1.30), rng.randf_range(0.026, 0.040))
+	for i in 9:
+		var t := i / 8.0
+		lock.call(B.CHEST, Vector3(0.045 * (i % 3 - 1), 0.72 - t * 0.14, 0.385 - t * 0.03), Vector3(0.060 * (i % 3 - 1), 0.54 - t * 0.17, 0.435 - t * 0.09), 0.048)
+		lock.call(B.NECK if i < 3 else B.CHEST if i < 6 else B.SPINE, Vector3(0.02 * (i % 2 * 2 - 1), 0.990 - t * 0.150, 0.47 - t * 0.56), Vector3(0.03 * (i % 2 * 2 - 1), 1.070 - t * 0.190, 0.30 - t * 0.58), 0.050)
+		lock.call(B.SPINE, Vector3(0.05 * (i % 3 - 1), 0.600, 0.06 - t * 0.30), Vector3(0.06 * (i % 3 - 1), 0.510, -0.03 - t * 0.31), 0.036)
+	f.cone(B.TAIL1, Vector3(0, 0.785, -0.480), Vector3(0, 0.655, -0.700), 0.046, 0.082, 0.03)
+	f.cone(B.TAIL2, Vector3(0, 0.655, -0.700), Vector3(0, 0.430, -0.980), 0.082, 0.008, 0.03)
+	for i in 12:
+		var a := i * TAU / 6 + (0.5 if i > 5 else 0.0)
+		var k := 0.0 if i < 6 else 1.0
+		f.cone(B.TAIL2, Vector3(cos(a) * 0.045, 0.665 - k * 0.09 + sin(a) * 0.04, -0.690 - k * 0.11), Vector3(cos(a) * 0.085, 0.510 - k * 0.11 + sin(a) * 0.065, -0.860 - k * 0.14 + sin(a) * 0.04), 0.042 - k * 0.01, 0.004, 0.012)
+	var coat := func(p: Vector3, n: Vector3) -> Color:
+		var c := Color(0.315, 0.320, 0.350).lerp(Color(0.125, 0.130, 0.165), smoothstep(0.68, 0.92, p.y + n.y * 0.03 + _n(p) * 0.06) * smoothstep(0.66, 0.42, p.z))
+		c = c.lerp(Color(0.55, 0.555, 0.57), smoothstep(0.64, 0.40, p.y - n.y * 0.04 + _n(p, 14.0) * 0.04) * 0.85)
+		c = c.lerp(Color(0.62, 0.62, 0.63), smoothstep(0.958, 0.925, p.y) * smoothstep(0.50, 0.64, p.z))
+		c = c.lerp(Color(0.13, 0.14, 0.18), smoothstep(0.30, 0.08, p.y) * 0.7)  # dark feet
+		c = c.lerp(Color(0.15, 0.17, 0.24), smoothstep(0.020, 0.004, absf(p.x)) * smoothstep(0.68, 0.76, p.z) * smoothstep(0.965, 0.975, p.y) * 0.8)
+		c = c.lerp(Color(0.93, 0.96, 1.0), smoothstep(0.35, 1.25, n.y + _n(p, 15.0) * 0.5) * 0.62 * smoothstep(0.45, 0.8, p.y) * smoothstep(0.62, 0.50, p.z))  # frost lies along its back
+		return c.lerp(Color(0.05, 0.05, 0.07), smoothstep(0.846, 0.856, p.z) * smoothstep(0.955, 0.968, p.y))
+	# ice: antlers over the brow, a ridge of blades down the spine, spurs at the shoulders
+	var ice := F.new()
+	for s: float in [1.0, -1.0]:
+		var pts := [Vector3(0.036, 1.040, 0.600), Vector3(0.090, 1.150, 0.545), Vector3(0.170, 1.270, 0.470), Vector3(0.205, 1.430, 0.420), Vector3(0.165, 1.600, 0.415)]
+		var rs := [0.025, 0.023, 0.020, 0.014, 0.002]
+		for i in 4: ice.cone(B.HEAD, pts[i] * Vector3(s, 1, 1), pts[i + 1] * Vector3(s, 1, 1), rs[i], rs[i + 1], 0.006, false, Vector3(s, 0, 0.6).normalized(), 1.5)
+		for t: Array in [[Vector3(0.080, 1.125, 0.555), Vector3(0.085, 1.265, 0.665)], [Vector3(0.165, 1.260, 0.475), Vector3(0.255, 1.370, 0.550)], [Vector3(0.200, 1.380, 0.430), Vector3(0.300, 1.520, 0.380)], [Vector3(0.150, 1.235, 0.485), Vector3(0.235, 1.290, 0.370)], [Vector3(0.205, 1.440, 0.420), Vector3(0.245, 1.570, 0.490)]]:
+			ice.cone(B.HEAD, t[0] * Vector3(s, 1, 1), t[1] * Vector3(s, 1, 1), 0.0165, 0.0015, 0.006, false, Vector3(s, 0, 0.6).normalized(), 1.4)
+		for i in 4:
+			ice.cone((B.L if s > 0 else B.R) + B.SCAP, Vector3((0.110 + i * 0.012) * s, 0.860 - i * 0.055, 0.240 - i * 0.035), Vector3((0.215 + i * 0.012) * s, 1.010 - i * 0.080, 0.150 - i * 0.060), 0.027, 0.002, 0.004, false, Vector3.BACK, 1.6)
+	for i in 12:
+		var t := i / 11.0
+		var bone := B.NECK if i < 3 else B.CHEST if i < 6 else B.SPINE if i < 9 else B.HIPS
+		var y := lerpf(0.985, 0.835, smoothstep(0.0, 0.5, t))
+		var tall := (0.20 - absf(t - 0.35) * 0.19) * (1.0 if i % 2 == 0 else 0.68)
+		ice.cone(bone, Vector3(0.012 * (i % 2 * 2 - 1), y - 0.02, 0.42 - t * 0.86), Vector3(0.035 * (i % 2 * 2 - 1), y + tall, 0.34 - t * 0.90), 0.034, 0.002, 0.004, false, Vector3.RIGHT, 1.7)
+	var frost := func(p: Vector3, _n_: Vector3) -> Color: return Color(0.36, 0.62, 0.86).lerp(Color(0.86, 0.97, 1.0), smoothstep(1.0, 1.5, p.y + _n(p, 8.0) * 0.1))
+	var teeth := F.new()
+	for s: float in [1.0, -1.0]:
+		teeth.cone(B.HEAD, Vector3(0.0330 * s, 0.945, 0.822), Vector3(0.0370 * s, 0.868, 0.836), 0.0110, 0.0010, 0.002)
+		teeth.cone(B.JAW, Vector3(0.0250 * s, 0.912, 0.800), Vector3(0.0290 * s, 0.968, 0.806), 0.0090, 0.0010, 0.002)
+		for i in 6:
+			teeth.cone(B.HEAD, Vector3((0.040 + i * 0.003) * s, 0.938, 0.795 - i * 0.023), Vector3((0.041 + i * 0.003) * s, 0.906 + 0.006 * (i % 2), 0.795 - i * 0.023), 0.0080, 0.001, 0.002)
+			teeth.cone(B.JAW, Vector3((0.028 + i * 0.003) * s, 0.918, 0.785 - i * 0.023), Vector3((0.030 + i * 0.003) * s, 0.945, 0.787 - i * 0.023), 0.0068, 0.001, 0.002)
+		for q: Array in [[B.L if s > 0 else B.R, 0.080 * s, 0.235, B.FHOOF], [B.L if s > 0 else B.R, 0.080 * s, -0.410, B.HHOOF]]:
+			for t in 4:
+				var x: float = q[1] + (t - 1.5) * 0.024
+				teeth.cone(q[0] + q[3], Vector3(x, 0.030, q[2] + 0.082 - absf(t - 1.5) * 0.010), Vector3(x + (t - 1.5) * 0.004, 0.004, q[2] + 0.122 - absf(t - 1.5) * 0.010), 0.0095, 0.0015, 0.002)
+	teeth.clip = func(p: Vector3) -> float: return -p.y
+	return {"parts": [part(f, 26000, 1, coat), part(ice, 5200, 9, frost, 0.010), part(teeth, 2000, 3, Color(0.90, 0.92, 0.94), 0.003)],
+		"eyes": [{"at": Vector3(0.0560, 1.0060, 0.6860), "r": 0.0145, "look": Vector3(0.60, -0.02, 0.80), "iris": Color(0.30, 0.80, 1.0)}]}

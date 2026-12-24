@@ -63,18 +63,21 @@ func _ready() -> void:
 	_show_menu("")
 
 func _bind() -> void:
-	for a: Array in [["forward", KEY_W], ["back", KEY_S], ["left", KEY_A], ["right", KEY_D], ["jump", KEY_SPACE], ["sprint", KEY_SHIFT], ["drop", KEY_C], ["use", KEY_E], ["bag", KEY_TAB], ["map", KEY_M], ["build", KEY_B], ["turn", KEY_R], ["demolish", KEY_X], ["reinforce", KEY_F], ["chat", KEY_ENTER], ["next_tool", KEY_Q], ["grass", KEY_G], ["pause", KEY_ESCAPE]]:
+	for a: Array in [["forward", KEY_W], ["back", KEY_S], ["left", KEY_A], ["right", KEY_D], ["jump", KEY_SPACE], ["sprint", KEY_SHIFT], ["drop", KEY_C], ["lock", KEY_T], ["heal", KEY_H], ["use", KEY_E], ["bag", KEY_TAB], ["map", KEY_M], ["build", KEY_B], ["turn", KEY_R], ["demolish", KEY_X], ["reinforce", KEY_F], ["chat", KEY_ENTER], ["next_tool", KEY_Q], ["grass", KEY_G], ["pause", KEY_ESCAPE]]:
 		if not InputMap.has_action(a[0]):
 			InputMap.add_action(a[0])
 			var e := InputEventKey.new()
 			e.physical_keycode = a[1]
 			InputMap.action_add_event(a[0], e)
+	var ctrl := InputEventKey.new()  # rolling is on both, whichever finger is free
+	ctrl.physical_keycode = KEY_CTRL
+	InputMap.action_add_event("drop", ctrl)
 	# gamepad, on the usual buttons
-	for a: Array in [["jump", JOY_BUTTON_A], ["use", JOY_BUTTON_X], ["drop", JOY_BUTTON_B], ["sprint", JOY_BUTTON_LEFT_STICK], ["map", JOY_BUTTON_BACK], ["bag", JOY_BUTTON_Y], ["next_tool", JOY_BUTTON_RIGHT_SHOULDER], ["build", JOY_BUTTON_LEFT_SHOULDER], ["turn", JOY_BUTTON_DPAD_RIGHT], ["pause", JOY_BUTTON_START]]:
+	for a: Array in [["jump", JOY_BUTTON_A], ["use", JOY_BUTTON_X], ["drop", JOY_BUTTON_B], ["sprint", JOY_BUTTON_LEFT_STICK], ["map", JOY_BUTTON_BACK], ["bag", JOY_BUTTON_Y], ["next_tool", JOY_BUTTON_RIGHT_SHOULDER], ["build", JOY_BUTTON_LEFT_SHOULDER], ["turn", JOY_BUTTON_DPAD_RIGHT], ["lock", JOY_BUTTON_RIGHT_STICK], ["heal", JOY_BUTTON_DPAD_UP], ["pause", JOY_BUTTON_START]]:
 		var e := InputEventJoypadButton.new()
 		e.button_index = a[1]
 		InputMap.action_add_event(a[0], e)
-	for a: Array in [["left", JOY_AXIS_LEFT_X, -1.0], ["right", JOY_AXIS_LEFT_X, 1.0], ["forward", JOY_AXIS_LEFT_Y, -1.0], ["back", JOY_AXIS_LEFT_Y, 1.0], ["attack", JOY_AXIS_TRIGGER_RIGHT, 1.0], ["look_left", JOY_AXIS_RIGHT_X, -1.0], ["look_right", JOY_AXIS_RIGHT_X, 1.0], ["look_up", JOY_AXIS_RIGHT_Y, -1.0], ["look_down", JOY_AXIS_RIGHT_Y, 1.0]]:
+	for a: Array in [["left", JOY_AXIS_LEFT_X, -1.0], ["right", JOY_AXIS_LEFT_X, 1.0], ["forward", JOY_AXIS_LEFT_Y, -1.0], ["back", JOY_AXIS_LEFT_Y, 1.0], ["attack", JOY_AXIS_TRIGGER_RIGHT, 1.0], ["heavy", JOY_AXIS_TRIGGER_LEFT, 1.0], ["look_left", JOY_AXIS_RIGHT_X, -1.0], ["look_right", JOY_AXIS_RIGHT_X, 1.0], ["look_up", JOY_AXIS_RIGHT_Y, -1.0], ["look_down", JOY_AXIS_RIGHT_Y, 1.0]]:
 		if not InputMap.has_action(a[0]):
 			InputMap.add_action(a[0])
 		var e := InputEventJoypadMotion.new()
@@ -178,6 +181,7 @@ func _leave(why: String) -> void:
 	bodies.clear()
 	lines.clear()
 	falling.clear()
+	sfx.battle(0.0, false, 0.0, false)
 	gone.clear()
 	cur_region = null
 	ghost = null
@@ -214,6 +218,13 @@ func _welcomed(x: float, y: float, z: float) -> void:
 	player.avatar.setup(session.pid, session.look)
 	player.position = view.to_scene(x, y, z)
 	player.fell.connect(func(d: float) -> void: session.act("fall", [d]))
+	player.rolled.connect(func() -> void:
+		session.act("roll", [])
+		sfx.play("slip", -9.0, 0.8))
+	player.landed.connect(func() -> void:
+		player.shake = maxf(player.shake, 0.35)
+		view.content.add_child(BossFx.dust(player.position, 0.7, _dirt(), 10, 1.4))
+		_deliver(_pick(2), 2))
 	player.drowning.connect(func() -> void: session.act("drown", []))
 	hud = Hud.new()
 	hud.world = view.gen
@@ -221,9 +232,7 @@ func _welcomed(x: float, y: float, z: float) -> void:
 	hud.my_look = session.look
 	add_child(hud)
 	hud.craft.connect(func(i: int) -> void: session.act("craft", [i]))
-	hud.eat.connect(func(k: String) -> void:
-		session.act("eat", [k])
-		sfx.play("pop"))
+	hud.eat.connect(_eat)
 	hud.wear.connect(func(k: String) -> void:
 		session.act("wear", [k])
 		sfx.play("pop", -8.0))
@@ -286,19 +295,20 @@ func _process(dt: float) -> void:
 				menu.queue_free()
 				menu = null
 				_capture(true)
-				hud.hint = "WASD move   Shift sprint   Space jump   Mouse strike   E use   Tab satchel   B build   M map   Enter chat"
+				hud.hint = "WASD move   Shift sprint   Space jump   C roll   Left / right mouse strike   T lock on   H eat   E use   Tab satchel   B build   M map"
 				if session.me.get("inv", {}).is_empty() and session.me.get("gear", {}).is_empty():
 					hud.banner("You wake with nothing", "Pull flax and shrubs for fibre, strike trees for wood, then press Tab to make clothes and tools")
 				get_tree().create_timer(25.0).timeout.connect(func() -> void: if hud: hud.hint = "")
 		elif menu:
 			menu.say("Growing the world...  %d%%" % int(view.progress() * 100))
 	player.frozen = not spawned or pause != null or hud.panel_open() or session.me.get("dead", false)
-	var anim := player.mode if player.attack_time <= 0.0 else Avatar.ATTACK
+	var anim := player.mode if player.attack_time <= 0.0 or player.mode in [Avatar.ROLL, Avatar.HIT] else Avatar.HEAVY if player.heavy else Avatar.ATTACK
 	session.update(px, player.position.y, pz, player.facing, anim)
 	RenderingServer.global_shader_parameter_set("player_pos", player.position)
 	_hands(dt)
 	player.update_camera(dt)
 	_move_bodies(dt)
+	_duel(dt)
 	_tick_lines(dt)
 	_region_banner(px, pz)
 	climate_clock -= dt
@@ -364,6 +374,7 @@ func _hands(dt: float) -> void:
 	var held := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or Input.is_action_pressed("attack")
 	if held and piece == "" and session.me.get("held", "") != "rod" and Time.get_ticks_msec() - swing_at > 450:
 		strike()
+	elif Input.is_action_pressed("heavy") and piece == "": strike(1)
 
 func _look(rel: Vector2) -> void:
 	player.look(rel * Vector2(1.0, -1.0 if settings.invert else 1.0), SENS * settings.mouse)
@@ -439,8 +450,11 @@ func _see(k: String, r: Vector2i, at: Vector3, yaw: float, act: int, hp: float, 
 			n.add_child(l)
 			n.set_meta("label", l)
 		else:
-			n = Creature.new()
+			n = Boss.new() if Bosses.KIND.has(kind) else Creature.new()
 			n.setup(kind)
+			if n is Boss:
+				n.did.connect(_foe_did.bind(n))
+				n.strikes.connect(_foe_blow.bind(n))
 		view.content.add_child(n)
 		n.position = at
 		bodies[k] = {"node": n, "from": at, "to": at, "kind": kind, "id": id, "t": now, "speed": 0.0, "yaw": yaw}
@@ -486,13 +500,14 @@ func _move_bodies(dt: float) -> void:
 			var c: Creature = b.node
 			var far := c.position.distance_squared_to(player.position)
 			b.rest = b.get("rest", 0.0) + dt
-			if far < 3600.0 or b.rest > 0.06:  # distant ones move at a lower rate
-				if c.four and far < 2500.0:
+			if c is Boss or far < 3600.0 or b.rest > 0.06:  # distant ones move at a lower rate
+				if c.four and far < 2500.0 and not c is Boss:
 					var fwd := c.global_basis.z * 0.6
 					c.slope = -atan2(_land(c.position + fwd) - _land(c.position - fwd), 1.2)
 				c.animate(b.rest, b.act, b.speed, b.hp)
 				b.rest = 0.0
-	falling = falling.filter(func(c: Creature) -> bool: return is_instance_valid(c) and not c.is_queued_for_deletion())
+	for i in range(falling.size() - 1, -1, -1):  # a filter would be handed freed ones, and fail
+		if not is_instance_valid(falling[i]) or falling[i].is_queued_for_deletion(): falling.remove_at(i)
 	for c in falling:
 		c.animate(dt, 0, 0.0, 0.0)
 	for k: String in gone.keys():
@@ -518,6 +533,13 @@ func _event(m: Array) -> void:
 		"ouch":
 			hud.hurt_flash = 1.0
 			sfx.play("ouch")
+			if m.size() > 3 and Vector2(m[2], m[3]).length() > 0.5:
+				player.shove(Vector3(m[2], 0, m[3]))
+				player.shake = maxf(player.shake, clampf(m[1] / 60.0, 0.25, 0.8))
+		"slip":  # it passed through us
+			sfx.play("slip", -3.0, 1.25)
+		"boss":
+			_foe(m)
 		"toast":
 			hud.toast(m[1])
 			if m[1] == "Something opens":
@@ -530,7 +552,7 @@ func _event(m: Array) -> void:
 			var at := view.to_scene(m[1], m[2], m[3])
 			var d := at.distance_to(player.position)
 			if d < 50.0:
-				sfx.play("clink" if m[4] == "mine" else "thud", -6.0 - d * 0.5, randf_range(0.9, 1.1))
+				sfx.play({"mine": "clink", "steel": "steel"}.get(m[4], "thud"), -6.0 - d * 0.5, randf_range(0.9, 1.1))
 				_burst(at, m[4])
 		"float":
 			_line(m[1], view.to_scene(m[2], m[3], m[4]))
@@ -554,6 +576,10 @@ func _event(m: Array) -> void:
 				bodies.erase(k)
 				c.fall()
 				falling.append(c)
+				if c is Boss:
+					hud.say(Bosses.KIND[c.kind].fell, Color(1.0, 0.86, 0.50) if c.kind == "warden" else Color(0.72, 0.92, 1.0))
+					sfx.play("felled", -3.0)
+					sfx.play("roar", -8.0, 0.7)
 				sfx.play("fall", -8.0 - c.position.distance_to(player.position) * 0.5)
 		"box":
 			hud.open_box(Vector2i(m[1], m[2]), m[3], m[4])
@@ -637,7 +663,7 @@ func _burst(at: Vector3, kind: String) -> void:
 	var m := BoxMesh.new()
 	m.size = Vector3.ONE * 0.11
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = {"chop": Color(0.72, 0.52, 0.32), "mine": Color(0.70, 0.68, 0.64), "flesh": Color(1.0, 0.85, 0.6), "splash": Color(0.80, 0.93, 0.97)}.get(kind, Color(0.5, 0.72, 0.32))
+	mat.albedo_color = {"chop": Color(0.72, 0.52, 0.32), "mine": Color(0.70, 0.68, 0.64), "flesh": Color(1.0, 0.85, 0.6), "steel": Color(1.0, 0.80, 0.42), "splash": Color(0.80, 0.93, 0.97)}.get(kind, Color(0.5, 0.72, 0.32))
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.material = mat
 	p.mesh = m
@@ -646,20 +672,47 @@ func _burst(at: Vector3, kind: String) -> void:
 
 # ---------------------------------------------------------------- striking and using
 
-func strike() -> void:
+## style: 0 a light blow, 1 a great one. Struck in the air, either becomes a blow that falls with us.
+func strike(style := 0) -> void:
 	var now := Time.get_ticks_msec()
-	if now - swing_at < 400 or player.climbing or player.gliding or player.mode == Avatar.SWIM:
+	if now - swing_at < swing_wait or player.climbing or player.gliding or player.mode == Avatar.SWIM or player.roll > 0.05 or player.stagger > 0.1 or player.plunge:
 		return
+	var rod: bool = session.me.get("held", "") == "rod"
+	if rod: style = 0
+	var fight := not dueling.is_empty()
+	if fight and player.spent:
+		return
+	if not rod and player.air_time > 0.16:
+		style = 2
 	swing_at = now
-	player.attack_time = 0.34
-	player.avatar.attack()
-	sfx.play("swish", -10.0, randf_range(0.9, 1.15))
-	var look := Vector3(-sin(player.yaw), 0, -cos(player.yaw))
-	if session.me.get("held", "") == "rod":
+	swing_wait = [400, 900, 900][style]
+	player.heavy = style > 0
+	player.attack_time = [0.34, 0.80, 1.2][style]
+	player.avatar.attack(style > 0)
+	sfx.play("swish" if style == 0 else "whoosh", -10.0 if style == 0 else -7.0, randf_range(0.9, 1.15) if style == 0 else randf_range(1.25, 1.45))
+	if rod:
+		var look := Vector3(-sin(player.yaw), 0, -cos(player.yaw))
 		player.facing = atan2(look.x, look.z)
 		session.act("fish", [player.facing])
 		return
-	# turn toward whatever is closest to where we are looking
+	var best := _pick(style)
+	if fight or best.get("kind", "") in ["mob", "player"]:
+		player._spend([Bosses.SWING_COST, Bosses.HEAVY_COST, Bosses.HEAVY_COST][style])
+	if style == 2:  # it lands when we do
+		player.plunge = true
+		player.avatar.plunging = true
+		player.velocity.y = minf(player.velocity.y, 1.0) - 4.0
+		return
+	get_tree().create_timer(0.14 if style == 0 else 0.42).timeout.connect(func() -> void:
+		if session == null or player == null or style == 1 and (player.stagger > 0.0 or player.roll > 0.0): return  # knocked out of it
+		_deliver(_pick(style) if style else best, style))
+
+func _deliver(best: Dictionary, style: int) -> void:
+	if session and best: session.act("hit", [best.kind, best.r.x, best.r.y, best.id, style])
+
+## Whatever is closest to where we look, or are locked on, and within reach; and turns us to it.
+func _pick(style: int) -> Dictionary:
+	var look := Vector3(-sin(player.yaw), 0, -cos(player.yaw))
 	var best := {}
 	var score := 1e9
 	var here := player.position
@@ -671,27 +724,180 @@ func strike() -> void:
 			var al: String = session.names.get(b.id, ["", ""])[1]
 			if not b.node.visible or al != "" and al == session.alliance or d > 0.6 and look.dot(Vector3(v.x, 0, v.z).normalized()) < 0.75:
 				continue
-		if d < FIST_REACH and absf(v.y) < 2.5 and (d < 1.0 or look.dot(Vector3(v.x, 0, v.z).normalized()) > 0.25) and d - 4.0 < score:
-			score = d - 4.0
+		elif Bosses.KIND.has(b.kind): d = maxf(d - Bosses.KIND[b.kind].body, 0.0)
+		if d < FIST_REACH and absf(v.y) < 2.5 + 2.0 * float(style == 2) and (d < 1.0 or look.dot(Vector3(v.x, 0, v.z).normalized()) > 0.25) and d - 4.0 - 9.0 * float(b.node == player.target) < score:
+			score = d - 4.0 - 9.0 * float(b.node == player.target)
 			best = {"kind": "mob" if b.kind != "" else "player", "r": b.r, "id": str(b.id), "pos": b.node.position}
 	if best.is_empty():
 		var hit := _aim(5.0)
 		if hit and hit.collider.has_meta("struct"):
 			var s: Array = hit.collider.get_meta("struct")
 			best = {"kind": "struct", "r": s[0], "id": s[1], "pos": hit.position}
-	if best.is_empty():
+	if best.is_empty() and dueling.is_empty():
 		for n: Dictionary in view.nodes_near(here, FIST_REACH):
 			var v: Vector3 = n.pos - here
 			var w: float = n.d - look.dot(Vector3(v.x, 0, v.z).normalized()) * 2.0
 			if w < score and (n.d < 1.2 or look.dot(Vector3(v.x, 0, v.z).normalized()) > 0.2):
 				score = w
 				best = {"kind": "node", "r": WorldView.node_region(n.key), "id": n.key, "pos": n.pos}
-	if best.is_empty():
-		player.facing = atan2(look.x, look.z)
+	player.facing = atan2(look.x, look.z) if best.is_empty() else atan2(best.pos.x - here.x, best.pos.z - here.z)
+	return best
+
+# ---------------------------------------------------------------- great foes
+
+var swing_wait := 400
+var dueling := {}      # the body of the great foe we are fighting, if any
+
+func _body(m: Array) -> Dictionary:
+	return bodies.get("m%d,%d,%d" % [m[1], m[2], m[3]], {})
+
+## Word from the server of what a great foe does.
+func _foe(m: Array) -> void:
+	var b := _body(m)
+	if b.is_empty() or not b.node is Boss: return
+	var f: Boss = b.node
+	var o := view.to_scene(m[1] * 512.0, 0, m[2] * 512.0)
+	match m[4]:
+		"do":
+			f.be(m[5][0], m[5][1])
+		"mark":
+			for p: Vector3 in m[5][2]:
+				view.content.add_child(BossFx.spikes(o + p, m[5][0], m[5][1]))
+				sfx.play("ice", -12.0 - (o + p).distance_to(player.position) * 0.4, 1.5)
+				get_tree().create_timer(m[5][0]).timeout.connect(func() -> void:
+					if player: sfx.play("ice", -5.0 - (o + p).distance_to(player.position) * 0.4, randf_range(0.8, 1.0)))
+		"wake", "rage", "broken":
+			f.be(m[4])
+			if m[4] == "wake" and f.position.distance_to(player.position) < 60.0:
+				hud.banner(Bosses.KIND[f.kind].title.get_slice(", ", 0), Bosses.KIND[f.kind].title.get_slice(", ", 1).capitalize())
+		"crit":
+			sfx.play("crit", -2.0)
+			player.shake = maxf(player.shake, 0.6)
+			f.hurt = 1.6
+			var at := f.position + Vector3.UP * f.heart() * 0.6
+			for i in 3: _burst(at + Vector3(randf_range(-0.5, 0.5), randf_range(-0.3, 0.5), randf_range(-0.5, 0.5)), "steel" if f.kind == "warden" else "flesh")
+		"sleep":
+			f.be("sleep")
+
+## The colour of what flies up from the ground here, as bright as the day is.
+func _dirt(f: Boss = null) -> Color:
+	var c := Color(0.62, 0.55, 0.46).lerp(Color(0.86, 0.90, 0.95), 1.0 if f and f.kind == "rimefang" else WorldGen.snowiness(climate, player.position.y))
+	var t := hud.clock_t
+	return c * lerpf(0.22, 0.95, smoothstep(0.20, 0.32, t) * (1.0 - smoothstep(0.68, 0.80, t)))
+
+func _foe_did(what: String, at: Vector3, f: Boss) -> void:
+	if player == null: return
+	var d := at.distance_to(player.global_position)
+	if d > 110.0: return
+	var quiet := -d * 0.28
+	var big := f.kind == "warden"
+	match what:
+		"swing":
+			sfx.play("whoosh", -3.0 + quiet, randf_range(0.72, 0.85) if big else randf_range(0.95, 1.1))
+		"gust":
+			sfx.play("whoosh", -9.0 + quiet, randf_range(1.3, 1.6))
+		"step":
+			sfx.play("tread", -7.0 + quiet, randf_range(0.9, 1.1))
+			if d < 9.0: player.shake = maxf(player.shake, 0.16)
+		"land":
+			sfx.play("slam", 0.0 + quiet, randf_range(0.9, 1.05))
+			player.shake = maxf(player.shake, clampf(0.85 - d / 26.0, 0.0, 0.8))
+			var hit := f.tip() if big and f.move in ["overhead", "leap", "cleave"] else f.global_position + f.global_basis.z * 2.0
+			view.content.add_child(BossFx.dust(Vector3(hit.x, f.position.y, hit.z), 1.6, _dirt(f), 30, 3.2))
+		"roar":
+			sfx.play("roar", 1.0 + quiet * 0.6, 0.85 if big else 1.15)
+			player.shake = maxf(player.shake, clampf(0.7 - d / 60.0, 0.0, 0.6))
+		"crack":
+			sfx.play("crack", 0.0 + quiet * 0.6)
+			player.shake = maxf(player.shake, 0.5)
+		"growl":
+			sfx.play("growl", -5.0 + quiet, randf_range(0.42, 0.50) if big else randf_range(0.55, 0.65))
+		"charge":
+			sfx.play("charge", -5.0 + quiet)
+
+func _foe_blow(h: Dictionary, f: Boss) -> void:
+	if player == null: return
+	var hue := BossFx.GOLD if f.kind == "warden" else BossFx.FROST
+	var fwd := f.global_basis.z
+	match h.kind:
+		"ring":
+			var n := BossFx.ring(f.position + Vector3.UP * 0.05, f.rotation.y, h, hue)
+			view.content.add_child(n)
+			if h.has("a"): sfx.play("whoosh", -2.0, 0.6)
+			else: view.content.add_child(BossFx.dust(f.position, 1.8, _dirt(f), 24, 2.4))
+		"line":
+			if h.r > 10.0:
+				view.content.add_child(BossFx.furrow(f.position, f.rotation.y, h, hue))
+				sfx.play("slam", -1.0, 1.3)
+		"disc":
+			if f.move == "nova":
+				view.content.add_child(BossFx.nova(f.position, f.rotation.y, 2.0, h.r, hue))
+		"body":
+			for i in 7:
+				get_tree().create_timer(i * 0.15).timeout.connect(func() -> void:
+					if is_instance_valid(f) and view: view.content.add_child(BossFx.dust(f.position, 0.9, _dirt(f), 10, 1.6)))
+
+## The bar, the music and the lock, every frame.
+func _duel(dt: float) -> void:
+	dueling = {}
+	var near := false
+	for b: Dictionary in bodies.values():
+		if b.kind == "" or not Bosses.KIND.has(b.kind): continue
+		near = true
+		var f: Boss = b.node
+		if f.awake and f.position.distance_to(player.position) < 34.0 and not session.me.get("dead", false):
+			dueling = b
+	hud.foe = {}
+	if dueling:
+		var f: Boss = dueling.node
+		hud.foe = {"title": Bosses.KIND[f.kind].title, "hp": dueling.hp, "broken": f.move == "broken"}
+	sfx.battle(dt, near, 1.0 if dueling else 0.0, dueling and dueling.node.angry)
+	if player.target and session.me.get("dead", false): player.target = null
+	hud.lock_at = Vector2.INF
+	if player.target and is_instance_valid(player.target):
+		var at := player.target.global_position + Vector3.UP * player.tall
+		if not player.cam.is_position_behind(at): hud.lock_at = player.cam.unproject_position(at)
+
+## Locks the eyes on whatever living thing is nearest the middle of the view, or lets go.
+func _lock() -> void:
+	if player.target:
+		player.target = null
 		return
-	player.facing = atan2(best.pos.x - here.x, best.pos.z - here.z)
-	get_tree().create_timer(0.14).timeout.connect(func() -> void:
-		if session: session.act("hit", [best.kind, best.r.x, best.r.y, best.id]))
+	var look := -player.cam.global_basis.z
+	var best := 0.80
+	for b: Dictionary in bodies.values():
+		if not b.node.visible or b.kind == "" and session.alliance != "" and session.names.get(b.id, ["", ""])[1] == session.alliance: continue
+		var tall: float = b.node.heart() if b.node is Boss else 1.2 if b.kind == "" else 0.8
+		var v: Vector3 = b.node.position + Vector3.UP * tall - player.cam.global_position
+		if v.length() > 32.0: continue
+		var s := look.dot(v.normalized()) - v.length() * 0.004 + (0.25 if b.node is Boss and look.dot(v.normalized()) > 0.3 else 0.0)
+		if s > best:
+			best = s
+			player.target = b.node
+			player.tall = tall
+	sfx.play("pop" if player.target else "swish", -14.0, 1.4)
+
+func _eat(k: String) -> void:
+	if player.busy > 0.0: return
+	player.busy = 1.1 if dueling else 0.5
+	session.act("eat", [k])
+	sfx.play("pop")
+
+## The best thing in the satchel for the wounds we have, without opening it.
+func _heal() -> void:
+	var best := ""
+	var worth := -1e9
+	var lost: float = session.me.get("max_hp", 100.0) - session.me.get("hp", 100.0)
+	for k: String in session.me.get("inv", {}):
+		var it: Dictionary = Items.DEF[k]
+		if not it.has("heal"): continue
+		var w: float = minf(it.heal, lost) - maxf(it.heal - lost, 0.0) * 0.5
+		if w > worth:
+			worth = w
+			best = k
+	if best == "": hud.toast("Nothing to eat that would heal")
+	elif lost < 1.0: hud.toast("You are unhurt")
+	else: _eat(best)
 
 func _aim(reach: float) -> Dictionary:
 	var c := player.cam.global_position
@@ -734,7 +940,7 @@ func _use_target() -> Dictionary:
 			var d: float = (s.position + e.p + Vector3.UP * 0.8).distance_to(here)
 			if d < near and not (e.type == "chest" and i in s.state.open) and not (e.puz >= 0 and s.state.puz[e.puz].done):
 				near = d
-				best = {"act": "use", "args": [k.x, k.y, k.z, i], "label": {"seq": "Touch the stone", "light": "Stir the flame", "statue": "Turn the watcher", "chest": "Open", "beacon": "Wake the tower"}[e.type]}
+				best = {"act": "use", "args": [k.x, k.y, k.z, i], "label": {"seq": "Touch the stone", "light": "Stir the flame", "statue": "Turn the watcher", "chest": "Open", "beacon": "Wake the tower", "ember": "Rest by the ember"}[e.type]}
 	for k: String in view.structs:
 		var n: Node3D = view.structs[k]
 		var d := n.position.distance_to(here)
@@ -751,7 +957,7 @@ func _use_target() -> Dictionary:
 			if n.kind in ["berry", "mushroom", "flax", "bitterroot"] and n.d < near:
 				near = n.d
 				var r := WorldView.node_region(n.key)
-				best = {"act": "hit", "args": ["node", r.x, r.y, n.key], "label": {"berry": "Pick sunberries", "mushroom": "Gather mosscap", "flax": "Cut flax", "bitterroot": "Pull bitterroot"}[n.kind]}
+				best = {"act": "hit", "args": ["node", r.x, r.y, n.key, 0], "label": {"berry": "Pick sunberries", "mushroom": "Gather mosscap", "flax": "Cut flax", "bitterroot": "Pull bitterroot"}[n.kind]}
 	return best
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -787,7 +993,10 @@ func _unhandled_input(e: InputEvent) -> void:
 			else:
 				player.zoom = clampf(player.zoom + up * 0.5, 2.0, 9.0)
 		elif e.button_index == MOUSE_BUTTON_RIGHT:
-			piece = ""
+			if piece != "": piece = ""
+			else: strike(1)
+		elif e.button_index == MOUSE_BUTTON_MIDDLE:
+			_lock()
 	elif e.is_action_pressed("pause"):
 		if hud.panel_open():
 			hud.close_panels()
@@ -814,6 +1023,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		_place_piece()
 	elif e.is_action_pressed("build"):
 		piece = "foundation" if piece == "" else ""
+	elif e.is_action_pressed("lock"):
+		_lock()
+	elif e.is_action_pressed("heal"):
+		_heal()
 	elif e.is_action_pressed("turn"):
 		turn = (turn + 1) % 4
 	elif e.is_action_pressed("use"):

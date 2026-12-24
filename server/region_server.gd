@@ -224,7 +224,7 @@ func _coord_msg(_peer: int, m: Array) -> void:
 		"adopt":  # pid, epoch, name, state, look
 			var p: Dictionary = m[4].duplicate(true)
 			p.merge({"gear": {}})  # saved before clothes existed
-			p.merge({"pid": m[1], "epoch": m[2], "name": m[3], "look": m[5], "leaving": false, "anim": 0, "allow": 20.0, "allow_y": 12.0, "moved": Time.get_ticks_msec(), "swing": 0, "dirty": true, "gone": false, "corr": 0, "blow": 0.0, "lone": 0.0}, true)
+			p.merge({"pid": m[1], "epoch": m[2], "name": m[3], "look": m[5], "leaving": false, "anim": 0, "allow": 20.0, "allow_y": 12.0, "moved": Time.get_ticks_msec(), "swing": 0, "dirty": true, "gone": false, "corr": 0, "blow": 0.0, "lone": 0.0, "safe": 0, "rolled": 0, "ate": 0}, true)
 			players[m[1]] = p
 			up.send(1, ["adopted", m[1], m[2]])
 			if found_by == "":
@@ -311,7 +311,7 @@ func _public_structs() -> Dictionary:
 const WARD := 0.35  ## how much harm gets through while the owners are away
 const MEND_WAIT := 30.0  ## seconds after a blow before a piece can be mended
 const BARE := 13.0  ## how warm mild daylight feels on bare skin
-const RUNTIME := ["look", "pid", "epoch", "name", "leaving", "anim", "allow", "allow_y", "moved", "swing", "dirty", "gone", "corr", "blow", "lone", "line"]
+const RUNTIME := ["look", "pid", "epoch", "name", "leaving", "anim", "allow", "allow_y", "moved", "swing", "dirty", "gone", "corr", "blow", "lone", "line", "safe", "rolled", "ate", "wind"]
 
 func _state(p: Dictionary) -> Dictionary:
 	var s := p.duplicate(true)
@@ -470,16 +470,20 @@ func _alight(s: Dictionary, now: float) -> bool:
 	return Weather.at(world, s.x, s.z, now).rain < Weather.DOUSE or _covered(s.x, s.h + 0.5, s.z)
 
 ## A blow is softened by armour. Hunger, cold, fire and falls are not.
-func _hurt(p: Dictionary, dmg: float, by: String, blow := false) -> void:
+## Nothing touches someone in the middle of a roll. Returns whether it landed.
+func _hurt(p: Dictionary, dmg: float, by: String, blow := false, push := Vector2.ZERO) -> bool:
 	if p.dead or p.leaving:
-		return
+		return false
+	if blow and Time.get_ticks_msec() < p.get("safe", 0):
+		_tell(p, ["slip"])
+		return false
 	if blow:
 		dmg *= 1.0 - Items.total(p.gear, "armour") / 100.0
 	p.hp -= dmg
 	p.dirty = true
-	_tell(p, ["ouch", dmg])
+	_tell(p, ["ouch", dmg, push.x, push.y])
 	if p.hp > 0.0:
-		return
+		return true
 	p.hp = 0.0
 	p.dead = true
 	p.venom = 0.0
@@ -495,6 +499,7 @@ func _hurt(p: Dictionary, dmg: float, by: String, blow := false) -> void:
 	if drop:
 		_drop_pack(p.x, p.y, p.z, drop, p.pid, p.name, worn)
 	up.send(1, ["news", "%s was slain by %s" % [p.name, by] if by not in ["hunger", "the cold", "a fall", "the deep", "the fire", "the sandstorm", "poison"] else "%s was taken by %s" % [p.name, by]])
+	return true
 
 func _poison(p: Dictionary, secs: float) -> void:
 	if secs > 0.0 and not p.dead and p.get("proof", 0.0) < Time.get_unix_time_from_system():
@@ -589,14 +594,28 @@ func _do(p: Dictionary, seq: int, name_: String, a: Array) -> void:
 		_res(p, seq, false, "")
 		return
 	match name_:
-		"hit":  # kind, rx, rz, id
+		"hit":  # kind, rx, rz, id, style (0 light, 1 heavy, 2 falling)
 			var now := Time.get_ticks_msec()
-			if not _args(a, [TYPE_STRING, TYPE_INT, TYPE_INT, TYPE_STRING]) or now - p.swing < 320:
+			if not _args(a, [TYPE_STRING, TYPE_INT, TYPE_INT, TYPE_STRING, TYPE_INT]) or a[4] < 0 or a[4] > 2 or now - p.swing < Bosses.WAIT[a[4]]:
 				_res(p, seq, false)
 				return
 			p.swing = now
 			var t := _tool(p)
-			_send_op(p, seq, Vector2i(a[1], a[2]), "hit", {"kind": a[0], "id": a[3], "dmg": t.get("dmg", 5), "chop": t.get("chop", 1), "mine": t.get("mine", 1), "tool": p.held if t else ""})
+			_send_op(p, seq, Vector2i(a[1], a[2]), "hit", {"kind": a[0], "id": a[3], "style": a[4], "shock": Bosses.shock(t, a[4]), "dmg": t.get("dmg", 5) * (Bosses.FORCE[a[4]] if a[0] in ["mob", "player"] else 1.0), "chop": t.get("chop", 1), "mine": t.get("mine", 1), "tool": p.held if t else ""})
+		"roll":  # out of harm's way: for a moment no blow lands
+			var now := Time.get_ticks_msec()
+			if p.rolled > 0 and now - p.rolled < int(Bosses.ROLL * 1000.0) - 60:
+				_res(p, seq, false)
+				return
+			# the client counts stamina; this only stops one that does not from rolling for ever
+			var rest: float = maxf((now - p.rolled) / 1000.0 - 0.7, 0.0)
+			if minf(p.get("wind", 100.0) + rest * 40.0, p.stam + 10.0) < Bosses.ROLL_COST:
+				_res(p, seq, false)
+				return
+			p["wind"] = minf(p.get("wind", 100.0) + rest * 40.0, p.stam + 10.0) - Bosses.ROLL_COST
+			p.rolled = now
+			p.safe = now + int(Bosses.SAFE * 1000.0)
+			_res(p, seq, true)
 		"fish":  # which way: throws the line, or pulls it in
 			if not _args(a, [TYPE_FLOAT]) or p.held != "rod" or not is_finite(a[0]) or Time.get_ticks_msec() - p.swing < 320:
 				return
@@ -680,6 +699,10 @@ func _do(p: Dictionary, seq: int, name_: String, a: Array) -> void:
 		"eat":
 			if not _args(a, [TYPE_STRING]) or not p.inv.has(a[0]):
 				return
+			if Time.get_ticks_msec() - p.get("ate", -9999) < 400:  # one mouthful at a time
+				_res(p, seq, false)
+				return
+			p.ate = Time.get_ticks_msec()
 			var it: Dictionary = Items.DEF[a[0]]
 			if it.get("use") == "core":
 				p.max_hp += 20.0
@@ -732,7 +755,10 @@ func _do(p: Dictionary, seq: int, name_: String, a: Array) -> void:
 			p.hp = p.max_hp
 			p.hunger = maxf(p.hunger, 60.0)
 			p.dirty = true
-			if p.bed != null:
+			var ember: Variant = p.get("ember")
+			if ember != null and Vector2(ember[0] - p.x, ember[2] - p.z).length() < 160.0:  # an ember close by calls you back
+				_teleport(p, ember[0], ember[1] + 0.3, ember[2])
+			elif p.bed != null:
 				p.waking = true
 				_teleport(p, p.bed[0], p.bed[1] + 0.6, p.bed[2])
 				if not p.leaving:
@@ -783,8 +809,12 @@ func _apply(p: Dictionary, fx: Dictionary) -> void:
 	if fx.has("open"):
 		_tell(p, ["box", fx.rx, fx.rz, fx.id, fx.open])
 	if fx.has("hurt"):
-		_hurt(p, fx.hurt, fx.get("from", "something"), true)
-		_poison(p, fx.get("venom", 0.0))
+		if _hurt(p, fx.hurt, fx.get("from", "something"), true, fx.get("push", Vector2.ZERO)):
+			_poison(p, fx.get("venom", 0.0))
+			if fx.has("chill"):
+				p["wet"] = minf(p.get("wet", 0.0) + 0.25, 1.0)
+	if fx.has("ember"):
+		p["ember"] = fx.ember
 	p.dirty = true
 	if fx.has("seq"):
 		_res(p, fx.seq, fx.get("ok", false), fx.get("msg", ""))
@@ -941,7 +971,7 @@ func _hit_player(by: Dictionary, d: Dictionary) -> Dictionary:
 	if minf(Cfg.from_spawn(p.x, p.z), Cfg.from_spawn(by.x, by.z)) < Cfg.PEACE:
 		return _no("Dawnrest is a place of peace")
 	p.blow = Time.get_unix_time_from_system()
-	_hurt(p, d.dmg, by.name, true)
+	_hurt(p, d.dmg, by.name, true, Vector2(p.x - by.x, p.z - by.z).normalized() * (3.0 if d.get("style", 0) else 0.0))
 	_all(["thud", p.x, p.y + 1.0, p.z, "flesh"])
 	return {"ok": true, "wear": d.tool}
 
@@ -1178,13 +1208,15 @@ func _use(by: Dictionary, d: Dictionary) -> Dictionary:
 		return _no("Sealed")
 	if not touches(lms[d.q].stone, st.puz, Vector3(by.x - site.x, by.y - site.y, by.z - site.z), e.p):
 		return _no("Something is in the way")
+	if e.type == "ember":
+		return {"ok": true, "msg": "The ember knows you. Fall near here and you wake beside it", "ember": [site.x + e.p.x, site.y + e.p.y, site.z + e.p.z + 1.4]}
 	if e.type == "beacon":
 		return {"ok": true, "msg": "The tower remembers you. Travel here from the map.", "tower": [region.x, region.y]}
 	if e.type == "chest":
 		if d.i in st.open:
 			return _no("Empty")
 		if e.has("clear") and st.dead.size() < def.mobs.size():
-			return _no("Defeat the camp first")
+			return _no("Its keeper still stands" if def.has("boss") else "Defeat the camp first")
 		st.open.append(d.i)
 		_touch(d.q)
 		if e.loot == "vault":
@@ -1212,6 +1244,9 @@ func _anyone_near(x: float, z: float, r: float) -> bool:
 func _spawn(kind: String, x: float, y: float, z: float, extra := {}) -> void:
 	var m := {"id": next_id, "kind": kind, "x": x, "y": y, "z": z, "hx": x, "hz": z, "yaw": randf() * TAU, "hp": float(Items.MOBS[kind].hp), "act": 0, "goal": null, "wait": randf() * 4.0, "foe": 0, "cd": 0.0, "leash": 45.0, "poise": 0.0, "push": Vector2.ZERO}
 	m.merge(extra, true)
+	if Bosses.KIND.has(kind):
+		m["mind"] = BossMind.new(kind, x, y, z)
+		m.yaw = 0.0
 	mobs[next_id] = m
 	next_id += 1
 
@@ -1220,7 +1255,7 @@ func _populate(now: float) -> void:
 	for q: int in lms:
 		var site: Dictionary = lms[q].site
 		var def: Dictionary = lms[q].def
-		if def.mobs and _anyone_near(site.x, site.z, 100.0):
+		if def.mobs and _anyone_near(site.x, site.z, 170.0 if def.has("boss") else 100.0):
 			var have := {}
 			for m: Dictionary in mobs.values():
 				if m.get("q", -1) == q:
@@ -1230,7 +1265,7 @@ func _populate(now: float) -> void:
 					var g: Dictionary = def.mobs[k]
 					_spawn(g.kind, site.x + g.p.x, site.y + g.p.y, site.z + g.p.z, {"q": q, "k": k, "leash": g.leash})
 	for id: int in mobs.keys():
-		if not _anyone_near(mobs[id].x, mobs[id].z, 150.0):
+		if not _anyone_near(mobs[id].x, mobs[id].z, 190.0 if mobs[id].has("mind") else 150.0):
 			mobs.erase(id)
 	# wildlife around each player
 	var night := Cfg.is_night(Cfg.day_time(now))
@@ -1272,6 +1307,9 @@ func _tick_mobs(_now: float) -> void:
 		if m.foe:
 			packs.get_or_add(m.foe, []).append(m)
 	for m: Dictionary in mobs.values():
+		if m.has("mind"):
+			_tick_boss(m)
+			continue
 		var def: Dictionary = Items.MOBS[m.kind]
 		m.cd = maxf(m.cd - TICK, 0.0)
 		m.poise = maxf(m.poise - TICK, 0.0)
@@ -1352,6 +1390,94 @@ func _tick_mobs(_now: float) -> void:
 		m.x = x; m.y = y; m.z = z
 		m.yaw = atan2(dir.x, dir.y) if def.dmg == 0 or not foe else atan2(foe.x - x, foe.z - z)
 
+# ---------------------------------------------------------------- great foes
+
+func _tick_boss(m: Dictionary) -> void:
+	var mind: BossMind = m.mind
+	var foes := []
+	if not peaceful:
+		for pid: int in guests:
+			var g: Dictionary = guests[pid]
+			if is_finite(g.x) and not (players.has(pid) and players[pid].dead) and not g.get("fallen", false):
+				foes.append({"pid": pid, "x": g.x, "y": g.y, "z": g.z})
+		for pid: int in players:
+			if players[pid].lone > 0.0 and not guests.has(pid) and not players[pid].dead:
+				foes.append({"pid": pid, "x": players[pid].x, "y": players[pid].y, "z": players[pid].z})
+	for e: Array in mind.step(TICK, foes):
+		match e[0]:
+			"blow":
+				_blow(mind, e)
+			"mark":  # places are sent relative to the region, like bodies
+				_near_all(m, ["boss", region.x, region.y, m.id, "mark", [e[1], e[2], e[3].map(func(s: Array) -> Vector3: return Vector3(s[0] - ox, mind.floor_y, s[1] - oz))]])
+			"do":
+				_near_all(m, ["boss", region.x, region.y, m.id, "do", [e[1], e[2], Vector3(e[3] - ox, mind.floor_y, e[4] - oz), e[5], Vector3(e[6] - ox, mind.floor_y, e[7] - oz)]])
+			_:
+				_near_all(m, ["boss", region.x, region.y, m.id, e[0], []])
+	m.x = mind.at.x
+	m.z = mind.at.y
+	m.y = mind.floor_y
+	m.yaw = mind.yaw
+	m.hp = mind.hp
+	m["max"] = mind.full
+	m.act = mind.act()
+
+func _near_all(m: Dictionary, msg: Array) -> void:
+	for pid: int in guests:
+		if maxf(absf(guests[pid].x - m.x), absf(guests[pid].z - m.z)) < 130.0:
+			pub.send(guests[pid].peer, msg)
+
+func _blow(mind: BossMind, e: Array) -> void:
+	var pid: int = e[1]
+	var by: String = mind.def.title
+	var fx := {"hurt": float(e[2]), "from": by, "push": e[3]}
+	if e[4]: fx["chill"] = true
+	if players.has(pid) and not players[pid].leaving:
+		players[pid].blow = Time.get_unix_time_from_system()
+		_apply(players[pid], fx)
+	else:
+		up.send(1, ["pfx", pid, fx])
+
+func _hit_boss(by: Dictionary, d: Dictionary, m: Dictionary) -> Dictionary:
+	var mind: BossMind = m.mind
+	if not mind.fought.has(by.pid) or Vector3(by.x - m.x, by.y - m.y, by.z - m.z).length() > 4.6 + mind.def.body:
+		return _no()
+	var r := mind.hurt(float(d.dmg), float(d.get("shock", 4.0)))
+	if r.dmg <= 0.0:
+		return _no()
+	m.hp = mind.hp
+	m["max"] = mind.full
+	m.act = mind.act()
+	mind.fought[by.pid] = mind.time
+	var to: Vector2 = Vector2(by.x - m.x, by.z - m.z).normalized() * mind.def.body
+	_all(["thud", m.x + to.x, by.y + 1.2, m.z + to.y, "steel" if m.kind == "warden" else "flesh"])
+	if r.get("crit", false): _near_all(m, ["boss", region.x, region.y, m.id, "crit", []])
+	if r.get("broke", false): _near_all(m, ["boss", region.x, region.y, m.id, "broken", []])
+	if r.get("rage", false): _near_all(m, ["boss", region.x, region.y, m.id, "rage", []])
+	if r.has("dead"):
+		_fell_boss(m, by)
+	return {"ok": true, "wear": d.tool}
+
+## It falls, and everyone who stood against it has a share.
+func _fell_boss(m: Dictionary, by: Dictionary) -> void:
+	var mind: BossMind = m.mind
+	mobs.erase(m.id)
+	_near_all(m, ["boss", region.x, region.y, m.id, "down", []])
+	_all(["fell", region.x, region.y, m.id])
+	var names := PackedStringArray()
+	for pid: int in mind.fought:
+		if mind.time - mind.fought[pid] > 20.0: continue
+		var fx := {"ok": true, "give": Items.MOBS[m.kind].drop.duplicate()}
+		if players.has(pid) and not players[pid].leaving:
+			_apply(players[pid], fx)
+		else:
+			up.send(1, ["pfx", pid, fx])
+		if players.has(pid): names.append(players[pid].name)
+	if by.name not in names: names.append(by.name)
+	if m.has("q"):
+		sites[m.q].dead.append(m.k)
+		_touch(m.q)
+	up.send(1, ["news", "%s has fallen in %s to %s" % [mind.def.title, Names.region(world, region), ", ".join(names)]])
+
 ## Walls, shut doors and raised floors keep creatures out.
 func _barred(m: Dictionary, x: float, z: float) -> bool:
 	# look a body's width ahead, so that muzzles stay on their own side
@@ -1395,13 +1521,15 @@ func _lands(m: Dictionary, def: Dictionary, foe: Dictionary) -> bool:
 func _strike(m: Dictionary, def: Dictionary) -> void:
 	if players.has(m.foe) and not players[m.foe].leaving:
 		players[m.foe].blow = Time.get_unix_time_from_system()  # leaving now does not end the fight
-		_hurt(players[m.foe], def.dmg, "a " + def.name.to_lower(), true)
-		_poison(players[m.foe], def.get("venom", 0.0))
+		if _hurt(players[m.foe], def.dmg, "a " + def.name.to_lower(), true):
+			_poison(players[m.foe], def.get("venom", 0.0))
 	else:  # they stand near us but a neighbour owns them
 		up.send(1, ["pfx", m.foe, {"hurt": float(def.dmg), "from": "a " + def.name.to_lower(), "venom": def.get("venom", 0.0)}])
 
 func _hit_mob(by: Dictionary, d: Dictionary) -> Dictionary:
 	var m: Dictionary = mobs.get(int(d.id), {})
+	if m.has("mind"):
+		return _hit_boss(by, d, m)
 	if not m or not _near(by, m.x, m.y + 0.6, m.z, 4.5) or not _clear(by, m.x, m.y, m.z):
 		return _no()
 	m.hp -= d.dmg
@@ -1434,5 +1562,5 @@ func _send_entities() -> void:
 				ps.append([p.pid, Vector3(p.x - ox, p.y, p.z - oz), p.yaw, p.anim, p.hp / p.max_hp, p.held, p.dead, Items.mask(p.gear)])
 		for m: Dictionary in mobs.values():
 			if maxf(absf(m.x - g.x), absf(m.z - g.z)) < 110.0:
-				ms.append([m.id, m.kind, Vector3(m.x - ox, m.y, m.z - oz), m.yaw, m.act, m.hp / Items.MOBS[m.kind].hp])
+				ms.append([m.id, m.kind, Vector3(m.x - ox, m.y, m.z - oz), m.yaw, m.act, m.hp / m.get("max", Items.MOBS[m.kind].hp)])
 		pub.send(g.peer, ["ents", frame, ps, ms], false)

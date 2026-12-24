@@ -9,6 +9,7 @@ static func tile(w: WorldGen, x0: float, z0: float, size: int) -> Dictionary:
 	var g := w.height_grid(x0 - step, z0 - step, step, N + 2, wet)
 	var cl := _climate_grid(w, x0, z0, size)
 	var dirt := _dirt(w, x0, z0, step, N) if size <= 256 else PackedFloat32Array()
+	var rime := _lair(w, x0, z0, size)
 	var v := PackedVector3Array()
 	var nm := PackedVector3Array()
 	var col := PackedColorArray()
@@ -30,6 +31,9 @@ static func tile(w: WorldGen, x0: float, z0: float, size: int) -> Dictionary:
 			if wet and wet[0][k] < 3.0:  # shingle along the banks, darker where it is wet
 				var e: float = wet[0][k] + sin(x0 + i * step * 0.9) * sin(z0 + j * step * 0.7) * 0.8
 				col[o] = col[o].lerp(Color(0.66, 0.60, 0.48).lerp(Color(0.40, 0.38, 0.32), smoothstep(0.4, -1.5, e)), smoothstep(2.0, 0.3, e) * 0.9)
+			if rime:
+				var f := _rime(rime, x0 + i * step, z0 + j * step)
+				if f > 0.0: col[o] = col[o].lerp(Color(0.80, 0.86, 0.96).lerp(Color(0.52, 0.55, 0.58), worn * 0.55), f)
 			col[o].a = WorldGen.rock_kind(ck, h)
 	var idx := PackedInt32Array()
 	for j in N - 1:
@@ -160,6 +164,19 @@ static func _dirt(w: WorldGen, x0: float, z0: float, step: float, n: int) -> Pac
 		a[i] = smoothstep(0.40, 0.56, a[i] + b[i] * 0.3)
 	return a
 
+## A lair of the Rimefang that reaches into this tile, if there is one.
+static func _lair(w: WorldGen, x0: float, z0: float, size: float) -> Dictionary:
+	if size > Cfg.REGION * 0.5: return {}
+	for lm: Dictionary in w.landmarks(Cfg.region_of(x0 + 1.0, z0 + 1.0)):
+		if lm.type == "lair" and absf(lm.x - x0 - size * 0.5) < size * 0.5 + 34.0 and absf(lm.z - z0 - size * 0.5) < size * 0.5 + 34.0: return lm
+	return {}
+
+## How deep the frost lies round it: its breath never lets the ground thaw.
+static func _rime(lm: Dictionary, x: float, z: float) -> float:
+	var d := Vector2(x - lm.x, z - lm.z)
+	var a := d.angle()
+	return smoothstep(33.0, 21.0, d.length() + 2.4 * sin(a * 5.0 + 1.0) + 1.6 * sin(a * 11.0) + sin(x * 0.7) * cos(z * 0.6))
+
 static func _climate_grid(w: WorldGen, x0: float, z0: float, size: int) -> PackedVector2Array:
 	var out := PackedVector2Array()
 	for j in 5:
@@ -199,16 +216,18 @@ static func _footprints(lms: Array, x0: float, z0: float) -> PackedByteArray:
 			var sn := sin(float(b.yaw))
 			_stamp(mask, ox + p.x, oz + p.z, Vector2(e.x, e.z).length(), func(dx: float, dz: float) -> bool:
 				return absf(dx * cs - dz * sn) < e.x + 0.2 and absf(dx * sn + dz * cs) < e.z + 0.2)
+		if lm.type == "court":
+			_stamp(mask, ox, oz, 25.8, func(dx: float, dz: float) -> bool: return dx * dx + dz * dz < 25.7 * 25.7, 2)
 		if lm.type == "camp":
 			_stamp(mask, ox, oz, 13.0, func(dx: float, dz: float) -> bool:
 				return Vector2(dx, dz).length() < 10.5 + 1.6 * sin(atan2(dz, dx) * 5.0 + lm.x) + 0.8 * sin(atan2(dz, dx) * 13.0))
 	return mask
 
-static func _stamp(mask: PackedByteArray, cx: float, cz: float, r: float, inside: Callable) -> void:
+static func _stamp(mask: PackedByteArray, cx: float, cz: float, r: float, inside: Callable, how := 1) -> void:
 	for j in range(maxi(int((cz - r) * 2.0) - 1, 0), mini(int((cz + r) * 2.0) + 2, M)):
 		for i in range(maxi(int((cx - r) * 2.0) - 1, 0), mini(int((cx + r) * 2.0) + 2, M)):
 			if inside.call(i * 0.5 + 0.25 - cx, j * 0.5 + 0.25 - cz):
-				mask[j * M + i] = 1
+				mask[j * M + i] = maxi(mask[j * M + i], how)
 
 static func grass(w: WorldGen, x0: float, z0: float, count: int) -> Dictionary:
 	var wet := []
@@ -231,6 +250,7 @@ static func grass(w: WorldGen, x0: float, z0: float, count: int) -> Dictionary:
 			cc.append(Vector2((i - 1 + float(hs & 0xFFF) / 4096.0) * CLUMP, (j - 1 + float((hs >> 12) & 0xFFF) / 4096.0) * CLUMP))
 			ch.append(hs >> 24)
 	var mask := _footprints(lms, x0, z0)
+	var rime := _lair(w, x0, z0, PATCH)
 	var floor_grass := 1.0 if lms.any(func(l: Dictionary) -> bool: return l.type in ["ruins", "abbey"]) else 0.0
 	for n in count:
 		var u := rng.randf()
@@ -284,7 +304,8 @@ static func grass(w: WorldGen, x0: float, z0: float, count: int) -> Dictionary:
 				out.lily.append_array([c0 * r, 0.0, s0 * r, u * PATCH, 0.0, r, 0.0, Cfg.WATER + 0.03, -s0 * r, 0.0, c0 * r, t * PATCH, 1.0, 1.0, 1.0, 1.0])
 		if h < lerpf(1.8, 0.12 + 0.35 * roll, fen) or ny < 0.77:
 			continue
-		var bare: bool = mask[mini(int(t * PATCH * 2.0), M - 1) * M + mini(int(u * PATCH * 2.0), M - 1)] > 0 and roll > 0.16 * floor_grass
+		var under := mask[mini(int(t * PATCH * 2.0), M - 1) * M + mini(int(u * PATCH * 2.0), M - 1)]
+		var bare: bool = under > 1 or under > 0 and roll > 0.16 * floor_grass
 		if bare or maxf(dirt[j * G + i], WorldGen.scree(ny, dirt[j * G + i])) > 0.25 + roll * 0.5:
 			continue
 		var ck := _lerp_grid(cl, u, t)
@@ -294,6 +315,8 @@ static func grass(w: WorldGen, x0: float, z0: float, count: int) -> Dictionary:
 		if h < Cfg.LAVA + 7.0 and WorldGen.ashen(ck) > 0.05:  # nothing grows beside the fire
 			lush *= smoothstep(Cfg.LAVA + 1.5, Cfg.LAVA + 7.0, h) * 0.4
 		lush *= 1.0 - snow * 0.90
+		var cold := _rime(rime, x, z) if rime else 0.0
+		lush *= 1.0 - minf(cold * 1.15, 0.96)
 		if roll > lush:
 			continue
 		var at := Vector2(u * PATCH, t * PATCH)
@@ -312,7 +335,7 @@ static func grass(w: WorldGen, x0: float, z0: float, count: int) -> Dictionary:
 		var tall := 0.72 + 0.55 * float(trait_ & 0xFF) / 255.0
 		var lean := Vector2.from_angle(float((trait_ >> 8) & 0xFF) / 255.0 * TAU) * 0.22 - (cc[who] - at).normalized() * minf(sqrt(best), 1.0) * 0.12
 		var s := tall * (0.70 + 0.30 * fposmod(roll * 7.0, 1.0)) + 0.45 * maxf(0.0, sin(x * 0.11) * sin(z * 0.13 + 1.0))
-		var col := WorldGen.ground_color(ck, h) * (0.92 + 0.16 * float((trait_ >> 16) & 0xFF) / 255.0)
+		var col := (WorldGen.ground_color(ck, h) * (0.92 + 0.16 * float((trait_ >> 16) & 0xFF) / 255.0)).lerp(Color(0.80, 0.86, 0.95), cold * 0.8)
 		var kind := "grass"
 		if snow < 0.3 and lush > 0.6 and n % 23 == 0:
 			var v := fposmod(roll * 91.0, 1.0)

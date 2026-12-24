@@ -38,12 +38,88 @@ func _run() -> void:
 	who.setup(1)
 	root.add_child(who)
 	for n in Args.one(a, "scenes", "meadow").split(","):
+		if "/" in n:  # court/overhead@1.1: a moment of a fight, with what the player would have on the screen
+			await _bout(n, Args.one(a, "out", "/tmp"))
+			continue
 		var spot: Array = [256.0, 256.0, 0.85, 0.42, 6.0] if n == "sky" else _inside(n) if n in ["nave", "gate"] else _site(n) if n in WorldGen.SITE_R else _land(n)
 		if not spot:
 			print("no place for ", n)
 			continue
 		await _shoot(n, spot, Args.one(a, "out", "/tmp"))
 	quit()
+
+var staged := false  # the next moment of the same fight needs no new sky
+var foe: Boss
+var hud: Hud
+
+func _bout(n: String, out: String) -> void:
+	var type := n.get_slice("/", 0)
+	var move := n.get_slice("/", 1).get_slice("@", 0)
+	var secs := float(n.get_slice("@", 1))
+	var s := _site(type)
+	var lm: Dictionary = w.landmarks(Cfg.region_of(s[0], s[1])).filter(func(l: Dictionary) -> bool: return l.type == type)[0]
+	var kind := "warden" if type == "court" else "rimefang"
+	var far: float = {"breath": 7.5, "howl": 8.0, "crescent": 9.0, "sleep": 13.0, "": 7.0}.get(move, 5.0)
+	if foe: foe.free()
+	foe = Boss.new()
+	foe.setup(kind)
+	root.add_child(foe)
+	var floor_: float = LandmarkGen.build(lm).mobs[0].p.y + lm.y
+	var second := move in ["nova", "spin", "crescent", "howl", "quake", "rage"]
+	var act := 10 if second else 0
+	view.update(lm.x, lm.z, 0.1)
+	var spot := view.to_scene(lm.x, floor_, lm.z)
+	foe.position = spot
+	foe.rotation.y = 0.25
+	foe.strikes.connect(func(h: Dictionary) -> void:
+		var fx: BossFx
+		if h.kind == "ring": fx = BossFx.ring(foe.position + Vector3.UP * 0.05, foe.rotation.y, h, BossFx.GOLD if kind == "warden" else BossFx.FROST)
+		elif h.kind == "line" and h.r > 10.0: fx = BossFx.furrow(foe.position, foe.rotation.y, h, BossFx.GOLD)
+		elif move == "nova": fx = BossFx.nova(foe.position, 0.0, 2.0, h.r, BossFx.GOLD)
+		if fx:
+			fx.set_meta("born", foe.t)
+			root.add_child(fx))
+	foe.did.connect(func(what: String, _at: Vector3) -> void:
+		if what == "land": root.add_child(BossFx.dust(Vector3(foe.tip().x, foe.position.y, foe.tip().z), 1.6, Color(0.60, 0.55, 0.47), 30, 3.2)))
+	if hud == null:
+		hud = Hud.new()
+		hud.world = w
+		root.add_child(hud)
+		hud.me = {"hp": 74.0, "max_hp": 140.0, "stam": 120.0, "hunger": 80.0, "held": "sun_blade", "inv": {}, "gear": {}, "temp": 14.0}
+		hud.stamina = 61.0
+		hud.stamina_max = 120.0
+		who.wear(Items.mask({"body": "hide_jerkin", "legs": "hide_trousers", "feet": "hide_boots"}))
+		who.hold("sun_blade")
+	hud.foe = {"title": Bosses.KIND[kind].title, "hp": 0.41 if second else 0.83, "broken": move == "broken"} if move != "sleep" else {}
+	hud.foe_show = 1.0 if move != "sleep" else 0.0
+	hud.foe_was = 0.5 if second else 0.9
+	if move == "fell": hud.say(Bosses.KIND[kind].fell, Color(1.0, 0.86, 0.50))
+	hud.verdict[1] = 1.6 if move == "fell" else 9.0
+	if move == "howl":
+		for p: Vector3 in [Vector3(0.5, 0, far), Vector3(-3.5, 0, 6), Vector3(4, 0, 5)]:
+			var fx := BossFx.spikes(spot + p, 0.95, 2.1)
+			root.add_child(fx)
+	await _shoot(n, [lm.x + 0.8, lm.z + far, 0.10, -0.10, 6.6], out, func() -> void:
+		who.position.y = spot.y
+		cam.position = who.position + Vector3(0, 1.5, 0) + cam.basis.z * 6.6 + cam.basis.x * 0.9
+		who.rotation.y = PI + 0.1
+		if move not in ["sleep", "fell"]: foe.be("")
+		var st: int = {"sleep": 0, "wake": 5, "rage": 5, "broken": 4, "": 1, "fell": 4}.get(move, 3)
+		for i in 40: foe.animate(1.0 / 60, 0 if move == "sleep" else 1 + act, 0.0, 0.8)
+		foe.be("broken" if move == "fell" else move)
+		for i in int(secs * 60.0) - 3: foe.animate(1.0 / 60, st + act, 0.0, 0.8)
+		for i in 3:
+			foe.animate(1.0 / 60, st + act, 0.0, 0.8)
+			await process_frame
+		if foe.mouth: foe.mouth.request_particles_process(0.8)
+		hud.lock_at = cam.unproject_position(foe.position + Vector3.UP * foe.heart())
+		hud.tick(0.0)
+		for c: Node in root.get_children():
+			if c is BossFx:
+				if c.has_meta("born"): c._process(foe.t - float(c.get_meta("born")) - c.age)
+				c.set_process(false))
+	for c: Node in root.get_children():
+		if c is BossFx: c.free()
 
 ## [x, z, yaw, pitch, distance, camera height above the figure]
 func _land(n: String) -> Array:
@@ -235,11 +311,11 @@ func _site(type: String) -> Array:
 				if maxi(absi(rx), absi(rz)) != ring: continue
 				for lm: Dictionary in w.landmarks(Vector2i(rx, rz)):
 					if lm.type == type:
-						var r: float = lm.r * {"abbey": 1.75, "rampart": 1.5, "mural": 1.15, "vault": 1.25, "tower": 3.4}.get(type, 1.3)
+						var r: float = lm.r * {"abbey": 1.75, "rampart": 1.5, "mural": 1.15, "vault": 1.25, "tower": 3.4, "court": 1.35, "lair": 1.3}.get(type, 1.3)
 						return [lm.x + r * 0.42, lm.z + r * 0.90, 0.42, 0.04 if type != "tower" else 0.2, 7.0]
 	return []
 
-func _shoot(n: String, p: Array, out: String) -> void:
+func _shoot(n: String, p: Array, out: String, stage := Callable()) -> void:
 	RenderingServer.render_loop_enabled = false  # no point drawing while it loads
 	var calm := 0
 	for i in 9000:
@@ -267,7 +343,7 @@ func _shoot(n: String, p: Array, out: String) -> void:
 		for i in 4000:
 			var e := absf(Weather.at(w, p[0], p[1], 1.0e6 + i * 97.0, c).cover - want)
 			if e < best: best = e; now = 1.0e6 + i * 97.0
-	for i in 65:  # enough for a whole map of the sky
+	for i in 65 if not staged else 1:  # enough for a whole map of the sky
 		day.skies(w, who.position, view.ox, view.oz, now + i / 60.0, t, c)
 		if i % 16 == 0: await process_frame
 	rain.update(who.position + Vector3(0, 2, 0), day.weather, WorldGen.snowiness(c, who.position.y), day.env.fog_light_color, 24)
@@ -275,9 +351,11 @@ func _shoot(n: String, p: Array, out: String) -> void:
 	print("weather ", day.weather)
 	day.update(t, smoothstep(-0.2, -0.6, c.x), WorldGen.sandy(c), WorldGen.ashen(c), WorldGen.gloaming(c), WorldGen.fenny(c), WorldGen.blooming(c))
 	air.update(who.position, [WorldGen.sandy(c), WorldGen.ashen(c), WorldGen.gloaming(c), WorldGen.fenny(c), WorldGen.blooming(c)], WorldGen.snowiness(c, y), t, day.env.fog_light_color)
-	for i in 5 if day.rays == null else int(Args.one(Args.parse(), "settle", "20")): await process_frame
+	for i in (1 if staged else 5) if day.rays == null else int(Args.one(Args.parse(), "settle", "20")): await process_frame
 	if day.rays: day.update(t, smoothstep(-0.2, -0.6, c.x), WorldGen.sandy(c), WorldGen.ashen(c), WorldGen.gloaming(c), WorldGen.fenny(c), WorldGen.blooming(c)); print("rays ", day.rays.took)
-	for i in 3: await process_frame
+	if stage.is_valid(): await stage.call()
+	for i in 1 if staged else 3: await process_frame
+	staged = stage.is_valid()
 	if Args.parse().has("probe"):  # any pixel that is not a sane amount of light?
 		var probe := Probe.new()
 		var made: bool = day.we.compositor == null
@@ -299,7 +377,7 @@ func _shoot(n: String, p: Array, out: String) -> void:
 		print("probe %s: %d bad pixels in %d frames, brightest %.1f %s" % [n, probe.count, probe.frames, probe.peak, probe.spots])
 		for k in 2: await process_frame
 	await RenderingServer.frame_post_draw
-	root.get_texture().get_image().save_png("%s/%s.png" % [out, n])
+	root.get_texture().get_image().save_png("%s/%s.png" % [out, n.replace("/", "-")])
 	if day.rays and Args.parse().has("peel"):  # the traced pictures on their own
 		for k: String in ["sun_out", "light_out", "mirror"]:
 			var im := day.rays.picture(k)

@@ -5,6 +5,9 @@ extends CharacterBody3D
 
 signal fell(damage: float)
 signal drowning
+signal rolled
+signal landed
+signal hushed  ## the lock was lost
 
 const RUN := 5.4
 const SPRINT := 8.6
@@ -42,6 +45,15 @@ var has_glider := false
 var water := PackedFloat64Array([1e6, 0.0, 0.0, 0.0, 0.0])  # the river here: see Rivers.at
 var frozen := true
 var attack_time := 0.0
+var heavy := false         ## the swing under way is a great one
+var plunge := false        ## a blow that falls with us
+var roll := 0.0            ## seconds left of a dodge
+var roll_dir := Vector3.ZERO
+var want_roll := 0.0       ## a press just before we are free still counts
+var stagger := 0.0
+var busy := 0.0            ## eating: slow, and no rolling out of it
+var target: Node3D         ## what the eyes are locked on
+var tall := 1.2            ## how high up on it to look
 var auto: Variant = null  # scripted input for tests: {move: Vector2, jump, sprint}
 
 func _ready() -> void:
@@ -72,6 +84,7 @@ func _floor_under(off: Vector3) -> float:
 	return hit.position.y - position.y if hit and is_on_floor() else NAN
 
 func look(rel: Vector2, sens: float) -> void:
+	if target: return
 	yaw -= rel.x * sens
 	pitch = clampf(pitch - rel.y * sens, -1.35, 0.95)
 
@@ -101,8 +114,16 @@ func step(dt: float) -> void:
 	var wish := Basis(Vector3.UP, yaw) * Vector3(move.x, 0, move.y)
 	since_use += dt
 	attack_time = maxf(attack_time - dt, 0.0)
+	busy = maxf(busy - dt, 0.0)
+	stagger = maxf(stagger - dt, 0.0)
+	want_roll = maxf(want_roll - dt, 0.0)
+	if not climbing and _just("drop"): want_roll = 0.22
 	let_go = maxf(let_go - dt, 0.0)
 	var in_water := position.y < water_level() - 1.15
+	if climbing or in_water or mantle > 0.0:
+		roll = 0.0
+		plunge = false
+		avatar.plunging = false
 	if mantle > 0.0:
 		_mantle(dt)
 	elif climbing:
@@ -118,7 +139,8 @@ func step(dt: float) -> void:
 	rotation.y = lerp_angle(rotation.y, facing, 1.0 - exp(-dt * 13.0))
 	var sp := velocity.length() if climbing else Vector2(velocity.x, velocity.z).length()
 	var turn := wrapf(yaw + PI - rotation.y, -PI, PI)
-	var see := Vector2(clampf(turn, -1.1, 1.1), clampf(pitch + 0.15, -0.6, 0.6)) if absf(turn) < 2.0 and attack_time <= 0.0 else Vector2.ZERO
+	if target: turn = wrapf(atan2(target.global_position.x - global_position.x, target.global_position.z - global_position.z) - rotation.y, -PI, PI)
+	var see := Vector2(clampf(turn, -1.1, 1.1), clampf(pitch + 0.15, -0.6, 0.6)) if absf(turn) < 2.0 and attack_time <= 0.0 and roll <= 0.0 else Vector2.ZERO
 	avatar.look = avatar.look.lerp(see, 1.0 - exp(-dt * 5.0))
 	avatar.animate(dt, mode, sp)
 
@@ -128,13 +150,22 @@ func water_level() -> float:
 
 func _walk(dt: float, wish: Vector3) -> void:
 	var on_floor := is_on_floor()
-	var sprint := _pressed("sprint") and wish.length() > 0.3 and not spent and on_floor
+	if roll > 0.0:
+		_tumble(dt)
+		return
+	if want_roll > 0.0 and on_floor and not spent and attack_time < 0.10 and stagger <= 0.12 and busy <= 0.0:
+		_start_roll(wish)
+		return
+	if stagger > 0.0: wish *= 0.12
+	var sprint := _pressed("sprint") and wish.length() > 0.3 and not spent and on_floor and attack_time <= 0.0 and busy <= 0.0
 	var top := RUN
 	if sprint:
 		top = SPRINT
 		_spend(dt * 11.0)
 	if attack_time > 0.0:
-		top *= 0.45
+		top *= 0.22 if heavy else 0.45
+	if busy > 0.0:
+		top *= 0.42
 	if on_floor:  # wading
 		top *= lerpf(1.0, 0.55, clampf((water_level() - position.y) / 1.15, 0.0, 1.0))
 	var flat := Vector3(velocity.x, 0, velocity.z)
@@ -145,19 +176,21 @@ func _walk(dt: float, wish: Vector3) -> void:
 		if on_floor or spent or _just("jump"):
 			gliding = false
 	else:
-		flat = flat.move_toward(wish * maxf(top, flat.length() if not on_floor else 0.0), dt * (46.0 if on_floor else 11.0))
+		flat = flat.move_toward(wish * maxf(top, flat.length() if not on_floor else 0.0), dt * (20.0 if stagger > 0.0 else 46.0 if on_floor else 11.0))
 		velocity.y -= GRAVITY * dt
-		if on_floor and _just("jump"):
+		if on_floor and stagger <= 0.0 and attack_time <= 0.0 and _just("jump"):
 			velocity.y = JUMP
 			floor_snap_length = 0.0
-		elif not on_floor and air_time > 0.18 and has_glider and not spent and _just("jump"):
+		elif not on_floor and air_time > 0.18 and has_glider and not spent and not plunge and _just("jump"):
 			var below := _ray(position + Vector3.UP * 0.2, Vector3.DOWN * 1.6, SOLID)
 			if not below:
 				gliding = true
 				velocity.y = maxf(velocity.y, -4.0)
 	velocity.x = flat.x
 	velocity.z = flat.z
-	if wish.length() > 0.1:
+	if target and not sprint and not gliding:
+		facing = atan2(target.global_position.x - global_position.x, target.global_position.z - global_position.z)
+	elif wish.length() > 0.1 and stagger <= 0.0:
 		facing = atan2(wish.x, wish.z)
 	fall_speed = maxf(-velocity.y, 0.0)
 	if (on_floor or air_time < 0.15) and velocity.y <= 0.0 and flat.length() > 0.5:
@@ -165,14 +198,19 @@ func _walk(dt: float, wish: Vector3) -> void:
 	move_and_slide()
 	floor_snap_length = 0.45
 	if is_on_floor():
+		if plunge:
+			plunge = false
+			avatar.plunging = false
+			attack_time = 0.42
+			landed.emit()
 		if air_time > 0.2 and fall_speed > 17.0:
 			fell.emit((fall_speed - 17.0) * 6.5)
 		air_time = 0.0
 	else:
 		air_time += dt
-	mode = Avatar.GLIDE if gliding else Avatar.AIR if air_time > 0.16 else Avatar.SPRINT if sprint else Avatar.RUN if flat.length() > 0.6 else Avatar.IDLE
+	mode = Avatar.HIT if stagger > 0.05 else Avatar.GLIDE if gliding else Avatar.AIR if air_time > 0.16 else Avatar.SPRINT if sprint else Avatar.RUN if flat.length() > 0.6 else Avatar.IDLE
 	# pushing into something steep starts a climb
-	if wish.length() > 0.4 and not spent and let_go <= 0.0:
+	if wish.length() > 0.4 and not spent and let_go <= 0.0 and not plunge and (target == null or air_time > 0.05):
 		var dir := wish.normalized()
 		var hit := _ray(position + Vector3.UP * 0.95, dir * 0.75, SOLID)
 		if hit and hit.normal.y < 0.68 and hit.normal.y > -0.35 and hit.collider.collision_layer & CLIMBABLE and dir.dot(-hit.normal) > 0.35:
@@ -188,6 +226,47 @@ func _walk(dt: float, wish: Vector3) -> void:
 			push_time = 0.0
 	else:
 		push_time = 0.0
+
+func _start_roll(wish: Vector3) -> void:
+	want_roll = 0.0
+	roll = Bosses.ROLL
+	roll_dir = wish.normalized() if wish.length() > 0.2 else Vector3(-sin(facing), 0, -cos(facing)) if target else Vector3(sin(facing), 0, cos(facing))
+	facing = atan2(roll_dir.x, roll_dir.z)
+	rotation.y = facing
+	attack_time = 0.0
+	avatar.swing = 0.0
+	gliding = false
+	_spend(Bosses.ROLL_COST)
+	mode = Avatar.ROLL
+	rolled.emit()
+
+## Quick at first, then gathering the feet.
+func _tumble(dt: float) -> void:
+	roll -= dt
+	var k := 1.0 - roll / Bosses.ROLL
+	var v := lerpf(9.6, 3.4, smoothstep(0.25, 1.0, k))
+	velocity = Vector3(roll_dir.x * v, velocity.y - GRAVITY * dt, roll_dir.z * v)
+	facing = atan2(roll_dir.x, roll_dir.z)
+	_step_up(roll_dir, dt)
+	move_and_slide()
+	air_time = 0.0 if is_on_floor() else air_time + dt
+	mode = Avatar.ROLL
+	if roll <= 0.0 or air_time > 0.25:
+		roll = 0.0
+		mode = Avatar.RUN
+
+## Knocked back by a blow. A hard one takes our balance for a moment.
+func shove(push: Vector3) -> void:
+	if roll > 0.0 or push.length() < 0.5: return
+	if climbing: _release()
+	velocity = Vector3(push.x, maxf(velocity.y, 0.0), push.z)
+	gliding = false
+	if push.length() > 4.0:
+		stagger = clampf(push.length() * 0.045, 0.22, 0.55)
+		attack_time = 0.0
+		avatar.swing = 0.0
+		plunge = false
+		avatar.plunging = false
 
 ## Lifts the feet over stairs, kerbs and rubble too low to climb.
 func _step_up(dir: Vector3, dt: float) -> void:
@@ -295,10 +374,21 @@ func _swim(dt: float, wish: Vector3) -> void:
 			wall = hit.normal
 
 func update_camera(dt: float) -> void:
-	var target := position + Vector3.UP * (1.45 if mode != Avatar.SWIM else 1.7)
-	pivot.position = target if pivot.position.distance_to(target) > 8.0 else pivot.position.lerp(target, 1.0 - exp(-dt * 18.0))
+	var eye := position + Vector3.UP * (1.45 if mode != Avatar.SWIM else 1.7)
+	pivot.position = eye if pivot.position.distance_to(eye) > 8.0 else pivot.position.lerp(eye, 1.0 - exp(-dt * 18.0))
+	if target and (not is_instance_valid(target) or not target.is_inside_tree() or target.global_position.distance_to(global_position) > 36.0):
+		target = null
+		hushed.emit()
+	var room := 0.0
+	if target:  # keep both of us in the picture
+		var to := target.global_position + Vector3.UP * tall - pivot.global_position
+		var flat := Vector2(to.x, to.z).length()
+		if flat > 0.6:
+			yaw = lerp_angle(yaw, atan2(-to.x, -to.z), 1.0 - exp(-dt * 9.0))
+		pitch = lerpf(pitch, clampf(atan2(to.y, maxf(flat, 2.5)) * 0.55 - 0.16, -0.9, 0.42), 1.0 - exp(-dt * 7.0))
+		room = clampf(tall - 0.6, 0.0, 2.2) * 0.8
 	pivot.rotation = Vector3(pitch, yaw, 0)
-	var want := zoom + (2.2 if mode == Avatar.GLIDE else 0.6 if mode == Avatar.SPRINT else 0.0)
+	var want := room + zoom + (2.2 if mode == Avatar.GLIDE else 0.6 if mode == Avatar.SPRINT else 0.0)
 	var back := pivot.basis.z
 	var hit := _ray(pivot.position, back * (want + 0.3), SOLID)
 	if hit:

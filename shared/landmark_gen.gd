@@ -26,6 +26,8 @@ static func build(lm: Dictionary) -> Dictionary:
 		"abbey": _abbey(d, rng)
 		"rampart": _rampart(d, rng)
 		"mural": _mural(d, rng)
+		"court": ArenaGen.court(d, rng)
+		"lair": ArenaGen.lair(d, rng)
 	return d
 
 static func _box(d: Dictionary, p: Vector3, s: Vector3, mat: String, yaw := 0.0, climb := true, tilt := 0.0) -> void:

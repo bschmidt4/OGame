@@ -64,6 +64,7 @@ func _init() -> void:
 	check(fire > 60 and spill == 0, "%d of 9000 points lie in fire lakes, and none reaches the rim (%d)" % [fire, spill])
 	_weather(w)
 	_wilds(w)
+	_foes(w)
 	_tears(w)
 	_vaults(w)
 	_far(w)
@@ -99,6 +100,53 @@ func _weather(w: WorldGen) -> void:
 	check(wet > 75 and wet < 375, "it rains about %d%% of the time" % (wet / 15))
 	var house := {Building.key("floor", 2, 3, 0, 10): {"t": "floor", "gx": 2, "gz": 3, "e": 0, "y": 10}}
 	check(Building.roofed(house, 9.0, 3.0, 14.0) and not Building.roofed(house, 9.0, 6.0, 14.0) and not Building.roofed(house, 13.0, 3.0, 14.0), "a roof covers what is under it and nothing else")
+
+## What a server makes of someone in a great fight. No network here either.
+func _foes(w: WorldGen) -> void:
+	var rs: Node = load("res://server/region_server.gd").new()
+	rs.world = w
+	var made := func(pid: int, x: float) -> Dictionary: return {"pid": pid, "epoch": 1, "name": "P%d" % pid, "x": x, "y": 10.0, "z": 100.0, "hp": 100.0, "max_hp": 100.0, "hunger": 80.0, "stam": 100.0, "warm": 1e12, "inv": {"sun_blade": 1}, "gear": {}, "wear": {}, "held": "sun_blade", "towers": [], "seen": [], "bed": null, "dead": false, "leaving": false, "dirty": false, "lone": 0.0, "blow": 0.0, "swing": -9999, "safe": 0, "rolled": 0, "allow": 20.0}
+	var p: Dictionary = made.call(7, 100.0)
+	var q: Dictionary = made.call(8, 102.0)
+	rs.players[7] = p
+	rs.players[8] = q
+	check(rs._hurt(p, 10.0, "a test", true) and p.hp == 90.0, "a blow lands")
+	rs._do(p, 1, "roll", [])
+	check(not rs._hurt(p, 10.0, "a test", true) and p.hp == 90.0, "but not in the middle of a roll")
+	check(rs._hurt(p, 5.0, "hunger") and p.hp == 85.0, "though nobody rolls out of hunger")
+	var safe: int = p.safe
+	rs._do(p, 2, "roll", [])
+	check(p.safe == safe, "a roll has to end before the next")
+	var free := 0
+	for i in 40:  # a client that never tires
+		p.rolled -= 620
+		p.safe = 0
+		rs._do(p, 3 + i, "roll", [])
+		free += int(p.safe > 0)
+	check(free >= 15 and free <= 25, "nobody rolls for ever: %d of 40 in a row were granted" % free)
+	p.safe = 0
+	p.swing = -9999
+	rs._do(p, 90, "hit", ["mob", 0, 0, "1", 9])
+	check(p.swing == -9999, "an unknown kind of swing is refused")
+	# the keeper falls to two of them, and both have the spoils
+	rs._spawn("warden", 100.0, 10.0, 98.0)
+	var m: Dictionary = rs.mobs.values()[0]
+	var mind: BossMind = m.mind
+	check(not rs._hit_boss({"pid": 7, "x": 100.0, "y": 10.0, "z": 100.0, "name": "P7"}, {"dmg": 50.0, "shock": 5.0, "tool": ""}, m).get("ok", false), "asleep it cannot be stolen upon")
+	mind.state = BossMind.FREE
+	mind.phase = 2
+	mind.fought = {7: 0.0, 8: 0.0}
+	check(not rs._hit_boss({"pid": 9, "x": 100.0, "y": 10.0, "z": 100.0, "name": "P9"}, {"dmg": 50.0, "shock": 5.0, "tool": ""}, m).get("ok", false), "nor struck by someone outside the arena")
+	check(not rs._hit_boss({"pid": 7, "x": 130.0, "y": 10.0, "z": 100.0, "name": "P7"}, {"dmg": 50.0, "shock": 5.0, "tool": ""}, m).get("ok", false), "nor from afar")
+	mind.hp = 10.0
+	rs._hit_boss({"pid": 7, "x": 100.0, "y": 10.0, "z": 100.0, "name": "P7"}, {"dmg": 50.0, "shock": 5.0, "tool": ""}, m)
+	check(rs.mobs.is_empty() and p.inv.get("sunstone", 0) == Items.MOBS.warden.drop.sunstone and q.inv.get("sunstone", 0) == p.inv.sunstone, "everyone who stood against it shares the spoils")
+	# an ember near where you fall is where you wake
+	p["ember"] = [120.0, 11.0, 120.0]
+	rs._hurt(p, 1e4, "a test")
+	rs._do(p, 91, "respawn", [])
+	check(not p.dead and Vector2(p.x - 120.0, p.z - 120.0).length() < 1.0, "you wake by the ember near where you fell")
+	rs.free()
 
 ## The fens and the terraces, and what the fens do to people. The server's own code runs here without a network.
 func _wilds(w: WorldGen) -> void:

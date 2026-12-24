@@ -47,6 +47,10 @@ func _init() -> void:
 			gap = 1.35
 			eye = [Vector3(0, 1.4, 9.5), Vector3(0, 1.15, 0), 21.0]
 			for i in 6: cast.append([i + 1, hide if i % 2 else flax, "iron_sword" if i == 5 else "", [Avatar.AIR, Avatar.CLIMB, Avatar.GLIDE, Avatar.SWIM, Avatar.IDLE, Avatar.IDLE][i], [0.0, 1.5, 9.0, 2.5, 0.0, 0.0][i], [0.8, 2.6, 0.6, 0.9, 0.7, 0.5][i], 1.3])
+		"roll", "heavy":  # a dodge, and a great blow, moment by moment, from the side
+			gap = 1.5
+			eye = [Vector3(0, 1.4, 9.5), Vector3(0, 0.95, 0), 22.0]
+			for i in 6: cast.append([1 if view == "roll" else 2, flax if i % 2 else hide, "" if view == "roll" else "sun_blade", Avatar.ROLL if view == "roll" and i < 5 else Avatar.HIT if view == "roll" else Avatar.IDLE, 7.0 if view == "roll" and i < 5 else 0.0, 1.2, [0.06, 0.16, 0.28, 0.40, 0.54, 0.12][i] if view == "roll" else 0.6])
 		"run":  # one stride, frame by frame, from the side
 			for i in 6: cast.append([1 if i < 3 else 2, flax if i < 3 else hide + ["cloak"], "", Avatar.RUN if i < 3 else Avatar.SPRINT, 5.4 if i < 3 else 8.6, PI / 2 * 0.86, 1.0 + (i % 3) * (0.09 if i < 3 else 0.08)])
 		"beasts", "herd", "strike", "foes", "blow", "mire":
@@ -101,6 +105,9 @@ func _init() -> void:
 			if c[3] in [Avatar.RUN, Avatar.SPRINT, Avatar.GLIDE, Avatar.SWIM]:
 				who[i].position += who[i].basis.z * c[4] / 60.0
 			who[i].animate(1.0 / 60, c[3], c[4])
+		if view == "heavy":
+			who[i].attack(true)
+			for k in [10, 20, 27, 31, 40, 55][i]: who[i].animate(1.0 / 60, Avatar.IDLE, 0.0)
 		if view == "moves" and i >= 4:
 			who[i].attack()
 			for k in (12 if i == 4 else 14): who[i].animate(1.0 / 60, Avatar.IDLE, 0.0)

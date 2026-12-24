@@ -36,6 +36,8 @@ func _run() -> void:
 	# in at the west door, up the nave to the altar
 	await _walk("abbey", [Vector3(0, 0, 27), Vector3(0, 0, 14), Vector3(5.4, 0, 2), Vector3(5.2, 0, -10), Vector3(1.2, 0, -12.6)], false)
 	await _walk("mural", [Vector3(0, 0, 11), Vector3(0, 0, 1.6), Vector3(0, 0, -4.0)], true)
+	await _walk("court", [Vector3(0, 0, 31), Vector3(0, 0, 14), Vector3(0, 0, -3), Vector3(0, 0, -17.5)], false)
+	await _walk("lair", [Vector3(0, 0, 27), Vector3(0, 0, 12), Vector3(0, 0, -6)], false)
 	await _climb()
 	judge.free()
 	print("%s (%d failures)" % ["FAILED" if fails else "ALL PASSED", fails])

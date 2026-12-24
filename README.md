@@ -30,14 +30,18 @@ Port 7701 is for the servers only and listens on localhost.
 | WASD, mouse | move, look |
 | Shift / Space | sprint / jump. With a paraglider, Space in the air opens it |
 | walk into a wall | climb it: Space leaps, C lets go |
+| C or Ctrl | roll: nothing can hurt you for most of it |
 | Left mouse | strike, chop, mine; hold to keep going |
+| Right mouse | heavy blow: slow, twice the harm, and it shakes a great foe's footing. Either button in the air strikes as you land |
+| T or middle mouse | lock your eyes on a creature or person |
+| H | eat the best food for your wounds |
 | E | use: puzzles, chests, beds, plants, towers |
 | Q | next tool or weapon |
 | Tab / M | satchel, clothes and crafting / map (click a woken tower to travel) |
 | B | build: click places, wheel chooses, R turns, X demolishes, F strengthens or mends |
 | Enter | chat. `/found NAME`, `/invite PLAYER`, `/join ALLIANCE`, `/leave`, `/kick PLAYER`, `/a TEXT`, `/who` |
 | G / Esc | picture quality (low, medium, high, ultra) / settings, and leaving the world |
-| Gamepad | sticks move and look, right trigger strikes, A jump, B let go, X use, Y satchel, bumpers change tool and build |
+| Gamepad | sticks move and look, right trigger strikes, left trigger strikes heavily, right stick click locks on, A jump, B roll or let go, X use, Y satchel, up eats, bumpers change tool and build |
 
 ## What is in the world
 
@@ -50,6 +54,13 @@ Port 7701 is for the servers only and listens on localhost.
 - **Landmarks**, each generated from its own seed: vaults (dungeons of locked rooms), climbable
   towers, ruined abbeys, great walls, painted doors in the rock, stone circles, ruins and enemy
   camps. Every puzzle is built so it can be solved.
+- **Great foes** wait in two kinds of place: Orrin, Warden of the Drowned Sun, in a ruined court under a
+  gilded ring, and Vharn the Rimefang among the bones of something larger. Walk through the mist and
+  they wake. Each has about ten moves, held back now and then to catch an early roll, strung together
+  while you stay close, and new ones from half strength. Low waves can be jumped. Hits wear down a
+  foe's balance, heavy and falling ones most. When it kneels, your next blow does over three times the
+  harm. Rest at the ember outside first, and you wake there if you fall. More people make it stronger, and
+  everyone who fought shares what it drops: the makings of a blade or a glaive of its own.
 - **Survival**: you wake with nothing but your underwear. Pull flax and shrubs for fibre, strike
   trees for wood, and make the rest. Hunger, cold, lava, tool wear and wildlife all bite.
 - **Weather** drifts over the world in fronts and is the same for everyone: rain, thunderstorms, snow
@@ -100,13 +111,16 @@ Port 7701 is for the servers only and listens on localhost.
 - **Walls hold.** Servers check every step, blow and touch against what players built and against the
   stonework and gates of landmarks (`shared/building.gd`, `shared/stonework.gd`), so a changed client
   can't walk through them. When reports go missing, a step is allowed if there was a way round.
+- **Fair fights.** `shared/bosses.gd` holds every move as numbers. The server judges blows by them and
+  the client poses the body by them, so the blade you see is the one that counts. Blows are judged 0.15 s
+  after they fall, by when you have seen them and your roll has arrived.
 - **Crashes.** Regions and characters save every 5 seconds. If a region dies, the coordinator
   starts it again and returns its players.
 
 | Folder | |
 |---|---|
 | `shared/` | world generator, landmarks and puzzles, items, building rules, networking |
-| `server/` | `coordinator.gd`, `region_server.gd` |
+| `server/` | `coordinator.gd`, `region_server.gd`, and `boss_mind.gd`: how great foes think |
 | `client/` | rendering, movement, HUD. All models, shaders and sounds are made in code |
 | `tests/` | see below |
 
@@ -149,7 +163,7 @@ After changing `tools/people.gd` or `tools/beasts.gd`, bake again (allow a good 
 godot --headless --path . -s tools/bake.gd
 ```
 
-See people and creatures without a server (`start`, `gear`, `faces`, `looks`, `looks2`, `moves`, `run`, `beasts`, `foes`, `herd`, `strike`, `blow`, `mire`, `tools`):
+See people and creatures without a server (`start`, `gear`, `faces`, `looks`, `looks2`, `moves`, `run`, `roll`, `heavy`, `beasts`, `foes`, `herd`, `strike`, `blow`, `mire`, `tools`):
 
 ```bash
 godot --path . -s tests/cast.gd -- --view gear --out /tmp/gear.png
@@ -163,8 +177,17 @@ GODOT=godot tests/run.sh
 
 This checks the generator and solves hundreds of vaults, then starts real servers and sends bots
 across borders, through crafting and building, a raid on a locked house, a server crash, a restart, a vault and a death.
-It also plays the real client's movement headless and walks a player through an abbey and a
+It also plays the real client's movement headless and walks a player through an abbey, both arenas and a
 painted door. `tests/shots.gd` takes screenshots of the running game.
+
+`tests/duel.gd` plays hundreds of boss fights against simulated players of every skill, and checks that each
+move can be rolled through at up to 120 ms of lag. `tests/fight.gd` fights both for real, client and servers.
+
+See a boss's moves moment by moment:
+
+```bash
+godot --path . -s tests/bout.gd -- --who warden --move cleave --at 0.4,0.8,0.93 --out /tmp/bout.png
+```
 
 Two more need a display. Run the first after changing any shader: it looks for pixels that are not a
 sane amount of light, which glow would turn into white balls.

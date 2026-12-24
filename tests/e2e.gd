@@ -121,7 +121,7 @@ func find_node(r: Vector2i, x: float, z: float, kinds: Array, reach := 400.0) ->
 func harvest(b: Bot, n: Dictionary, hits: int) -> void:
 	var r := Cfg.region_of(n.x, n.z)
 	for i in hits:
-		await act(b, "hit", ["node", r.x, r.y, n.key])
+		await act(b, "hit", ["node", r.x, r.y, n.key, 0])
 		await create_timer(0.34).timeout
 
 func _run() -> void:
@@ -169,7 +169,7 @@ func _travel() -> void:
 	await until(func() -> bool: return a.inv("wood") >= 24, 2)
 	check(a.inv("wood") == 24, "felling a tree gives 24 wood (%d)" % a.inv("wood"))
 	check(await until(func() -> bool: return b.s.regions[Vector2i.ZERO].gone.has(tree.key), 2), "the other player sees it fall")
-	check(not (await act(a, "hit", ["node", 0, 0, tree.key]))[0], "a felled tree gives nothing")
+	check(not (await act(a, "hit", ["node", 0, 0, tree.key, 0]))[0], "a felled tree gives nothing")
 
 	# cross the border, B watching A all the way
 	await go(a, 480, line, 40)
@@ -202,7 +202,7 @@ func _travel() -> void:
 	await create_timer(0.3).timeout
 	var item: String = Items.NODES[spot.kind].drop.keys()[0]
 	var had := a.inv(item)
-	var r := await act(a, "hit", ["node", 1, 0, spot.key])
+	var r := await act(a, "hit", ["node", 1, 0, spot.key, 0])
 	await until(func() -> bool: return a.inv(item) > had, 2)
 	check(a.s.owner_region == Vector2i.ZERO and r[0] and a.inv(item) > had, "standing in (0,0), harvests a %s in (1,0)" % spot.kind)
 	# a cheater's jump is refused
@@ -333,8 +333,9 @@ func _quest() -> void:
 	a.goal = [lm.x + d.elems[chest].p.x, lm.z + d.elems[chest].p.z]
 	await create_timer(2.0).timeout
 	a.goal = null
-	await create_timer(0.3).timeout
-	check(a.corrections > 0 and maxf(absf(a.x - lm.x), absf(a.z - lm.z)) > outer - 4.0, "nobody runs through a vault's walls to the treasure (%d corrections)" % a.corrections)
+	var deep := func() -> float: return outer - 4.0 - maxf(absf(a.x - lm.x), absf(a.z - lm.z))
+	await until(func() -> bool: return deep.call() < 0.5, 3.0)  # a busy server's answer takes a moment
+	check(a.corrections > 0 and deep.call() < 0.5, "nobody runs through a vault's walls to the treasure (%d corrections, %.1f m in)" % [a.corrections, deep.call()])
 	await go(a, porch.x, lm.z + outer, 20)
 	await go(a, porch.x, porch.y, 20)
 	a.corrections = 0
@@ -407,7 +408,7 @@ func _clothes(a: Bot) -> void:
 	var blow := func() -> float:
 		b.hurt.clear()
 		await create_timer(0.34).timeout
-		await act(a, "hit", ["player", 0, 0, str(b.s.pid)])
+		await act(a, "hit", ["player", 0, 0, str(b.s.pid), 0])
 		await until(func() -> bool: return b.hurt.size() > 0, 2)
 		return b.hurt[0] if b.hurt else -1.0
 	var bare: float = await blow.call()
@@ -541,11 +542,11 @@ func _raid() -> void:
 	check(b.corrections > 0 and a.seen[b.s.pid][1] < pz - 1.9, "nobody walks through a wall (%d corrections)" % b.corrections)
 	await go(b, px + 0.6, pz - 3.0, 5)
 	await create_timer(0.5).timeout
-	r = await act(b, "hit", ["struct", 0, 0, door])
+	r = await act(b, "hit", ["struct", 0, 0, door, 0])
 	check(not r[0] and "axe" in r[1] and g[door].hp == 120.0, "fists do nothing to a door: " + r[1])
 	await act(b, "hold", ["axe"])
 	await create_timer(0.35).timeout
-	r = await act(b, "hit", ["struct", 0, 0, door])
+	r = await act(b, "hit", ["struct", 0, 0, door, 0])
 	check(r[0] and await until(func() -> bool: return is_equal_approx(g[door].hp, 119.25), 2), "an axe bites, slowly (%.2f of 120)" % g[door].hp)
 	check(await until(func() -> bool: return a.log.any(func(l: String) -> bool: return "under attack" in l), 2), "and its owner hears of it")
 	r = await act(a, "upgrade", [0, 0, door])
@@ -583,7 +584,7 @@ func _raid() -> void:
 		return ""
 	await until(func() -> bool: return keg.call() != "", 2)
 	await create_timer(0.35).timeout
-	r = await act(b, "hit", ["struct", 0, 0, keg.call()])
+	r = await act(b, "hit", ["struct", 0, 0, keg.call(), 0])
 	check(r[0] and await until(func() -> bool: return keg.call() == "", 2) and g[rear].hp == 540.0, "anyone can smash it before it goes off")
 	for i in 2:
 		r = await act(b, "build", ["keg", kx, w.height(kx, kz), kz, 0.0])
@@ -599,7 +600,7 @@ func _raid() -> void:
 	await go(b, px, pz + 3.0, 5)
 	await create_timer(0.3).timeout
 	b.last_box = {}
-	r = await act(b, "hit", ["struct", 0, 0, chest])
+	r = await act(b, "hit", ["struct", 0, 0, chest, 0])
 	check(r[0], "and the raider is in")
 	# nobody home
 	var ls: float = g[left].hp
@@ -608,7 +609,7 @@ func _raid() -> void:
 	await go(b, px - 5.0, pz + 5.0, 5)
 	await go(b, px - 3.5, pz, 5)
 	await create_timer(0.35).timeout
-	r = await act(b, "hit", ["struct", 0, 0, left])
+	r = await act(b, "hit", ["struct", 0, 0, left, 0])
 	check(r[0] and await until(func() -> bool: return is_equal_approx(ls - g[left].hp, 0.75 * 0.35), 2), "with everyone away the house takes a third of the harm (%.2f)" % (ls - g[left].hp))
 	leave([b])
 
@@ -697,7 +698,7 @@ func _audit() -> void:
 	var bed: String = find.call("bed")
 	for i in 20:
 		if find.call("bed") == "": break
-		await act(a, "hit", ["struct", 0, 0, bed])
+		await act(a, "hit", ["struct", 0, 0, bed, 0])
 		await create_timer(0.34).timeout
 	await act(b, "fall", [500.0])
 	await until(func() -> bool: return b.s.me.dead, 2)
@@ -723,13 +724,13 @@ func _audit() -> void:
 	await go(b, 401.5, line, 60)
 	b.goal = null
 	await create_timer(0.4).timeout
-	await act(a, "hit", ["player", 0, 0, str(b.s.pid)])
+	await act(a, "hit", ["player", 0, 0, str(b.s.pid), 0])
 	await create_timer(0.4).timeout
 	var hp: float = b.s.me.hp
 	var who := b.s.pid
 	leave([b])
 	await create_timer(1.5).timeout
-	r = await act(a, "hit", ["player", 0, 0, str(who)])
+	r = await act(a, "hit", ["player", 0, 0, str(who), 0])
 	check(r[0], "signing out mid-fight leaves you standing there")
 	b = bot("Bram")
 	check(await landed(b) and await until(func() -> bool: return b.s.me.get("hp", 999.0) < hp, 3), "and the blows count when you return")

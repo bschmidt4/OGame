@@ -6,7 +6,7 @@ const MATS := {
 	"stone": Color(0.56, 0.55, 0.49), "dark": Color(0.38, 0.38, 0.38), "gold": Color(0.80, 0.64, 0.36),
 	"wood": Color(0.55, 0.40, 0.27), "cloth": Color(0.72, 0.36, 0.28), "glow": Color(0.36, 0.86, 1.0), "ember": Color(1.0, 0.52, 0.16),
 	"ashlar": Color(0.47, 0.47, 0.42), "slate": Color(0.25, 0.27, 0.32), "bronze": Color(0.44, 0.30, 0.19), "metal": Color(0.22, 0.42, 0.50),
-	"hide": Color(0.70, 0.58, 0.42), "rock": Color.WHITE,
+	"hide": Color(0.70, 0.58, 0.42), "rock": Color.WHITE, "bone": Color(0.80, 0.755, 0.64), "ice": Color(0.55, 0.80, 0.95),
 }
 const BLUE := Color(0.36, 0.86, 1.0)
 const ORANGE := Color(1.0, 0.58, 0.20)
@@ -27,7 +27,7 @@ func setup(r: Vector2i, l: Dictionary) -> void:
 	def = LandmarkGen.build(l)
 	state = LandmarkGen.init_state(def)
 	var st := {}  # material -> SurfaceTool
-	for k: String in ["solid", "bright", "timber", "rock", "ivy"]:
+	for k: String in ["solid", "bright", "timber", "rock", "ivy", "bone", "ice"]:
 		st[k] = Meshes.begin()
 	var used := {}
 	var rng := RandomNumberGenerator.new()
@@ -51,7 +51,9 @@ func setup(r: Vector2i, l: Dictionary) -> void:
 		elif b.mat == "rock":
 			into = "rock"
 			c = Color(l.turf, l.rock)
-		if into in ["solid", "timber"]:
+		elif b.mat in ["bone", "ice"]:
+			into = b.mat
+		if into in ["solid", "timber", "bone"]:
 			c = c * (0.93 + 0.14 * fposmod(i * 0.618, 1.0))
 		used[into] = true
 		var cs := CollisionShape3D.new()
@@ -80,7 +82,7 @@ func setup(r: Vector2i, l: Dictionary) -> void:
 			vines += 1
 			_ivy(st.ivy, rng, t, b.s)
 			used["ivy"] = true
-	var mats := {"solid": Meshes.masonry(), "bright": Meshes.glowing(), "timber": Meshes.timber(), "rock": Foliage.ground(0.6), "ivy": Foliage.leaves("broad", 0.0)}
+	var mats := {"solid": Meshes.masonry() if lm.type != "court" else Meshes.toon("paving", {"moss": 0.75, "moss_at": 0.70, "weather": 0.85, "course": Vector2(1.5, 0.8), "paint_amount": 0.34, "paint_scale": 0.16, "local_space": true, "rim": 0.2}), "bright": Meshes.glowing(), "timber": Meshes.timber(), "rock": Foliage.ground(0.6), "bone": Meshes.toon("bone", {"paint_amount": 0.55, "paint_scale": 0.35, "paint_stretch": Vector3(1.0, 0.35, 1.0), "moss": 0.45, "local_space": true, "rim": 0.35}), "ice": Meshes.toon("ice", {"paint_amount": 0.35, "paint_scale": 0.4, "local_space": true, "glow": 0.18, "rim": 0.8}), "ivy": Foliage.leaves("broad", 0.0)}
 	for k: String in used:
 		var mi := MeshInstance3D.new()
 		mi.mesh = Meshes.finish(st[k], mats[k])
@@ -128,9 +130,36 @@ func setup(r: Vector2i, l: Dictionary) -> void:
 		lamps.append(o)
 		if lm.type == "vault":
 			add_child(_glow_box(p + Vector3(0, 0.6, 0), Vector3(0.5, 0.35, 0.5), BLUE, PI / 4))
+	if def.has("mist"):
+		_mist(def.mist)
 	if lm.type == "camp":
 		add_child(fire(Vector3(0, 0.7, 0), 0.8))
 	refresh(false)
+
+var veil: MeshInstance3D
+
+func _mist(m: Dictionary) -> void:
+	veil = MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(m.w, m.h)
+	veil.mesh = q
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://client/shaders/mist.gdshader")
+	mat.set_shader_parameter("paint", Meshes.paint())
+	mat.set_shader_parameter("size", q.size)
+	if def.boss == "rimefang": mat.set_shader_parameter("hue", Color(0.62, 0.86, 1.0))
+	veil.material_override = mat
+	veil.position = m.p + Vector3(0, m.h * 0.5, 0)
+	veil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(veil)
+	var o := OmniLight3D.new()
+	o.position = Vector3(0, -m.h * 0.2, 1.2)
+	o.light_color = Color(1.0, 0.80, 0.45) if def.boss == "warden" else Color(0.6, 0.85, 1.0)
+	o.light_energy = 0.9
+	o.omni_range = 7.0
+	o.distance_fade_enabled = true
+	o.distance_fade_begin = 60.0
+	veil.add_child(o)
 
 static func _convex(points: PackedVector3Array) -> ConvexPolygonShape3D:
 	var c := ConvexPolygonShape3D.new()
@@ -266,12 +295,19 @@ func _element(e: Dictionary) -> Dictionary:
 			out.head.add_child(_glow_box(Vector3(0, 1.95, -0.26), Vector3(0.34, 0.08, 0.04), BLUE))
 			n.add_child(out.head)
 		"chest":
-			var c := MATS.gold if e.loot in ["vault", "stones", "abbey", "mural"] else Meshes.WOOD
+			var c := MATS.gold if e.loot in ["vault", "stones", "abbey", "mural", "court", "lair"] else Meshes.WOOD
 			n.add_child(_mesh([[Vector3(0, 0.35, 0), Vector3(1.2, 0.7, 0.8), c * 0.9], [Vector3(0, 0.35, 0.41), Vector3(0.24, 0.3, 0.06), Color(0.95, 0.85, 0.5)]]))
 			out.lid = Node3D.new()
 			out.lid.position = Vector3(0, 0.7, -0.4)
 			out.lid.add_child(_mesh([[Vector3(0, 0.12, 0.4), Vector3(1.26, 0.24, 0.86), c]]))
 			n.add_child(out.lid)
+		"ember":  # a blade in a heap of ash, and a light that never goes out
+			for i in 5:
+				var a := i * TAU / 5
+				n.add_child(_mesh([[Vector3(cos(a) * 0.42, 0.06, sin(a) * 0.42), Vector3(0.34, 0.16, 0.26), Color(0.36, 0.34, 0.33)]]))
+			n.add_child(_mesh([[Vector3(0, 0.05, 0), Vector3(0.8, 0.10, 0.8), Color(0.26, 0.24, 0.23)], [Vector3(0, 0.75, 0), Vector3(0.07, 1.3, 0.025), Color(0.42, 0.40, 0.38)], [Vector3(0, 1.18, 0), Vector3(0.34, 0.06, 0.06), MATS.gold], [Vector3(0, 1.36, 0), Vector3(0.05, 0.30, 0.05), MATS.bronze]]))
+			out.lit = fire(Vector3(0, 0.16, 0), 0.75)
+			n.add_child(out.lit)
 		"beacon":
 			n.add_child(_mesh([[Vector3(0, 0.55, 0), Vector3(0.7, 1.1, 0.5), st]]))
 			out.lit = _glow_box(Vector3(0, 1.15, 0), Vector3(0.6, 0.1, 0.42), BLUE)
@@ -348,6 +384,18 @@ func refresh(animate: bool) -> void:
 					o.head.rotation.y = y
 			"chest":
 				o.lid.rotation.x = -1.7 if i in state.open else 0.0
+	if veil:  # it lifts when the keeper is dead
+		var on := 1.0 if state.get("dead", []).is_empty() else 0.0
+		var from: float = veil.get_meta("on", on)
+		veil.set_meta("on", on)
+		if animate and from != on:
+			veil.visible = true
+			var tw := create_tween()
+			tw.tween_method(func(v: float) -> void: veil.material_override.set_shader_parameter("power", v), from, on, 2.5)
+			tw.tween_callback(func() -> void: veil.visible = on > 0.0)
+		else:
+			veil.material_override.set_shader_parameter("power", on)
+			veil.visible = on > 0.0
 	for g in gates.size():
 		var y: float = gates[g].get_meta("y") if gates[g].has_meta("y") else gates[g].position.y
 		gates[g].set_meta("y", y)

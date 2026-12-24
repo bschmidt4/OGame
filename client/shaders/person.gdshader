@@ -38,6 +38,8 @@ float disc(vec2 p, float r, float soft) { return 1.0 - smoothstep(r - soft, r + 
 
 void fragment() {
 	sun_gets_in = through_clouds((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	vec4 traced = rays_on > 0.5 ? textureLod(ray_sun, SCREEN_UV, 0.0) : vec4(1.0);
+	sun_gets_in *= traced.r;
 	float ao = COLOR.a;
 	vec3 c;
 	warmth = 0.0;
@@ -180,6 +182,10 @@ void fragment() {
 	if (kind > 3.5 && kind < 4.5 && part == 2) { // iron mirrors a little sky
 		vec3 r = (INV_VIEW_MATRIX * vec4(reflect(-VIEW, NORMAL), 0.0)).xyz;
 		EMISSION = c * mix(vec3(0.05, 0.05, 0.03), vec3(0.24, 0.29, 0.34), smoothstep(-0.2, 0.7, r.y)) * 0.45 * ao;
+	}
+	if (rays_on > 0.5) {
+		AO *= traced.g;
+		EMISSION += ALBEDO * textureLod(ray_light, SCREEN_UV, 0.0).rgb;
 	}
 }
 

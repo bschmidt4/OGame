@@ -128,6 +128,8 @@ func _suits_card() -> int:
 func _quality(q: int) -> void:
 	quality = q
 	day.set_quality(q)
+	var on := day.set_rays(cfg.get_value("video", "rays", q >= 2 and RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU))
+	if view: view.set_rays(day.rays if on else null)
 	get_viewport().msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_4X][q]
 	if view and view.grass_density != [0.35, 0.65, 1.0, 1.25][q]:
 		view.set_grass([0.35, 0.65, 1.0, 1.25][q])
@@ -317,6 +319,7 @@ func _process(dt: float) -> void:
 		sfx.play("thunder", -2.0 - Vector2(day.bolt[1], day.bolt[2]).length() * 0.008, randf_range(0.8, 1.05))
 	elif day.bolt[0] < 0.7 or day.bolt[0] > 1e8:
 		rumbled = false
+	day.wet = day.weather.rain * (1.0 - snow)
 	air.update(player.position, lands, snow, t, day.env.fog_light_color)
 	sfx.river(dt, player.water[0], player.water[4])
 	sfx.ambient(dt, player.velocity.length() / 22.0 + clampf(player.position.y / 180.0, 0, 0.6))
@@ -364,10 +367,15 @@ func _look(rel: Vector2) -> void:
 
 func _rest() -> void:
 	pause = Pause.new(settings, quality)
+	pause.rays = day.rays != null
 	hud.get_child(0).add_child(pause)
 	pause.changed.connect(func(k: String, v: Variant) -> void:
 		if k == "quality":
 			_set_quality(v)
+			return
+		if k == "rays":
+			cfg.set_value("video", "rays", v)
+			_quality(quality)
 			return
 		cfg.set_value("set", k, v)
 		sfx.volume = settings.sound

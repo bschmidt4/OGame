@@ -9,6 +9,7 @@ signal left
 const DEFAULTS := {"mouse": 1.0, "sound": 0.8, "fov": 58.0, "invert": false}
 var values := {}
 var quality := 2
+var rays := false
 
 func _init(v: Dictionary, q: int) -> void:
 	values = v
@@ -56,6 +57,12 @@ func _ready() -> void:
 		Creator._dress(b, Color(1, 1, 1, 0.10), 8)
 		b.pressed.connect(func() -> void: changed.emit("quality", i))
 		row.add_child(b)
+	if Rays.able():
+		var rt := CheckButton.new()
+		rt.text = "Ray tracing: real shadows, bounced light, reflections"
+		rt.button_pressed = rays
+		rt.toggled.connect(func(on: bool) -> void: changed.emit("rays", on))
+		v.add_child(rt)
 	var go := Menu.button("Back to the world", true, func() -> void: resumed.emit())
 	v.add_child(go)
 	v.add_child(Menu.button("Leave this world", false, func() -> void: left.emit()))

@@ -28,6 +28,10 @@ func _run() -> void:
 	root.add_child(rain)
 	view.builds_per_frame = 60
 	day.set_quality(int(Args.one(a, "quality", "1")))
+	root.msaa_3d = int(Args.one(a, "msaa", "0")) as Viewport.MSAA
+	if a.has("rays"):
+		day.set_rays(true)
+		view.set_rays(day.rays)
 	view.grass_density = float(Args.one(a, "grass", "1"))
 	cam.fov = 58; cam.far = 5200; cam.near = 0.08
 	root.add_child(cam)
@@ -255,10 +259,19 @@ func _shoot(n: String, p: Array, out: String) -> void:
 		day.skies(w, who.position, view.ox, view.oz, now + i / 60.0, t, c)
 		if i % 16 == 0: await process_frame
 	rain.update(who.position + Vector3(0, 2, 0), day.weather, WorldGen.snowiness(c, who.position.y), day.env.fog_light_color, 24)
+	day.wet = day.weather.rain * (1.0 - WorldGen.snowiness(c, who.position.y))
 	print("weather ", day.weather)
 	day.update(t, smoothstep(-0.2, -0.6, c.x), WorldGen.sandy(c), WorldGen.ashen(c), WorldGen.gloaming(c))
 	air.update(who.position, [WorldGen.sandy(c), WorldGen.ashen(c), WorldGen.gloaming(c)], WorldGen.snowiness(c, y), t, day.env.fog_light_color)
-	for i in 5: await process_frame
+	for i in 5 if day.rays == null else int(Args.one(Args.parse(), "settle", "20")): await process_frame
+	if day.rays: day.update(t, smoothstep(-0.2, -0.6, c.x), WorldGen.sandy(c), WorldGen.ashen(c), WorldGen.gloaming(c)); print("rays ", day.rays.took)
+	for i in 3: await process_frame
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png("%s/%s.png" % [out, n])
+	if day.rays and Args.parse().has("peel"):  # the traced pictures on their own
+		for k: String in ["sun_out", "light_out", "mirror"]:
+			var im := day.rays.picture(k)
+			im.convert(Image.FORMAT_RGBA8)
+			im.convert(Image.FORMAT_RGB8)
+			im.save_png("%s/%s-%s.png" % [out, n, k])
 	print("shot %s at %.0f, %.0f  y %.0f  after %d ms" % [n, p[0], p[1], y, Time.get_ticks_msec()])

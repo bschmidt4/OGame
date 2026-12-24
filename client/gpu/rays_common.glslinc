@@ -1,0 +1,20 @@
+// What every ray tracing pass shares: the frame's numbers.
+layout(set = 0, binding = 0, std140) uniform Frame {
+	mat4 world_from_clip;
+	mat4 clip_from_world;
+	mat4 last_clip;      // from last frame's scene coordinates
+	vec4 eye;            // w: frame number
+	vec4 shift;          // how far the origin moved since last frame; w: 1 to forget the past
+	vec4 sun;            // towards the light; w: its half width in radians
+	vec4 sunlight;       // colour times strength
+	vec4 ambient;
+	vec4 low;            // the sky near the horizon; w: how wet the ground is
+	vec4 clouds;         // as cloud_area in sunlight.gdshaderinc
+	vec4 view;           // full size, half size
+	vec4 sea;            // x: height of the sea; y: pixels per radian at half size
+} f;
+
+vec3 place(vec2 uv, float depth) {
+	vec4 p = f.world_from_clip * vec4(uv * 2.0 - 1.0, depth, 1.0);
+	return p.xyz / p.w;
+}

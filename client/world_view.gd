@@ -31,6 +31,8 @@ var clock := 0.0
 var ground_mat: ShaderMaterial
 var fires: Array = []  ## campfires people have built
 var river_mat := ShaderMaterial.new()
+var rays: Rays = null       ## set through set_rays
+var doors := {}             ## MeshInstance3D -> its key, for things that may move
 
 func _ready() -> void:
 	add_child(content)
@@ -85,7 +87,76 @@ func recentre(x: float, z: float) -> Vector3:
 	oz = nz
 	for c: Node3D in content.get_children():
 		c.position += d
+	if rays:
+		rays.slide(d)
+		for m: Variant in doors: doors[m][1].origin += d
 	return d
+
+# ---------------------------------------------------------------- ray tracing
+
+## Gives everything that stands still to the ray tracer, or takes it all back (null).
+func set_rays(r: Rays) -> void:
+	if r == rays:
+		return
+	rays = r
+	doors.clear()
+	for k: Vector3i in tiles:
+		if rays: _ray_tile(k)
+		else: _ray_cast(k)
+	for s: Node3D in sites.values() + structs.values():
+		if rays: _ray_in(s)
+		else: _ray_out(s)
+
+func _ray_cast(k: Vector3i) -> void:
+	var by_map := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if rays == null and k.z <= 128 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tiles[k].node.cast_shadow = by_map
+	for m: String in tiles[k].trees: tiles[k].trees[m][0].cast_shadow = by_map
+
+func _ray_tile(k: Vector3i, arr := []) -> void:
+	var t: Dictionary = tiles[k]
+	_ray_cast(k)
+	var at: Transform3D = t.node.transform
+	rays.put(str(k), t.node.mesh, [at], Rays.SOLID, [arr] if arr else [])
+	if t.has("water"): rays.put(str(k) + "/water", t.water.mesh, [at], Rays.WATER)
+	for m: String in t.trees:
+		var where: Array[Transform3D] = []
+		for e: Array in t.trees[m][1]: where.append(at * e[1])
+		t.trees[m][0].multimesh.mesh.set_meta("lasting", true)
+		rays.put(str(k) + m, t.trees[m][0].multimesh.mesh, where)
+		for i in where.size():
+			if hidden.has(t.trees[m][1][i][0]): rays.move(str(k) + m, i, where[i], false)
+
+## Every solid mesh under a landmark or a building.
+func _ray_in(n: Node3D) -> void:
+	var keys := []
+	for m: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
+		if m.mesh == null or not m.mesh.surface_get_material(0) is ShaderMaterial or m.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			continue
+		var key := "n%d" % m.get_instance_id()
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		rays.put(key, m.mesh, [m.global_transform])
+		keys.append([key, m])
+		if m.get_parent() != n or n.has_meta("struct"): doors[m] = [key, m.global_transform]
+	n.set_meta("rays", keys)
+
+func _ray_out(n: Node3D) -> void:
+	for k: Array in n.get_meta("rays", []):
+		if rays: rays.drop(k[0])
+		if is_instance_valid(k[1]):
+			k[1].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			doors.erase(k[1])
+	n.remove_meta("rays")
+
+## Gates sink and doors swing: tell the ray tracer when something has moved.
+func _ray_moves() -> void:
+	for m: Variant in doors.keys():
+		if not is_instance_valid(m):
+			doors.erase(m)
+			continue
+		var now: Transform3D = m.global_transform
+		if not now.is_equal_approx(doors[m][1]):
+			doors[m][1] = now
+			rays.move(doors[m][0], 0, now)
 
 ## True once there is ground to stand on here.
 func solid_at(x: float, z: float) -> bool:
@@ -105,6 +176,7 @@ func progress() -> float:
 	return float(tiles.size()) / maxf(tiles.size() + jobs.size(), 1.0)
 
 func update(x: float, z: float, dt: float) -> void:
+	if rays: _ray_moves()
 	water.position.x = snappedf(x - ox, 32.0)
 	water.position.z = snappedf(z - oz, 32.0)
 	clock -= dt
@@ -188,7 +260,7 @@ func _finish_tile(k: Vector3i, d: Dictionary) -> void:
 	if k.z > 128:
 		n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	content.add_child(n)
-	var t := {"node": n, "body": null, "keys": []}
+	var t := {"node": n, "body": null, "keys": [], "trees": {}}
 	tiles[k] = t
 	if d.has("fire"):
 		var fa := []
@@ -215,6 +287,7 @@ func _finish_tile(k: Vector3i, d: Dictionary) -> void:
 		wi.mesh = wm
 		wi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		n.add_child(wi)
+		t["water"] = wi
 		for f: Array in d.falls:
 			n.add_child(Air.spray(f[0], f[1], f[2]))
 	if d.has("faces"):
@@ -242,9 +315,10 @@ func _finish_tile(k: Vector3i, d: Dictionary) -> void:
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
 		n.add_child(mi)
+		if kind not in SMALL: t.trees[m] = [mi, list]
 		for i in list.size():
 			var key: String = list[i][0]
-			var e := {"mm": mm, "i": i, "t": list[i][1], "shape": null, "kind": kind, "tile": k}
+			var e := {"mm": mm, "i": i, "t": list[i][1], "shape": null, "kind": kind, "tile": k, "m": m}
 			if t.body != null and kind not in ["berry", "mushroom", "flax", "shrub"]:
 				var cs := CollisionShape3D.new()
 				if kind in ["boulder", "dome"]:
@@ -273,6 +347,9 @@ func _finish_tile(k: Vector3i, d: Dictionary) -> void:
 			if e.shape and _is_gone(key):
 				e.shape.disabled = true
 
+	if rays: _ray_tile(k, arr)
+
+const SMALL := ["flax", "mushroom", "berry"]  ## too small to be worth tracing
 static var _hulls := {}
 static func _hull(m: String) -> Shape3D:
 	if not _hulls.has(m):
@@ -300,6 +377,8 @@ func _drop_tile(k: Vector3i) -> void:
 		if node_at.has(key) and node_at[key].tile == k:
 			node_at.erase(key)
 			hidden.erase(key)
+	if rays:
+		for m: String in ["", "/water", "/fire"] + tiles[k].trees.keys(): rays.drop(str(k) + m)
 	tiles[k].node.queue_free()
 	tiles.erase(k)
 
@@ -317,6 +396,7 @@ func _show_node(key: String, alive: bool) -> void:
 	if alive: hidden.erase(key)
 	else: hidden[key] = true
 	e.mm.set_instance_transform(e.i, e.t if alive else _hidden(e))
+	if rays and tiles.has(e.tile): rays.move(str(e.tile) + e.m, e.i, tiles[e.tile].node.transform * e.t, alive)
 	if e.shape:
 		e.shape.set_deferred("disabled", not alive)
 
@@ -402,6 +482,7 @@ func _plan_sites(x: float, z: float) -> void:
 		var d := Vector2(s.lm.x - x, s.lm.z - z).length()
 		s.set_near(d < 170.0)
 		if d > 1100.0:
+			_ray_out(s)
 			s.queue_free()
 			sites.erase(k)
 	var c := Cfg.region_of(x, z)
@@ -426,6 +507,7 @@ func _add_site(r: Vector2i, lm: Dictionary) -> Site:
 	s.position = to_scene(lm.x, lm.y, lm.z)
 	content.add_child(s)
 	sites[Vector3i(r.x, r.y, lm.q)] = s
+	if rays: _ray_in(s)
 	if session.regions.has(r) and session.regions[r].sites.has(lm.q):
 		s.set_state(session.regions[r].sites[lm.q])
 	return s
@@ -448,12 +530,14 @@ func _region_closed(r: Vector2i) -> void:
 	var pre := "%d,%d/" % [r.x, r.y]
 	for k: String in structs.keys():
 		if k.begins_with(pre):
+			_ray_out(structs[k])
 			structs[k].queue_free()
 			structs.erase(k)
 
 func _struct_gone(r: Vector2i, id: String) -> void:
 	var k := "%d,%d/%s" % [r.x, r.y, id]
 	if structs.has(k):
+		_ray_out(structs[k])
 		structs[k].queue_free()
 		structs.erase(k)
 
@@ -513,6 +597,8 @@ func _struct_set(r: Vector2i, id: String, s: Dictionary) -> void:
 	if s.has("gx"): body.set_meta("mat", s.get("mat", 0))
 	content.add_child(body)
 	structs["%d,%d/%s" % [r.x, r.y, id]] = body
+	mi.mesh.set_meta("lasting", true)
+	if rays: _ray_in(body)
 
 ## A shard glowing in the lid, faster and brighter as it goes.
 static func _fuse() -> Node3D:

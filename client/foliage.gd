@@ -72,6 +72,7 @@ static func _leaf(buf: PackedByteArray, p: Vector2, a: float, length: float, wid
 			buf[o + 2] = clampi(int(k * col.b * 255.0), 0, 255)
 			buf[o + 3] = 255
 
+const LEAVES := ["broad", "needle", "ivy", "fern", "clover", "bloom"]
 static func leaf_tex(name: String) -> ImageTexture:
 	if _tex.has(name):
 		return _tex[name]
@@ -259,6 +260,7 @@ static func _join(parts: Array) -> ArrayMesh:
 	var m := ArrayMesh.new()
 	for p: Array in parts:  # [SurfaceTool, material]
 		p[0].index()
+		if Meshes.keep: m.set_meta("arrays", m.get_meta("arrays", []) + [p[0].commit_to_arrays()])
 		p[0].commit(m)
 		m.surface_set_material(m.get_surface_count() - 1, p[1])
 	return m

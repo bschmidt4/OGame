@@ -24,6 +24,8 @@ void vertex() {
 
 void fragment() {
 	sun_gets_in = through_clouds((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	vec4 traced = rays_on > 0.5 ? textureLod(ray_sun, SCREEN_UV, 0.0) : vec4(1.0);
+	sun_gets_in *= traced.r;
 	vec3 c = lin(COLOR.rgb);
 	if (UV.x >= 0.0) {
 		vec4 t = texture(tex, UV);
@@ -45,6 +47,10 @@ void fragment() {
 	ROUGHNESS = 1.0;
 	AO = COLOR.a;
 	AO_LIGHT_AFFECT = 0.75;
+	if (rays_on > 0.5) {
+		AO *= traced.g;
+		EMISSION += ALBEDO * textureLod(ray_light, SCREEN_UV, 0.0).rgb;
+	}
 }
 
 void light() {

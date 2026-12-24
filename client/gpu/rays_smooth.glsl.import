@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://b4xf7ueu30qd6"
+path="res://.godot/imported/rays_smooth.glsl-ffd784b3e2504fcea0be31a9ae968d94.res"
+
+[deps]
+
+source_file="res://client/gpu/rays_smooth.glsl"
+dest_files=["res://.godot/imported/rays_smooth.glsl-ffd784b3e2504fcea0be31a9ae968d94.res"]
+
+[params]
+

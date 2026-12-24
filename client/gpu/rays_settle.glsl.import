@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bb65bc703run0"
+path="res://.godot/imported/rays_settle.glsl-05249d6c36ae0171f3996c8159a941da.res"
+
+[deps]
+
+source_file="res://client/gpu/rays_settle.glsl"
+dest_files=["res://.godot/imported/rays_settle.glsl-05249d6c36ae0171f3996c8159a941da.res"]
+
+[params]
+

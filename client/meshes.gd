@@ -165,10 +165,13 @@ static func begin() -> SurfaceTool:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	return st
 
+static var keep := false  ## remember the shapes of meshes, for ray tracing to use without asking the card
 static func finish(st: SurfaceTool, mat: Material) -> ArrayMesh:
 	st.index()
 	st.set_material(mat)
-	return st.commit()
+	var m := st.commit()
+	if keep and m: m.set_meta("arrays", [st.commit_to_arrays()])
+	return m
 
 static func boxes(list: Array, mat: Material) -> ArrayMesh:
 	var st := begin()

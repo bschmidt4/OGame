@@ -27,6 +27,8 @@ void vertex() {
 
 void fragment() {
 	sun_gets_in = through_clouds((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	vec4 traced = rays_on > 0.5 ? textureLod(ray_sun, SCREEN_UV, 0.0) : vec4(1.0);
+	sun_gets_in *= traced.r;
 	vec3 n = normalize(wnrm);
 	float dist = length(VERTEX);
 	float near = 1.0 - smoothstep(25.0, 140.0, dist);
@@ -117,7 +119,8 @@ void fragment() {
 		float fres = pow(1.0 - clamp(back.y + ring, 0.0, 1.0), 4.0);
 		float shine = max(pool * (0.10 + 0.75 * fres), soak * 0.22 * fres);
 		ALBEDO *= 1.0 - shine;
-		EMISSION += air_low * shine;
+		vec4 seen = rays_on > 0.5 ? textureLod(ray_mirror, SCREEN_UV + vec2(ring) * 0.3, 0.0) : vec4(0.0);
+		EMISSION += (air_low * (1.0 - seen.a) + seen.rgb) * shine;
 	}
 	ROUGHNESS = 1.0;
 
@@ -131,6 +134,10 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	AO = mix(1.0, 0.40 + 0.60 * smoothstep(0.15, 0.60, h), stone);
 	AO_LIGHT_AFFECT = 0.35;
+	if (rays_on > 0.5) {
+		AO *= traced.g;
+		EMISSION += ALBEDO * textureLod(ray_light, SCREEN_UV, 0.0).rgb;
+	}
 }
 
 void light() {

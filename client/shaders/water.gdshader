@@ -44,6 +44,10 @@ void fragment() {
 	fres = min(fres, 0.72);
 	vec3 r = reflect(-view, n);
 	vec3 sky = mix(horizon, zenith, 1.0 - pow(1.0 - clamp(r.y, 0.0, 1.0), 3.0));
+	if (rays_on > 0.5) {
+		vec4 seen = textureLod(ray_mirror, SCREEN_UV + n.xz * vec2(0.05, 0.10) / (1.0 + dist * 0.02), 0.0);
+		sky = sky * (1.0 - seen.a) + seen.rgb;
+	}
 
 	float lace = texture(paint, wpos.xz / 8.0 + TIME * 0.012).r * 0.6 + texture(paint, wpos.xz / 2.0 - TIME * 0.02).r * 0.4;
 	float lap = sin(TIME * 0.8 + texture(paint, wpos.xz / 64.0).r * 18.0) * 0.18;

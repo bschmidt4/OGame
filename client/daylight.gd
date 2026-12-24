@@ -6,6 +6,10 @@ var sun := DirectionalLight3D.new()
 var env := Environment.new()
 var sky := ShaderMaterial.new()
 var clouds: Clouds
+var we: WorldEnvironment
+var rays: Rays = null
+var level := 1
+var wet := 0.0  ## how hard it rains here, for pools
 var weather := {"cover": 0.42, "rain": 0.0, "storm": 0.0, "dust": 0.0}
 var waters: Array[ShaderMaterial] = []  ## lent by the world view, to mirror the sky
 
@@ -39,7 +43,7 @@ func _ready() -> void:
 	env.glow_hdr_threshold = 1.15
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.24
-	var we := WorldEnvironment.new()
+	we = WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	sun.shadow_enabled = true
@@ -56,12 +60,13 @@ const LEVELS := ["low", "medium", "high", "ultra"]
 
 ## low: bare. medium: contact shadows. high: bounced light as well. ultra: light through the air.
 func set_quality(q: int) -> void:
+	level = q
 	clouds.set_quality([512, 1024, 1536, 2048][q], [48, 64, 80, 96][q], [2, 2, 2, 4][q])
-	env.ssao_enabled = q >= 1
+	env.ssao_enabled = q >= 1 and rays == null
 	env.ssao_radius = 1.4
 	env.ssao_intensity = 2.2
 	env.ssao_light_affect = 0.12
-	env.ssil_enabled = q >= 2
+	env.ssil_enabled = q >= 2 and rays == null
 	env.ssil_radius = 6.0
 	env.ssil_intensity = 0.8
 	env.volumetric_fog_enabled = q >= 3
@@ -73,6 +78,22 @@ func set_quality(q: int) -> void:
 	sun.directional_shadow_max_distance = [110.0, 170.0, 230.0, 300.0][q]
 	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM, true, 0.5, 2, 60.0, 260.0)
 	RenderingServer.environment_set_ssil_quality(RenderingServer.ENV_SSIL_QUALITY_MEDIUM, true, 0.5, 4, 60.0, 260.0)
+
+## Turns ray tracing on or off. Returns whether it is on: not every card can.
+func set_rays(want: bool) -> bool:
+	if want and rays == null and Rays.able():
+		Meshes.keep = true
+		rays = Rays.new()
+		var c := Compositor.new()
+		c.compositor_effects = [rays]
+		we.compositor = c
+	elif not want and rays:
+		we.compositor = null
+		for k: String in ["ray_light", "ray_sun", "ray_mirror"]: RenderingServer.global_shader_parameter_set(k, null)
+		rays = null
+		RenderingServer.global_shader_parameter_set("rays_on", 0.0)
+	set_quality(level)
+	return rays != null
 
 var _spray_tint := Color.BLACK
 static func _mix(a: Color, b: Color, k: float) -> Color:
@@ -163,6 +184,16 @@ func update(t: float, cold: float, sand := 0.0, ash := 0.0, gloam := 0.0) -> voi
 	sky.set_shader_parameter("cloud_light", lerpf(0.22, 1.05, day) * (1.0 - 0.6 * gloam) * (1.0 - 0.14 * sand))
 	env.ambient_light_color = amb
 	env.ambient_light_energy = lerpf(0.50, 0.86, day) * lerpf(1.0, 0.82, grey) + flash() * 0.8
+	if rays:
+		var sl := sun.light_color.srgb_to_linear() * sun.light_energy
+		var am := amb.srgb_to_linear() * env.ambient_light_energy
+		rays.look = {"sun": l, "sunlight": sl, "ambient": am, "low": low, "wet": wet, "clouds": clouds.area, "cloud_tex": clouds.shade.texture_rd_rid}
+		if rays.took.get("frames", 0) > 0 and not rays.shown:  # there is something to show
+			rays.shown = true
+			RenderingServer.global_shader_parameter_set("ray_light", rays.light)
+			RenderingServer.global_shader_parameter_set("ray_sun", rays.sun)
+			RenderingServer.global_shader_parameter_set("ray_mirror", rays.mirror)
+			RenderingServer.global_shader_parameter_set("rays_on", 1.0)
 	env.fog_light_color = haze  # blue long before it is white, so ranges stand in layers
 	env.fog_light_energy = 1.0
 	env.fog_sun_scatter = 0.12 * day

@@ -24,6 +24,7 @@ var per_frame := 2
 var sky: ShaderMaterial
 var shade_at := Vector2.ZERO
 var shade_time := 0.0
+var area := Vector4.ZERO
 var clock := 0.0
 # owned by the render thread
 var _ids := {}
@@ -86,7 +87,8 @@ func shade_scene(ox: float, oz: float, now: float, strength: float) -> void:
 		return
 	var w := Weather.WIND * (now - shade_time)
 	RenderingServer.global_shader_parameter_set("cloud_shade", shade)
-	RenderingServer.global_shader_parameter_set("cloud_area", Vector4(shade_at.x + w.x - ox, shade_at.y + w.y - oz, 1.0 / SHADE, strength))
+	area = Vector4(shade_at.x + w.x - ox, shade_at.y + w.y - oz, 1.0 / SHADE, strength)
+	RenderingServer.global_shader_parameter_set("cloud_area", area)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and on:

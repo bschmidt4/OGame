@@ -61,6 +61,10 @@ void fragment() {
 	float fres = min(0.03 + 0.97 * pow(1.0 - clamp(dot(n, view), 0.0, 1.0), 5.0), 0.72) * (1.0 - drop);
 	vec3 r = reflect(-view, n);
 	vec3 sky = mix(horizon, zenith, 1.0 - pow(1.0 - clamp(r.y, 0.0, 1.0), 3.0));
+	if (rays_on > 0.5) {
+		vec4 seen = textureLod(ray_mirror, SCREEN_UV + n.xz * vec2(0.05, 0.10) / (1.0 + dist * 0.02), 0.0);
+		sky = sky * (1.0 - seen.a) + seen.rgb;
+	}
 
 	// foam: laced along the banks, torn over rapids, whole on a fall
 	float lace = mix(texture(paint, u0 / 8.0).r, texture(paint, u1 / 8.0).r, k) * 0.55 + mix(texture(paint, u0 / 2.0).r, texture(paint, u1 / 2.0).r, k) * 0.45;

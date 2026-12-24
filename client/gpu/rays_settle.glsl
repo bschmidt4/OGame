@@ -68,6 +68,6 @@ void main() {
 		s.x = mix(os.x, s.x, max(1.0 / frames, 0.05));
 		block = mix(os.y, block, blocks > 0.0 ? 0.15 : 0.02);
 	}
-	imageStore(new_light, q, l);
-	imageStore(new_sun, q, vec4(s.x, block, dist, frames));
+	imageStore(new_light, q, sane(l));
+	imageStore(new_sun, q, sane(vec4(s.x, block, dist, frames)));
 }

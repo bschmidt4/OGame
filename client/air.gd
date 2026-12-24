@@ -2,6 +2,7 @@ class_name Air
 extends Node3D
 ## What drifts past: pollen over meadows, snow, blown sand, embers, fireflies, and low mist.
 
+const FLY := 2.4  ## how bright a firefly is; past about 3 glow makes a lamp of it
 var settled := false
 var kinds := {}
 
@@ -10,8 +11,8 @@ func _ready() -> void:
 	_add("pollen", 34, 7.0, 0.035, 0.35, Vector3(0.1, 0.04, 0), Vector3(16, 4, 16), Color(1.0, 0.98, 0.75), 1.3)
 	_add("snow", 220, 6.0, 0.05, 0.5, Vector3(0.5, -1.3, 0.2), Vector3(18, 9, 18), Color(0.95, 0.97, 1.0), 1.0)
 	_add("sand", 90, 2.2, 0.035, 6.0, Vector3(3.0, -0.1, 1.5), Vector3(20, 2.5, 20), Color(1.0, 0.88, 0.62), 0.9)
-	_add("ember", 90, 5.0, 0.055, 0.9, Vector3(0.4, 0.55, 0.2), Vector3(22, 6, 22), Color(1.0, 0.50, 0.10), 5.0)
-	_add("firefly", 60, 6.0, 0.06, 0.4, Vector3(0, 0.05, 0), Vector3(18, 3, 18), Color(0.35, 0.95, 1.0), 4.0)
+	_add("ember", 90, 5.0, 0.055, 0.9, Vector3(0.4, 0.55, 0.2), Vector3(22, 6, 22), Color(1.0, 0.50, 0.10), 2.8)
+	_add("firefly", 60, 6.0, 0.06, 0.4, Vector3(0, 0.05, 0), Vector3(18, 3, 18), Color(0.35, 0.95, 1.0), FLY)
 	_add("petal", 80, 9.0, 0.075, 0.8, Vector3(0.7, -0.75, 0.3), Vector3(20, 7, 20), Color(1.0, 0.80, 0.88), 1.0)
 	_add("mist", 16, 16.0, 26.0, 0.6, Vector3(0.05, 0, 0.02), Vector3(75, 2, 75), Color.WHITE, 1.0)
 
@@ -263,7 +264,8 @@ func update(at: Vector3, lands: Array, snow: float, t: float, haze: Color) -> vo
 		var p: CPUParticles3D = kinds[n][0]
 		p.emitting = amount[n] > 0.12
 		p.visible = p.emitting
-	kinds.firefly[1].albedo_color = Color(0.35, 0.95, 1.0).lerp(Color(0.85, 1.0, 0.30), clampf(lands[3] - lands[2], 0.0, 1.0)) * 4.0
+	var fly := Color(0.35, 0.95, 1.0).lerp(Color(0.85, 1.0, 0.30), clampf(lands[3] - lands[2], 0.0, 1.0))
+	kinds.firefly[1].albedo_color = Color(fly.r * FLY, fly.g * FLY, fly.b * FLY)  # never the alpha
 	var m: StandardMaterial3D = kinds.mist[1]
 	m.albedo_color = Color(haze.lightened(0.35), 0.42 * amount.mist)
 	kinds.sand[1].albedo_color.a = 0.5

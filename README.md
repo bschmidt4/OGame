@@ -166,6 +166,17 @@ across borders, through crafting and building, a raid on a locked house, a serve
 It also plays the real client's movement headless and walks a player through an abbey and a
 painted door. `tests/shots.gd` takes screenshots of the running game.
 
+Two more need a display. Run the first after changing any shader: it looks for pixels that are not a
+sane amount of light, which glow would turn into white balls.
+
+```bash
+godot --path . --resolution 480x270 -s tests/edges.gd
+```
+
+```bash
+godot --path . --resolution 640x360 -s tests/rays.gd
+```
+
 ## Known limits
 
 - Region servers all run on the coordinator's machine for now. `_ensure()` in

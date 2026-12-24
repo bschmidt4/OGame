@@ -28,11 +28,12 @@ float bed(vec2 uv, mat4 inv) {
 }
 
 void fragment() {
+	vec4 tone_in = kept(COLOR);
 	sun_gets_in = through_clouds((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	float dist = length(VERTEX);
-	vec2 flow = COLOR.rg * 2.0 - 1.0;
-	float churn = COLOR.b;
-	vec3 lie = normalize(wnrm);
+	vec2 flow = tone_in.rg * 2.0 - 1.0;
+	float churn = tone_in.b;
+	vec3 lie = facing_of(wnrm);
 	float drop = smoothstep(0.12, 0.55, 1.0 - lie.y);
 	float speed = 1.1 + 2.6 * churn;
 
@@ -45,15 +46,15 @@ void fragment() {
 	vec2 a = mix(texture(swell_n, u0 / 16.0).rg, texture(swell_n, u1 / 16.0).rg, k);
 	vec2 b = mix(texture(swell_n, u0 / 4.0).rg, texture(swell_n, u1 / 4.0).rg, k);
 	vec2 tilt = (a - 0.5) * 0.8 + (b - 0.5) * (0.5 + 1.2 * churn) * (1.0 - smoothstep(12.0, 80.0, dist));
-	vec3 n = normalize(lie + vec3(-tilt.x * 0.55, 0.0, -tilt.y * 0.55));
-	vec3 view = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+	vec3 n = facing_of(lie + vec3(-tilt.x * 0.55, 0.0, -tilt.y * 0.55));
+	vec3 view = facing_of((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 
 	float thick = max(bed(SCREEN_UV, INV_PROJECTION_MATRIX) + VERTEX.z, 0.0);
 	vec2 bent = SCREEN_UV + n.xz * 0.05 * clamp(thick * 0.4, 0.0, 1.0);
 	float thick2 = bed(bent, INV_PROJECTION_MATRIX) + VERTEX.z;
 	if (thick2 < 0.0) { bent = SCREEN_UV; thick2 = thick; }
 	vec3 under = textureLod(screen_tex, bent, 0.0).rgb;
-	float cold = COLOR.a;
+	float cold = tone_in.a;
 	vec3 body = mix(shallow.rgb, deep.rgb, 1.0 - exp(-thick2 * 0.30));
 	body = mix(body, body * vec3(0.75, 0.95, 1.35) + vec3(0.02, 0.05, 0.10), cold);
 	float murk = 1.0 - exp(-thick2 * 0.42);
@@ -82,7 +83,7 @@ void fragment() {
 
 	ALBEDO = mix(body, foam, white) * solid * (1.0 - fres * (1.0 - white));
 	EMISSION = under * (1.0 - solid) * (1.0 - fres) + sky * fres * (1.0 - white);
-	NORMAL = normalize((VIEW_MATRIX * vec4(mix(n, vec3(0.0, 1.0, 0.0), drop * 0.5), 0.0)).xyz);
+	NORMAL = facing_of((VIEW_MATRIX * vec4(mix(n, vec3(0.0, 1.0, 0.0), drop * 0.5), 0.0)).xyz);
 	ROUGHNESS = 1.0;
 	ALPHA = 1.0;
 }
@@ -91,5 +92,5 @@ void light() {
 	float sunny = ATTENUATION * (LIGHT_IS_DIRECTIONAL ? sun_gets_in : 1.0);
 	float d = 0.45 + 0.55 * clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
 	DIFFUSE_LIGHT += d * sunny * LIGHT_COLOR / PI;
-	SPECULAR_LIGHT += pow(max(dot(NORMAL, normalize(LIGHT + VIEW)), 0.0), 220.0) * 3.5 * sunny * LIGHT_COLOR;
+	SPECULAR_LIGHT += pow(max(dot(NORMAL, facing_of(LIGHT + VIEW)), 0.0), 220.0) * 3.5 * sunny * LIGHT_COLOR;
 }

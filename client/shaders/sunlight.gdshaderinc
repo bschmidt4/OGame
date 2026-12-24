@@ -17,3 +17,9 @@ float through_clouds(vec3 world) {
 	float inside = 1.0 - smoothstep(0.42, 0.5, max(e.x, e.y));
 	return mix(1.0, textureLod(cloud_shade, uv + 0.5, 0.0).r, inside * cloud_area.w);
 }
+
+// With anti-aliasing, a pixel that only grazes a triangle reads its values from past the edge: colours
+// below zero (a NaN once raised to a power, which glow turns into a white ball) or far above one.
+// Anything handed over from the corners goes through these. tests/edges.gd checks every shader.
+vec4 kept(vec4 c) { return clamp(c, vec4(0.0), vec4(2.0, 2.0, 2.0, 1.0)); } // snow on trees reaches 1.9
+vec3 facing_of(vec3 v) { return v / max(length(v), 0.0001); }

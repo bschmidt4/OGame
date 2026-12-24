@@ -24,6 +24,7 @@ float bed(vec2 uv, mat4 inv) {
 }
 
 void fragment() {
+	vec4 tone_in = kept(COLOR);
 	sun_gets_in = through_clouds((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	float dist = length(VERTEX);
 	vec2 a = texture(swell_n, wpos.xz / 32.0 + TIME * vec2(0.011, 0.007)).rg;
@@ -31,8 +32,8 @@ void fragment() {
 	vec2 c = texture(swell_n, wpos.xz / 128.0 + TIME * vec2(-0.003, 0.004)).rg;
 	vec2 tilt = (a - 0.5) * 0.9 + (b - 0.5) * 0.7 * (1.0 - smoothstep(10.0, 90.0, dist)) + (c - 0.5) * 0.9;
 	tilt *= 1.0 - 0.72 * bog;
-	vec3 n = normalize(vec3(-tilt.x * 0.55, 1.0, -tilt.y * 0.55));
-	vec3 view = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+	vec3 n = facing_of(vec3(-tilt.x * 0.55, 1.0, -tilt.y * 0.55));
+	vec3 view = facing_of((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 
 	float thick = max(bed(SCREEN_UV, INV_PROJECTION_MATRIX) + VERTEX.z, 0.0);
 	vec2 bent = SCREEN_UV + n.xz * 0.05 * clamp(thick * 0.4, 0.0, 1.0);
@@ -58,7 +59,7 @@ void fragment() {
 
 	ALBEDO = mix(body, vec3(0.92, 0.96, 0.96), shore * 0.9) * mix(murk, 1.0, shore) * (1.0 - fres * (1.0 - shore));
 	EMISSION = under * (1.0 - murk) * (1.0 - fres) * (1.0 - shore) + sky * fres * (1.0 - shore);
-	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	NORMAL = facing_of((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ROUGHNESS = 1.0;
 	ALPHA = 1.0;
 }
@@ -67,5 +68,5 @@ void light() {
 	float sunny = ATTENUATION * (LIGHT_IS_DIRECTIONAL ? sun_gets_in : 1.0);
 	float d = 0.45 + 0.55 * clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
 	DIFFUSE_LIGHT += d * sunny * LIGHT_COLOR / PI;
-	SPECULAR_LIGHT += pow(max(dot(NORMAL, normalize(LIGHT + VIEW)), 0.0), 320.0) * 5.0 * sunny * LIGHT_COLOR;
+	SPECULAR_LIGHT += pow(max(dot(NORMAL, facing_of(LIGHT + VIEW)), 0.0), 320.0) * 5.0 * sunny * LIGHT_COLOR;
 }

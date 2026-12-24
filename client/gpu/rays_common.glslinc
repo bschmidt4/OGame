@@ -14,6 +14,11 @@ layout(set = 0, binding = 0, std140) uniform Frame {
 	vec4 sea;            // x: height of the sea; y: pixels per radian at half size
 } f;
 
+// A direction, even from a normal that averaged out to nothing. And no NaN may enter a picture that is
+// carried on from frame to frame: it would never leave.
+vec3 toward(vec3 v) { float l = length(v); return l > 1e-5 ? v / l : vec3(0.0, 1.0, 0.0); }
+vec4 sane(vec4 c) { return any(isnan(c)) || any(isinf(c)) ? vec4(0.0) : clamp(c, vec4(-60000.0), vec4(60000.0)); }
+
 vec3 place(vec2 uv, float depth) {
 	vec4 p = f.world_from_clip * vec4(uv * 2.0 - 1.0, depth, 1.0);
 	return p.xyz / p.w;

@@ -23,10 +23,11 @@ void vertex() {
 }
 
 void fragment() {
+	vec4 tone_in = kept(COLOR);
 	sun_gets_in = through_clouds((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	vec4 traced = rays_on > 0.5 ? textureLod(ray_sun, SCREEN_UV, 0.0) : vec4(1.0);
 	sun_gets_in *= traced.r;
-	vec3 c = lin(COLOR.rgb);
+	vec3 c = lin(tone_in.rgb);
 	if (UV.x >= 0.0) {
 		vec4 t = texture(tex, UV);
 		// mipmaps wash alpha out; put it back so far trees keep their leaves
@@ -43,9 +44,9 @@ void fragment() {
 	}
 	ALBEDO = c;
 	EMISSION = c * glow;
-	NORMAL = normalize(vnrm);
+	NORMAL = facing_of(vnrm);
 	ROUGHNESS = 1.0;
-	AO = COLOR.a;
+	AO = tone_in.a;
 	AO_LIGHT_AFFECT = 0.75;
 	if (rays_on > 0.5) {
 		AO *= traced.g;

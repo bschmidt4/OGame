@@ -73,7 +73,7 @@ vec3 face_of(Hit h) {
 	vec3 a = vec3(v.v[c.x * 3u], v.v[c.x * 3u + 1u], v.v[c.x * 3u + 2u]);
 	vec3 b = vec3(v.v[c.y * 3u], v.v[c.y * 3u + 1u], v.v[c.y * 3u + 2u]);
 	vec3 e = vec3(v.v[c.z * 3u], v.v[c.z * 3u + 1u], v.v[c.z * 3u + 2u]);
-	return normalize(mat3(h.to_world) * cross(e - a, b - a));
+	return toward(mat3(h.to_world) * cross(e - a, b - a));
 }
 
 float cloud(vec3 p) {
@@ -144,7 +144,7 @@ void main() {
 	}
 	float ts = ray.y < -0.0005 ? (f.sea.x - f.eye.y) / ray.y : 1e9;
 	if (ts > 0.0 && ts < dist && ts < 1500.0 && ts < wt) { wt = ts; wn = vec3(0.0, 1.0, 0.0); }
-	vec3 n = normalize(mat3(pc.normals) * (texelFetch(normal_tex, at, 0).xyz * 2.0 - 1.0));
+	vec3 n = toward(mat3(pc.normals) * (texelFetch(normal_tex, at, 0).xyz * 2.0 - 1.0));
 	bool pool = wt > 1e8 && !empty && f.low.w > 0.1 && n.y > 0.985 && dist < 60.0; // rain lying on the ground
 	if (pool) { wt = dist; wn = vec3(0.0, 1.0, 0.0); }
 	if (wt < 1e8 && wn.y > 0.6) {
@@ -156,7 +156,7 @@ void main() {
 			mirror = vec4(mix(c, f.low.rgb, 1.0 - exp(-(h.t + wt) / 1500.0)), 1.0);
 		}
 	}
-	imageStore(out_mirror, q, mirror);
+	imageStore(out_mirror, q, sane(mirror));
 
 	if (empty) {
 		imageStore(out_light, q, vec4(0.0, 0.0, 0.0, 1.0));
@@ -187,7 +187,7 @@ void main() {
 		back = min(shade(o, out_, h), vec3(3.0)) * smoothstep(60.0, 30.0, h.t);
 	}
 	float fade = smoothstep(400.0, 250.0, dist);
-	imageStore(out_light, q, vec4(back * fade, mix(1.0, open, fade)));
+	imageStore(out_light, q, sane(vec4(back * fade, mix(1.0, open, fade))));
 	imageStore(out_sun, q, vec4(lit, block, 0.0, 0.0));
 	imageStore(out_shape, q, vec4(n, dist));
 }

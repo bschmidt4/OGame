@@ -241,9 +241,12 @@ func _site(type: String) -> Array:
 
 func _shoot(n: String, p: Array, out: String) -> void:
 	RenderingServer.render_loop_enabled = false  # no point drawing while it loads
+	var calm := 0
 	for i in 9000:
 		view.update(p[0], p[1], 0.3)
-		if i > 3 and view.jobs.is_empty() and view.grass_jobs.is_empty() and view.done.is_empty(): break
+		# work is planned in batches, so one quiet moment does not mean everything is here
+		calm = calm + 1 if view.jobs.is_empty() and view.grass_jobs.is_empty() and view.done.is_empty() else 0
+		if calm > 5: break
 		OS.delay_msec(2)
 		await process_frame
 	RenderingServer.render_loop_enabled = true
@@ -275,6 +278,26 @@ func _shoot(n: String, p: Array, out: String) -> void:
 	for i in 5 if day.rays == null else int(Args.one(Args.parse(), "settle", "20")): await process_frame
 	if day.rays: day.update(t, smoothstep(-0.2, -0.6, c.x), WorldGen.sandy(c), WorldGen.ashen(c), WorldGen.gloaming(c), WorldGen.fenny(c), WorldGen.blooming(c)); print("rays ", day.rays.took)
 	for i in 3: await process_frame
+	if Args.parse().has("probe"):  # any pixel that is not a sane amount of light?
+		var probe := Probe.new()
+		var made: bool = day.we.compositor == null
+		if made: day.we.compositor = Compositor.new()
+		var fx: Array[CompositorEffect] = day.we.compositor.compositor_effects.duplicate()
+		var more := fx.duplicate()
+		more.append(probe)
+		day.we.compositor.compositor_effects = more
+		var turns := int(Args.one(Args.parse(), "probe", "4"))
+		for i in turns:  # look around a little: edges fall differently every time
+			cam.rotation.y = p[2] + i * TAU / turns
+			who.rotation.y += 0.4
+			for k in 2: await process_frame
+		for i in 3: await process_frame  # the counts come back a little later
+		await RenderingServer.frame_post_draw
+		cam.rotation.y = p[2]
+		day.we.compositor.compositor_effects = fx
+		if made: day.we.compositor = null
+		print("probe %s: %d bad pixels in %d frames, brightest %.1f %s" % [n, probe.count, probe.frames, probe.peak, probe.spots])
+		for k in 2: await process_frame
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png("%s/%s.png" % [out, n])
 	if day.rays and Args.parse().has("peel"):  # the traced pictures on their own

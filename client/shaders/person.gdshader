@@ -37,10 +37,11 @@ void vertex() {
 float disc(vec2 p, float r, float soft) { return 1.0 - smoothstep(r - soft, r + soft, length(p)); }
 
 void fragment() {
+	vec4 tone_in = kept(COLOR);
 	sun_gets_in = through_clouds((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	vec4 traced = rays_on > 0.5 ? textureLod(ray_sun, SCREEN_UV, 0.0) : vec4(1.0);
 	sun_gets_in *= traced.r;
-	float ao = COLOR.a;
+	float ao = tone_in.a;
 	vec3 c;
 	warmth = 0.0;
 	gloss = 0.0;
@@ -48,7 +49,7 @@ void fragment() {
 	float px = length(fwidth(bp)) * 0.7;
 	if (part == 0) {
 		vec3 skin = tone.rgb;
-		float flush = COLOR.r;
+		float flush = tone_in.r;
 		float mott = texture(paint, bp.xy * 1.7 + bp.z).r - 0.5;
 		c = skin * (1.0 + mott * 0.10);
 		c = mix(c, skin * vec3(1.05, 0.62, 0.52), flush * 0.42);
@@ -147,7 +148,7 @@ void fragment() {
 		c = tone.rgb * (0.62 + 0.55 * strand + 0.30 * fine) * mix(0.72, 1.12, smoothstep(1.52, 1.76, bp.y));
 		gloss = mix(0.16, 0.035, smoothstep(0.0018, 0.0060, px));
 	} else {
-		c = lin(COLOR.rgb) * (kind > 2.5 && kind < 3.5 ? vec3(1.0) : tone.rgb);
+		c = lin(tone_in.rgb) * (kind > 2.5 && kind < 3.5 ? vec3(1.0) : tone.rgb);
 		float near = 1.0 - smoothstep(0.0012, 0.0045, px);
 		float worn = texture(paint, bp.xy * 1.3 + bp.zy * 0.7).r;
 		if (kind < 1.5) { // linen: a visible weave and soft stains
@@ -167,7 +168,7 @@ void fragment() {
 			float dint = texture(paint, bp.xy * 6.0 + bp.z * 4.0).r;
 			c *= 0.72 + 0.35 * worn;
 			c = mix(c * vec3(0.62, 0.50, 0.40), c, smoothstep(0.35, 0.75, ao + (dint - 0.5) * 0.7));
-			NORMAL = normalize(NORMAL + (dint - 0.5) * 0.28 * near * vec3(1.0, 0.7, 0.0));
+			NORMAL = facing_of(NORMAL + (dint - 0.5) * 0.28 * near * vec3(1.0, 0.7, 0.0));
 			gloss = 1.5;
 			power = 46.0;
 		} else {
@@ -198,11 +199,11 @@ void light() {
 	glow += warmth * vec3(0.15, 0.045, 0.025) * smoothstep(-0.16, 0.04, nl) * (1.0 - smoothstep(0.04, 0.22, nl));
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.2) * smoothstep(-0.05, 0.35, nl) * 0.55;
 	DIFFUSE_LIGHT += (glow + rim) * sunny * LIGHT_COLOR / PI;
-	vec3 h = normalize(LIGHT + VIEW);
+	vec3 h = facing_of(LIGHT + VIEW);
 	float s;
 	if (part == 1) { // hair shines in a band across the strands
-		vec3 up = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-		vec3 strand = normalize(up - NORMAL * dot(up, NORMAL) * 0.98);
+		vec3 up = facing_of((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+		vec3 strand = facing_of(up - NORMAL * dot(up, NORMAL) * 0.98);
 		float th = dot(strand, h);
 		s = pow(clamp(1.0 - th * th, 0.0001, 1.0), 70.0) * smoothstep(0.0, 0.5, nl);
 	} else {

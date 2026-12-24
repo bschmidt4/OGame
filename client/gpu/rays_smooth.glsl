@@ -44,7 +44,7 @@ void main() {
 	float depth = texelFetch(depth_tex, q, 0).r;
 	if (depth <= 0.0) { imageStore(out_light, q, vec4(0.0)); imageStore(out_sun, q, vec4(1.0)); return; }
 	float dist = distance(place((vec2(q) + 0.5) / f.view.xy, depth), f.eye.xyz);
-	vec3 n = normalize(mat3(pc.normals) * (texelFetch(normal_tex, q, 0).xyz * 2.0 - 1.0));
+	vec3 n = toward(mat3(pc.normals) * (texelFetch(normal_tex, q, 0).xyz * 2.0 - 1.0));
 	vec2 u = vec2(q) * 0.5;
 	ivec2 base = ivec2(floor(u));
 	vec2 fr = u - vec2(base);

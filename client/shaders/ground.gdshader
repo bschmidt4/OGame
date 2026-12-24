@@ -26,21 +26,22 @@ void vertex() {
 }
 
 void fragment() {
+	vec4 tone_in = kept(COLOR);
 	sun_gets_in = through_clouds((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	vec4 traced = rays_on > 0.5 ? textureLod(ray_sun, SCREEN_UV, 0.0) : vec4(1.0);
 	sun_gets_in *= traced.r;
-	vec3 n = normalize(wnrm);
+	vec3 n = facing_of(wnrm);
 	float dist = length(VERTEX);
 	float near = 1.0 - smoothstep(25.0, 140.0, dist);
 	float p1 = texture(paint, wpos.xz / 128.0).r;
 	float p2 = texture(paint, wpos.xz / 16.0).r;
 	float p3 = texture(paint, wpos.xz / 2.0).r;
 
-	vec3 turf = lin(COLOR.rgb);
+	vec3 turf = lin(tone_in.rgb);
 	turf = mix(turf * vec3(0.80, 0.90, 0.90), turf * vec3(1.18, 1.08, 0.82), smoothstep(0.36, 0.62, p1 * 0.7 + p2 * 0.3));
 	turf *= 1.0 + (p2 - 0.5) * 0.45 + (p3 - 0.5) * 0.55 * near;
 
-	float kind = COLOR.a;
+	float kind = tone_in.a;
 	float ash = 1.0 - smoothstep(0.0, 0.24, abs(kind - 0.75));
 	float sand = smoothstep(0.80, 0.98, kind);
 
@@ -84,7 +85,7 @@ void fragment() {
 	vec2 g2 = (r2.rg - 0.5) * 2.0 * close;
 	vec2 gs = g0 * mix(1.3, 1.7, far) + g1 * mix(1.3, 0.5, far) + g2 * 0.5;
 	vec3 bump = vec3(0.0, -gs.y, gs.x) * b.x + vec3(gs.x, 0.0, gs.y) * b.y + vec3(gs.x, -gs.y, 0.0) * b.z;
-	vec3 cut = normalize(n + bump * mix(1.0, 0.7, far));
+	vec3 cut = facing_of(n + bump * mix(1.0, 0.7, far));
 
 	// moss and lichen hang down grey faces from the turf above
 	float damp = smoothstep(0.50, 0.66, p1 * 0.4 + p2 * 0.3 + (1.0 - h) * 0.3) * (1.0 - smoothstep(0.10, 0.24, abs(kind - 0.42)));
@@ -102,7 +103,7 @@ void fragment() {
 	float rip = sand * (1.0 - stone) * (1.0 - smoothstep(14.0, 70.0, dist)) * smoothstep(0.30, 0.55, p1 * 0.5 + slow * 0.5) * smoothstep(0.80, 0.93, n.y);
 	turf *= 1.0 + rip * (crest * 0.17 - 0.06);
 	// snow lies in long wind-packed drifts, blue in their lee
-	float snow = smoothstep(0.74, 0.90, COLOR.b) * (1.0 - stone);
+	float snow = smoothstep(0.74, 0.90, tone_in.b) * (1.0 - stone);
 	vec2 drift = vec2(textureLod(paint, (wpos.xz + vec2(1.0, 0.0)) / 32.0, 2.0).r - textureLod(paint, (wpos.xz - vec2(1.0, 0.0)) / 32.0, 2.0).r, textureLod(paint, (wpos.xz + vec2(0.0, 1.0)) / 32.0, 2.0).r - textureLod(paint, (wpos.xz - vec2(0.0, 1.0)) / 32.0, 2.0).r);
 	turf = mix(turf, mix(vec3(0.50, 0.62, 0.90), vec3(0.93, 0.95, 1.0), smoothstep(0.34, 0.58, p2 * 0.5 + p1 * 0.5 + drift.x * 0.6)), snow * 0.65);
 	ALBEDO = mix(turf, rock, stone);
@@ -114,7 +115,7 @@ void fragment() {
 	// firelight on ground close to the melt
 	EMISSION = vec3(1.0, 0.22, 0.02) * ash * smoothstep(37.0, 29.5, wpos.y) * (0.10 + 0.35 * smoothstep(0.55, 0.3, h));
 	if (soak > 0.0) { // a wet sheen, and the sky in the pools
-		vec3 back = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+		vec3 back = facing_of((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 		float ring = pool > 0.0 ? sin(TIME * 9.0 + p3 * 40.0) * 0.03 : 0.0;
 		float fres = pow(1.0 - clamp(back.y + ring, 0.0, 1.0), 4.0);
 		float shine = max(pool * (0.10 + 0.75 * fres), soak * 0.22 * fres);
@@ -124,14 +125,14 @@ void fragment() {
 	}
 	ROUGHNESS = 1.0;
 
-	n = normalize(mix(n, cut, stone * (1.0 - pool)) + vec3(0.21, 0.0, 0.98) * cos(wave * 6.28318) * rip * 0.5 - vec3(drift.x, 0.0, drift.y) * snow * 1.6 * (1.0 - smoothstep(60.0, 220.0, dist)));
+	n = facing_of(mix(n, cut, stone * (1.0 - pool)) + vec3(0.21, 0.0, 0.98) * cos(wave * 6.28318) * rip * 0.5 - vec3(drift.x, 0.0, drift.y) * snow * 1.6 * (1.0 - smoothstep(60.0, 220.0, dist)));
 	lit_n = n;
 	sandy = sand * (1.0 - stone);
 	snowy = snow;
 	vec2 g = floor(wpos.xz * 90.0);
 	grain = fract(sin(dot(mod(g, 4096.0), vec2(12.9898, 78.233))) * 43758.5453) * (1.0 - smoothstep(6.0, 26.0, dist));
 	pooled = pool;
-	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	NORMAL = facing_of((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	AO = mix(1.0, 0.40 + 0.60 * smoothstep(0.15, 0.60, h), stone);
 	AO_LIGHT_AFFECT = 0.35;
 	if (rays_on > 0.5) {
@@ -149,19 +150,19 @@ void light() {
 		// then add the liquid sheen and stray glints of sun-struck grains
 		vec3 l = (INV_VIEW_MATRIX * vec4(LIGHT, 0.0)).xyz;
 		vec3 v = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
-		float contrast = clamp(3.2 * dot(normalize(lit_n * vec3(1.0, 0.42, 1.0)), l) - 0.35, 0.0, 1.0);
+		float contrast = clamp(3.2 * dot(facing_of(lit_n * vec3(1.0, 0.42, 1.0)), l) - 0.35, 0.0, 1.0);
 		d = mix(d, contrast * 0.92, sandy);
 		float rim = pow(1.0 - clamp(dot(lit_n, v), 0.0, 1.0), 5.0) * 0.35;
-		float ocean = pow(max(dot(lit_n, normalize(v + l)), 0.0), 26.0) * 0.30;
-		vec3 spark = normalize(vec3(grain, fract(grain * 57.0), fract(grain * 311.0)) * 2.0 - 1.0);
-		float glint = step(0.988, max(dot(reflect(-l, normalize(lit_n + spark * 0.7)), v), 0.0)) * step(0.55, grain) * 1.6;
+		float ocean = pow(max(dot(lit_n, facing_of(v + l)), 0.0), 26.0) * 0.30;
+		vec3 spark = facing_of(vec3(grain, fract(grain * 57.0), fract(grain * 311.0)) * 2.0 - 1.0);
+		float glint = step(0.988, max(dot(reflect(-l, facing_of(lit_n + spark * 0.7)), v), 0.0)) * step(0.55, grain) * 1.6;
 		SPECULAR_LIGHT += max(rim, ocean) * sandy * nl * vec3(1.0, 0.86, 0.62) * sunny * LIGHT_COLOR * 0.35 + glint * sandy * sunny * LIGHT_COLOR * 0.4;
 	}
 	if (snowy > 0.01) { // stray crystals catch the sun
 		vec3 l = (INV_VIEW_MATRIX * vec4(LIGHT, 0.0)).xyz;
 		vec3 v = (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz;
-		vec3 spark = normalize(vec3(grain, fract(grain * 57.0), fract(grain * 311.0)) * 2.0 - 1.0);
-		SPECULAR_LIGHT += step(0.985, max(dot(reflect(-l, normalize(lit_n + spark * 0.8)), v), 0.0)) * step(0.6, grain) * snowy * 1.3 * sunny * LIGHT_COLOR;
+		vec3 spark = facing_of(vec3(grain, fract(grain * 57.0), fract(grain * 311.0)) * 2.0 - 1.0);
+		SPECULAR_LIGHT += step(0.985, max(dot(reflect(-l, facing_of(lit_n + spark * 0.8)), v), 0.0)) * step(0.6, grain) * snowy * 1.3 * sunny * LIGHT_COLOR;
 	}
 	DIFFUSE_LIGHT += d * sunny * LIGHT_COLOR / PI;
 }

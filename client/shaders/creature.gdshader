@@ -25,11 +25,12 @@ void vertex() {
 }
 
 void fragment() {
+	vec4 tone_in = kept(COLOR);
 	sun_gets_in = through_clouds((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	vec4 traced = rays_on > 0.5 ? textureLod(ray_sun, SCREEN_UV, 0.0) : vec4(1.0);
 	sun_gets_in *= traced.r;
-	float ao = COLOR.a;
-	vec3 c = lin(COLOR.rgb);
+	float ao = tone_in.a;
+	vec3 c = lin(tone_in.rgb);
 	gloss = 0.0;
 	power = 26.0;
 	float px = length(fwidth(bp)) * 0.7;
@@ -72,7 +73,7 @@ void fragment() {
 		c = mix(c, vec3(0.03, 0.022, 0.02), smoothstep(0.80, 0.90, r));
 		float glint = 1.0 - smoothstep(0.15, 0.22, length(UV - vec2(0.24, 0.30)));
 		c += glint * 0.95;
-		EMISSION = lin(COLOR.rgb) * fury * 1.6 * (1.0 - smoothstep(0.70, 0.85, r)) * smoothstep(0.28, 0.36, r);
+		EMISSION = lin(tone_in.rgb) * fury * 1.6 * (1.0 - smoothstep(0.70, 0.85, r)) * smoothstep(0.28, 0.36, r);
 	} else if (kind < 5.5) { // cloth, leather, wood
 		float weave = sin(bp.x * 900.0) * sin(bp.y * 900.0 + bp.z * 300.0);
 		c *= 0.68 + 0.55 * worn + weave * 0.10 * (1.0 - smoothstep(0.0006, 0.0016, px));
@@ -81,7 +82,7 @@ void fragment() {
 		float crack = 1.0 - smoothstep(0.0, 0.035, abs(texture(paint, bp.zy * 0.45 + bp.x * 0.35).r - 0.5));
 		c *= (0.80 + 0.35 * worn + (chip - 0.5) * 0.30) * (1.0 - crack * 0.40);
 		c = mix(c, vec3(0.30, 0.32, 0.17), smoothstep(0.66, 0.74, chip) * 0.35);
-		NORMAL = normalize(NORMAL + (chip - 0.5) * 0.18 * vec3(1.0, 0.7, 0.0));
+		NORMAL = facing_of(NORMAL + (chip - 0.5) * 0.18 * vec3(1.0, 0.7, 0.0));
 	} else { // light, breathing; it reddens before a blow
 		float beat = 0.82 + 0.18 * sin(TIME * 2.2 + bp.y * 3.0);
 		vec3 g = mix(c, vec3(1.0, 0.16, 0.05), clamp(fury, 0.0, 1.0));
@@ -112,6 +113,6 @@ void light() {
 	float soft = kind < 1.5 ? 2.4 : 3.2;
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), soft) * smoothstep(-0.10, 0.35, nl) * (kind < 1.5 ? 0.75 : 0.45);
 	DIFFUSE_LIGHT += (lit + rim) * sunny * LIGHT_COLOR / PI;
-	vec3 h = normalize(LIGHT + VIEW);
+	vec3 h = facing_of(LIGHT + VIEW);
 	SPECULAR_LIGHT += pow(max(dot(NORMAL, h), 0.0), power) * gloss * sunny * LIGHT_COLOR * 0.5;
 }

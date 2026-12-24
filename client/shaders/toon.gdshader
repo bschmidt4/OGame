@@ -34,26 +34,28 @@ void vertex() {
 }
 
 void fragment() {
+	vec4 tone_in = kept(COLOR);
+	vec3 wn = facing_of(wnrm);
 	sun_gets_in = through_clouds((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	vec4 traced = rays_on > 0.5 ? textureLod(ray_sun, SCREEN_UV, 0.0) : vec4(1.0);
 	sun_gets_in *= traced.r;
-	vec3 c = lin(COLOR.rgb) * tint.rgb;
+	vec3 c = lin(tone_in.rgb) * tint.rgb;
 	float grown = 0.0;
 	if (paint_amount > 0.0) {
-		vec3 b = pow(abs(wnrm), vec3(4.0));
+		vec3 b = pow(abs(wn), vec3(4.0));
 		b /= b.x + b.y + b.z;
 		vec3 p = wpos * paint_stretch * paint_scale;
 		float n = texture(paint, p.zy).r * b.x + texture(paint, p.xz).r * b.y + texture(paint, p.xy).r * b.z;
 		float m = texture(paint, p.zy * 4.0).r * b.x + texture(paint, p.xz * 4.0).r * b.y + texture(paint, p.xy * 4.0).r * b.z;
 		c *= 1.0 + ((n - 0.5) * 1.3 + (m - 0.5) * 0.7) * paint_amount;
-		grown = smoothstep(0.52, 0.72, n * 0.55 + m * 0.35 + wnrm.y * 0.28 - max(wpos.y, 0.0) * 0.012) * moss;
+		grown = smoothstep(0.52, 0.72, n * 0.55 + m * 0.35 + wn.y * 0.28 - max(wpos.y, 0.0) * 0.012) * moss;
 	}
 	if (course.y > 0.0) { // drawn joints, softened with distance
 		vec2 uv;
-		if (abs(wnrm.y) > 0.7) {
+		if (abs(wn.y) > 0.7) {
 			uv = wpos.xz / max(course.xx, course.yy * 1.4);
 		} else {
-			uv = vec2(dot(wpos, normalize(cross(vec3(0.0, 1.0, 0.0), wnrm))) / max(course.x, 0.01), wpos.y / course.y);
+			uv = vec2(dot(wpos, facing_of(cross(vec3(0.0, 1.0, 0.0), wn))) / max(course.x, 0.01), wpos.y / course.y);
 		}
 		vec2 px = fwidth(uv) + 0.001;
 		float row = floor(uv.y);
@@ -66,15 +68,15 @@ void fragment() {
 		c *= mix(1.0, (0.93 + 0.14 * (course.x > 0.0 ? tone : 0.5)) * (1.0 - joint * 0.38), fade);
 	}
 	if (weather > 0.0) { // rain streaks down the faces, soot under ledges, lichen anywhere
-		float side = 1.0 - abs(wnrm.y);
-		vec2 q = vec2(dot(wpos, normalize(cross(vec3(0.0, 1.0, 0.0), wnrm + vec3(0.001)))), wpos.y);
+		float side = 1.0 - abs(wn.y);
+		vec2 q = vec2(dot(wpos, facing_of(cross(vec3(0.0, 1.0, 0.0), wn + vec3(0.001)))), wpos.y);
 		float streak = texture(paint, vec2(q.x * 0.16, q.y * 0.012)).r * 0.6 + texture(paint, vec2(q.x * 0.55, q.y * 0.03)).r * 0.4;
 		c *= mix(1.0, mix(0.50, 1.18, smoothstep(0.32, 0.66, streak)), weather * side);
 		float lichen = texture(paint, q * 0.21 + 0.37).r;
 		c = mix(c, c * vec3(0.86, 1.0, 0.72), smoothstep(0.42, 0.62, lichen) * weather);
 	}
 	c = mix(c, vec3(0.12, 0.20, 0.035), grown);
-	c *= mix(1.0, 0.70, local_space ? 0.0 : wetness * smoothstep(-0.2, 0.6, wnrm.y));
+	c *= mix(1.0, 0.70, local_space ? 0.0 : wetness * smoothstep(-0.2, 0.6, wn.y));
 	ALBEDO = c;
 	EMISSION = c * glow;
 	ROUGHNESS = 1.0;

@@ -48,7 +48,7 @@ func _init() -> void:
 			var k := WorldGen.biome_from(w.climate(x, z), h)
 			b[k] = b.get(k, 0) + 1
 	print("      land %d%%, height %.0f..%.0f, biomes %s" % [land / 30, lo, hi, b])
-	check(land > 1500 and b.size() == 7, "mostly land, and every biome occurs")
+	check(land > 1500 and b.size() == 9, "mostly land, and every biome occurs")
 	check(w.height(256, 256) > 5, "spawn is dry (%.1f)" % w.height(256, 256))
 	# fire stays in its basins: no other land dips below its level near one
 	var fire := 0
@@ -63,6 +63,7 @@ func _init() -> void:
 		if a > 0.44 and a < 0.52 and h < Cfg.LAVA: spill += 1
 	check(fire > 60 and spill == 0, "%d of 9000 points lie in fire lakes, and none reaches the rim (%d)" % [fire, spill])
 	_weather(w)
+	_wilds(w)
 	_tears(w)
 	_vaults(w)
 	_far(w)
@@ -98,6 +99,106 @@ func _weather(w: WorldGen) -> void:
 	check(wet > 75 and wet < 375, "it rains about %d%% of the time" % (wet / 15))
 	var house := {Building.key("floor", 2, 3, 0, 10): {"t": "floor", "gx": 2, "gz": 3, "e": 0, "y": 10}}
 	check(Building.roofed(house, 9.0, 3.0, 14.0) and not Building.roofed(house, 9.0, 6.0, 14.0) and not Building.roofed(house, 13.0, 3.0, 14.0), "a roof covers what is under it and nothing else")
+
+## The fens and the terraces, and what the fens do to people. The server's own code runs here without a network.
+func _wilds(w: WorldGen) -> void:
+	var pools := 0
+	var bog := 0
+	var deep := 0.0
+	var flat := 0
+	var steps := 0
+	var fen := []
+	var kinds := {}
+	for i in 40000:
+		var x := (w.rand01(i, 5, 9) - 0.5) * 30000.0
+		var z := (w.rand01(i, 6, 9) - 0.5) * 30000.0
+		var c := w.climate(x, z)
+		if WorldGen.fenny(c) > 0.98:
+			var h := w.uncut(x, z)
+			if h > 8.0: continue
+			bog += 1
+			pools += int(h < 0.0)
+			deep = minf(deep, h)
+			if fen.size() < 40: fen.append([x, z])
+		elif WorldGen.blooming(c) > 0.98 and steps < 600:
+			steps += 1
+			flat += int(absf(w.uncut(x + 2.0, z) - w.uncut(x, z)) + absf(w.uncut(x, z + 2.0) - w.uncut(x, z)) < 0.7)
+	check(bog > 100 and pools > bog * 0.2 and pools < bog * 0.7 and deep > -4.0, "%d%% of the fens is under water, never deeper than %.1f m" % [100 * pools / maxi(bog, 1), -deep])
+	check(steps > 100 and flat > steps * 0.5, "%d%% of the terraces is level enough to build on" % (100 * flat / maxi(steps, 1)))
+	for f: Array in fen:
+		for n: Dictionary in w.nodes(floori(f[0] / 64), floori(f[1] / 64)): kinds[n.kind] = kinds.get(n.kind, 0) + 1
+	check(kinds.get("cypress", 0) > 200 and kinds.get("bitterroot", 0) > 10, "cypress and bitterroot grow in them: %s" % [kinds])
+	var odd := {}
+	for i in 1500:
+		for n: Dictionary in w.nodes(int((w.rand01(i, 7, 9) - 0.5) * 500), int((w.rand01(i, 8, 9) - 0.5) * 500)):
+			if not Items.NODES.has(n.kind): odd[n.kind] = true
+	for k: String in Items.NODES:
+		for d: String in Items.NODES[k].drop:
+			if not Items.DEF.has(d): odd[d] = true
+	for k: String in Items.MOBS:
+		for d: String in Items.MOBS[k].drop:
+			if not Items.DEF.has(d): odd[d] = true
+	check(odd.is_empty(), "everything that grows can be harvested for something known %s" % [odd.keys()])
+
+	var rs: Node = load("res://server/region_server.gd").new()
+	var at: Array = []
+	for f: Array in fen:  # dry ground with open water within a throw
+		for k in 60:
+			var x: float = f[0] + (w.rand01(k, 1, 3) - 0.5) * 120.0
+			var z: float = f[1] + (w.rand01(k, 2, 3) - 0.5) * 120.0
+			if not at and w.height(x, z) > 0.3 and w.height(x, z) < 3.0 and w.height(x, z + 8.0) < -0.7 and w.rivers.at(w, x, z + 8.0)[0] > 40.0: at = [x, z]
+	check(at.size() == 2, "dry ground beside a pool")
+	rs.region = Cfg.region_of(at[0], at[1])
+	var p := {"pid": 7, "epoch": 1, "name": "Wren", "x": at[0], "y": w.height(at[0], at[1]), "z": at[1], "hp": 100.0, "max_hp": 100.0, "hunger": 80.0, "stam": 100.0, "warm": 1e12, "inv": {"tonic": 1, "rod": 1}, "gear": {}, "wear": {}, "held": "rod", "towers": [], "seen": [], "bed": null, "dead": false, "leaving": false, "dirty": false, "lone": 0.0, "blow": 0.0, "swing": 0}
+	rs.players[7] = p
+	rs._spawn("mirejaw", at[0], p.y, at[1] + 1.5)
+	var m: Dictionary = rs.mobs.values()[0]
+	m.foe = 7
+	rs._strike(m, Items.MOBS.mirejaw)
+	check(p.hp < 90.0 and p.venom > 0.0 and p.blow > 0.0, "a mirejaw's bite poisons, and holds its victim in the fight")
+	var hp: float = p.hp
+	rs.frame = 30 - p.pid
+	rs._tick_player(p, Time.get_unix_time_from_system())
+	check(p.hp == hp - 3.0 and p.venom < Items.MOBS.mirejaw.venom, "poison eats at the health and stops it mending")
+	rs._do(p, 1, "eat", ["tonic"])
+	rs._strike(m, Items.MOBS.mirejaw)
+	check(p.venom == 0.0 and not p.inv.has("tonic"), "a tonic cures it, and keeps the next bite from taking")
+	p.lone = Time.get_unix_time_from_system() + 20.0
+	check(rs._pick_foe(m, Items.MOBS.mirejaw).get("pid", 0) == 7, "vanishing from a fight leaves a body that creatures still go for")
+	p.lone = 0.0
+	check(rs._pick_foe(m, Items.MOBS.mirejaw).is_empty(), "but nobody is hunted who isn't there")
+	rs.mobs.clear()
+	rs._do(p, 2, "fish", [0.0])
+	check(p.has("line"), "a line can be thrown into a pool")
+	rs._do(p, 3, "fish", [0.0])
+	check(not p.has("line") and not p.inv.has("fish"), "pulled in too soon it comes up empty")
+	rs._do(p, 4, "fish", [0.0])
+	rs._tick_line(p, p.line.at + 0.01)
+	rs._do(p, 5, "fish", [0.0])
+	check(p.inv.get("fish", 0) > 0 and p.wear.get("rod", 0) == 1, "pulled in on the bite it brings a fish")
+	rs._do(p, 6, "fish", [0.0])
+	rs._tick_line(p, p.line.at + 0.01)
+	var had: int = p.inv.fish
+	rs._tick_line(p, p.line.at + 9.0)
+	check(not p.has("line") and p.inv.fish == had, "too late and it is gone")
+	rs._do(p, 7, "fish", [0.0])
+	p.x += 3.0
+	rs._tick_line(p, 0.0)
+	check(not p.has("line"), "walking off pulls the line in")
+	p.x -= 3.0
+	rs._do(p, 8, "fish", [NAN])
+	check(not p.has("line"), "nonsense is refused")
+	# creatures of the fen keep to it, afloat
+	rs._spawn("mirejaw", at[0], -0.36, at[1] + 8.0)
+	m = rs.mobs.values()[0]
+	var low := 1e9
+	for i in 600:
+		rs.frame += 1
+		if i % 40 == 0: m.wait = 0.0
+		rs._tick_mobs(0.0)
+		low = minf(low, m.y)
+	check(low > -0.5, "it swims at the surface instead of walking the bottom: %.2f" % low)
+	rs.free()
 
 func _rivers() -> void:
 	var w := WorldGen.new()

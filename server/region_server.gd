@@ -269,6 +269,7 @@ func _coord_msg(_peer: int, m: Array) -> void:
 			get_tree().quit()
 
 func _release(p: Dictionary) -> void:
+	_reel(p)
 	up.send(1, ["release", p.pid, p.epoch, _state(p)])
 	players.erase(p.pid)
 
@@ -310,7 +311,7 @@ func _public_structs() -> Dictionary:
 const WARD := 0.35  ## how much harm gets through while the owners are away
 const MEND_WAIT := 30.0  ## seconds after a blow before a piece can be mended
 const BARE := 13.0  ## how warm mild daylight feels on bare skin
-const RUNTIME := ["look", "pid", "epoch", "name", "leaving", "anim", "allow", "allow_y", "moved", "swing", "dirty", "gone", "corr", "blow", "lone"]
+const RUNTIME := ["look", "pid", "epoch", "name", "leaving", "anim", "allow", "allow_y", "moved", "swing", "dirty", "gone", "corr", "blow", "lone", "line"]
 
 func _state(p: Dictionary) -> Dictionary:
 	var s := p.duplicate(true)
@@ -378,6 +379,7 @@ func _stone(ax: float, ay: float, az: float, bx: float, by: float, bz: float) ->
 	return false
 
 func _hand_off(p: Dictionary) -> void:
+	_reel(p)
 	p.leaving = true
 	up.send(1, ["handoff", p.pid, p.epoch, _state(p), Cfg.region_of(p.x, p.z)])
 
@@ -408,9 +410,11 @@ func _tick_player(p: Dictionary, now: float) -> void:
 		p.dirty = true
 	if p.dirty and frame % 2 == 0:
 		p.dirty = false
-		_tell(p, ["me", {"hp": p.hp, "max_hp": p.max_hp, "hunger": p.hunger, "stam": p.stam, "inv": p.inv, "gear": p.gear, "wear": p.wear, "held": p.held, "towers": p.towers, "seen": p.seen, "dead": p.dead, "temp": p.get("temp", 15.0), "wet": p.get("wet", 0.0), "bed": p.bed}])
+		_tell(p, ["me", {"hp": p.hp, "max_hp": p.max_hp, "hunger": p.hunger, "stam": p.stam, "inv": p.inv, "gear": p.gear, "wear": p.wear, "held": p.held, "towers": p.towers, "seen": p.seen, "dead": p.dead, "temp": p.get("temp", 15.0), "wet": p.get("wet", 0.0), "venom": p.get("venom", 0.0), "proof": maxf(p.get("proof", 0.0) - now, 0.0), "bed": p.bed}])
 	if not p.dead and not p.leaving and (frame + p.pid) % 5 == 0 and world.in_lava(p.x, p.y, p.z):
 		_hurt(p, 14.0, "the fire")
+	if p.has("line"):
+		_tick_line(p, now)
 	if p.dead or p.leaving or (frame + p.pid) % 30 != 0:
 		return
 	# every three seconds
@@ -429,7 +433,10 @@ func _tick_player(p: Dictionary, now: float) -> void:
 	if fire: t += 30.0
 	t -= _soak(p, now, fire)
 	p["temp"] = t
-	if p.hunger <= 0.0:
+	if p.get("venom", 0.0) > 0.0:  # it hurts, and nothing mends until it has run its course
+		p.venom = maxf(p.venom - 3.0, 0.0)
+		_hurt(p, 3.0, "poison")
+	elif p.hunger <= 0.0:
 		_hurt(p, 2.0, "hunger")
 	elif t < 0.0:
 		_hurt(p, 3.0, "the cold")
@@ -475,6 +482,7 @@ func _hurt(p: Dictionary, dmg: float, by: String, blow := false) -> void:
 		return
 	p.hp = 0.0
 	p.dead = true
+	p.venom = 0.0
 	# everything stays where you fell, down to the shirt
 	var drop: Dictionary = p.inv
 	for item: String in p.gear.values():
@@ -486,7 +494,56 @@ func _hurt(p: Dictionary, dmg: float, by: String, blow := false) -> void:
 	p.held = ""
 	if drop:
 		_drop_pack(p.x, p.y, p.z, drop, p.pid, p.name, worn)
-	up.send(1, ["news", "%s was slain by %s" % [p.name, by] if by not in ["hunger", "the cold", "a fall", "the deep", "the fire", "the sandstorm"] else "%s was taken by %s" % [p.name, by]])
+	up.send(1, ["news", "%s was slain by %s" % [p.name, by] if by not in ["hunger", "the cold", "a fall", "the deep", "the fire", "the sandstorm", "poison"] else "%s was taken by %s" % [p.name, by]])
+
+func _poison(p: Dictionary, secs: float) -> void:
+	if secs > 0.0 and not p.dead and p.get("proof", 0.0) < Time.get_unix_time_from_system():
+		p["venom"] = maxf(p.get("venom", 0.0), secs)
+		p.dirty = true
+
+# ---------------------------------------------------------------- fishing
+
+## Open water within a throw, further out first: the sea, a lake, a river or a fen, but never fire.
+func _cast(p: Dictionary, seq: int, yaw: float) -> void:
+	for r: float in [8.0, 6.5, 5.0, 3.5]:
+		var x: float = p.x + sin(yaw) * r
+		var z: float = p.z + cos(yaw) * r
+		var y := world.water(x, z)
+		if y - world.height(x, z) < 0.5 or absf(y - p.y) > 6.0 or _cut(p.x, p.y + 1.4, p.z, x, y + 0.3, z):
+			continue
+		var now := Time.get_unix_time_from_system()
+		var t := Cfg.day_time(now)
+		# they bite best in rain, and when the light is low
+		var keen := 1.0 - 0.35 * float(Weather.at(world, x, z, now).rain > 0.15) - 0.25 * float(absf(t - 0.25) < 0.05 or absf(t - 0.77) < 0.05)
+		p["line"] = {"x": p.x, "z": p.z, "at": now + randf_range(4.0, 12.0) * keen, "on": false}
+		_all(["float", p.pid, x, y, z])
+		_res(p, seq, true)
+		return
+	_res(p, seq, false, "No open water that way")
+
+func _tick_line(p: Dictionary, now: float) -> void:
+	var l: Dictionary = p.line
+	if p.dead or p.leaving or p.held != "rod" or Vector2(p.x - l.x, p.z - l.z).length() > 1.5:
+		_reel(p)
+	elif not l.on and now >= l.at:
+		l.on = true
+		_all(["dip", p.pid])
+	elif l.on and now > l.at + Items.BITE + 0.3:  # a little grace for the way there and back
+		_reel(p)
+		_tell(p, ["toast", "It slipped the hook"])
+
+func _pull(p: Dictionary, seq: int) -> void:
+	var on: bool = p.line.on
+	_reel(p)
+	if on:
+		_apply(p, {"seq": seq, "ok": true, "give": {"fish": 2 if randf() < 0.2 else 1}, "wear": "rod"})
+	else:
+		_res(p, seq, true, "You pull the line in empty")
+
+func _reel(p: Dictionary) -> void:
+	if p.has("line"):
+		p.erase("line")
+		_all(["reel", p.pid])
 
 func _drop_pack(x: float, y: float, z: float, inv: Dictionary, owner: int, who: String, worn := {}) -> void:
 	_put_struct("d:%d" % next_id, {"t": "pack", "x": x, "h": y, "z": z, "yaw": 0.0, "hp": 1e9, "owner": owner, "by": who, "inv": inv, "wear": worn, "at": Time.get_unix_time_from_system()})
@@ -540,6 +597,13 @@ func _do(p: Dictionary, seq: int, name_: String, a: Array) -> void:
 			p.swing = now
 			var t := _tool(p)
 			_send_op(p, seq, Vector2i(a[1], a[2]), "hit", {"kind": a[0], "id": a[3], "dmg": t.get("dmg", 5), "chop": t.get("chop", 1), "mine": t.get("mine", 1), "tool": p.held if t else ""})
+		"fish":  # which way: throws the line, or pulls it in
+			if not _args(a, [TYPE_FLOAT]) or p.held != "rod" or not is_finite(a[0]):
+				return
+			if p.has("line"):
+				_pull(p, seq)
+			else:
+				_cast(p, seq, a[0])
 		"build":  # type, gx, gz, e, y   or   type, x, h, z, yaw
 			if a.size() != 5 or not a[0] is String or not Items.BUILD.has(a[0]):
 				return
@@ -623,6 +687,9 @@ func _do(p: Dictionary, seq: int, name_: String, a: Array) -> void:
 			elif it.has("food"):
 				p.hunger = minf(p.hunger + it.food, 100.0)
 				p.hp = minf(p.hp + it.get("heal", 0), p.max_hp)
+				if it.has("cure"):
+					p.venom = 0.0
+					p["proof"] = Time.get_unix_time_from_system() + it.cure
 				if it.has("warm"):
 					p.warm = Time.get_unix_time_from_system() + it.warm
 			else:
@@ -716,6 +783,7 @@ func _apply(p: Dictionary, fx: Dictionary) -> void:
 		_tell(p, ["box", fx.rx, fx.rz, fx.id, fx.open])
 	if fx.has("hurt"):
 		_hurt(p, fx.hurt, fx.get("from", "something"), true)
+		_poison(p, fx.get("venom", 0.0))
 	p.dirty = true
 	if fx.has("seq"):
 		_res(p, fx.seq, fx.get("ok", false), fx.get("msg", ""))
@@ -1179,7 +1247,8 @@ func _populate(now: float) -> void:
 		if Cfg.region_of(x, z) != region:
 			continue
 		var h := world.height(x, z)
-		if h < 1.5 or h < world.water(x, z) + 0.2 or world.in_lava(x, h - 1.0, z) or lms.values().any(func(l: Dictionary) -> bool: return Vector2(x - l.site.x, z - l.site.z).length() < l.site.r + 8.0):
+		var fen := WorldGen.fenny(world.climate(x, z)) > 0.6
+		if h < (-1.8 if fen else 1.5) or h < world.water(x, z) + 0.2 and not (fen and h > -1.8) or world.in_lava(x, h - 1.0, z) or lms.values().any(func(l: Dictionary) -> bool: return Vector2(x - l.site.x, z - l.site.z).length() < l.site.r + 8.0):
 			continue
 		var b := WorldGen.biome_from(world.climate(x, z), h)
 		var u := randf()
@@ -1187,8 +1256,14 @@ func _populate(now: float) -> void:
 		var kind := "deer" if u < 0.45 else "boar"
 		if not home and u > (0.45 if night else 0.8 if b in [WorldGen.FOREST, WorldGen.SNOW] else 0.93):
 			kind = "wolf"
+		if fen and h < 6.0 and (h < 0.5 or u > 0.5) and not home:
+			kind = "mirejaw"
+			if mobs.values().filter(func(m: Dictionary) -> bool: return m.kind == kind and Vector2(m.x - x, m.z - z).length() < 70.0).size() >= 3:
+				continue
+		elif h < 1.5 and not fen or h < 0.3:
+			continue
 		if not Building.filled(structs, x, h, z):
-			_spawn(kind, x, h, z)
+			_spawn(kind, x, maxf(h, Cfg.WATER - 0.36) if kind == "mirejaw" else h, z)
 
 func _tick_mobs(_now: float) -> void:
 	var packs := {}  # who hunts whom, so a pack spreads out instead of standing in one spot
@@ -1199,7 +1274,7 @@ func _tick_mobs(_now: float) -> void:
 		var def: Dictionary = Items.MOBS[m.kind]
 		m.cd = maxf(m.cd - TICK, 0.0)
 		m.poise = maxf(m.poise - TICK, 0.0)
-		var foe: Dictionary = guests.get(m.foe, {})
+		var foe := _mark(m.foe)
 		if (frame + m.id) % 5 == 0:
 			foe = _pick_foe(m, def)
 			m.foe = foe.get("pid", 0)
@@ -1268,7 +1343,9 @@ func _tick_mobs(_now: float) -> void:
 		if m.has("q") and Vector2(x - m.hx, z - m.hz).length() > m.leash:
 			continue
 		var y: float = m.y if m.kind == "sentinel" else world.height(x, z)
-		if y < 0.2 or y < world.water(x, z) - 0.8 or y < Cfg.LAVA + 0.2 and world.in_lava(x, y, z) or absf(y - m.y) > speed * TICK * 1.8 + 0.1:  # deep water or a cliff
+		if def.has("swims"):  # rides low in the water, back and eyes showing
+			y = maxf(y, world.water(x, z) - 0.36)
+		if y < (0.2 if not def.has("swims") else -1.0) or y < world.water(x, z) - 0.8 or y < Cfg.LAVA + 0.2 and world.in_lava(x, y, z) or absf(y - m.y) > speed * TICK * 1.8 + 0.1:  # deep water or a cliff
 			m.goal = null
 			continue
 		m.x = x; m.y = y; m.z = z
@@ -1291,14 +1368,21 @@ func _pick_foe(m: Dictionary, def: Dictionary) -> Dictionary:
 		return {}
 	if m.has("mad"):
 		reach = maxf(reach, 30.0)
-	for pid: int in guests:
-		var g: Dictionary = guests[pid]
+	var near := guests.keys()
+	for pid: int in players:  # and whoever vanished in the middle of a fight
+		if players[pid].lone > 0.0 and not guests.has(pid): near.append(pid)
+	for pid: int in near:
+		var g := _mark(pid)
 		var d := Vector2(g.x - m.x, g.z - m.z).length()
 		if d < reach and absf(g.y - m.y) < 7.0 and not (players.has(pid) and players[pid].dead):
 			reach = d
 			best = g
 			best["pid"] = pid
 	return best
+
+## Someone a creature can go for: anyone connected, and the bodies of those who dropped out of a fight.
+func _mark(pid: int) -> Dictionary:
+	return guests[pid] if guests.has(pid) else players[pid] if players.has(pid) and players[pid].lone > 0.0 else {}
 
 ## A blow is aimed when it starts, so stepping back or to the side in time avoids it.
 func _lands(m: Dictionary, def: Dictionary, foe: Dictionary) -> bool:
@@ -1309,9 +1393,11 @@ func _lands(m: Dictionary, def: Dictionary, foe: Dictionary) -> bool:
 
 func _strike(m: Dictionary, def: Dictionary) -> void:
 	if players.has(m.foe) and not players[m.foe].leaving:
+		players[m.foe].blow = Time.get_unix_time_from_system()  # leaving now does not end the fight
 		_hurt(players[m.foe], def.dmg, "a " + def.name.to_lower(), true)
+		_poison(players[m.foe], def.get("venom", 0.0))
 	else:  # they stand near us but a neighbour owns them
-		up.send(1, ["pfx", m.foe, {"hurt": float(def.dmg), "from": "a " + def.name.to_lower()}])
+		up.send(1, ["pfx", m.foe, {"hurt": float(def.dmg), "from": "a " + def.name.to_lower(), "venom": def.get("venom", 0.0)}])
 
 func _hit_mob(by: Dictionary, d: Dictionary) -> Dictionary:
 	var m: Dictionary = mobs.get(int(d.id), {})

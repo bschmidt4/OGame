@@ -12,6 +12,7 @@ func _ready() -> void:
 	_add("sand", 90, 2.2, 0.035, 6.0, Vector3(3.0, -0.1, 1.5), Vector3(20, 2.5, 20), Color(1.0, 0.88, 0.62), 0.9)
 	_add("ember", 90, 5.0, 0.055, 0.9, Vector3(0.4, 0.55, 0.2), Vector3(22, 6, 22), Color(1.0, 0.50, 0.10), 5.0)
 	_add("firefly", 60, 6.0, 0.06, 0.4, Vector3(0, 0.05, 0), Vector3(18, 3, 18), Color(0.35, 0.95, 1.0), 4.0)
+	_add("petal", 80, 9.0, 0.075, 0.8, Vector3(0.7, -0.75, 0.3), Vector3(20, 7, 20), Color(1.0, 0.80, 0.88), 1.0)
 	_add("mist", 16, 16.0, 26.0, 0.6, Vector3(0.05, 0, 0.02), Vector3(75, 2, 75), Color.WHITE, 1.0)
 
 func _add(n: String, count: int, life: float, size: float, speed: float, gravity: Vector3, box: Vector3, col: Color, glow: float) -> void:
@@ -251,16 +252,18 @@ static func _soft() -> ImageTexture:
 
 func update(at: Vector3, lands: Array, snow: float, t: float, haze: Color) -> void:
 	position = at
-	var strange: float = lands[0] + lands[1] + lands[2]
+	var strange: float = lands[0] + lands[1] + lands[2] + lands[4]
+	var dark := 1.0 - smoothstep(0.20, 0.30, t) * (1.0 - smoothstep(0.70, 0.80, t))
 	var dawn := smoothstep(0.17, 0.25, t) * (1.0 - smoothstep(0.30, 0.42, t))
 	var amount := {
-		"pollen": 1.0 - strange - snow, "snow": snow, "sand": lands[0], "ember": lands[1], "firefly": lands[2],
-		"mist": clampf(0.20 + dawn * 0.5 + lands[2] * 0.6 - lands[0] * 0.1, 0.0, 1.0),
+		"pollen": 1.0 - strange - snow, "snow": snow, "sand": lands[0], "ember": lands[1], "firefly": maxf(lands[2], lands[3] * dark), "petal": lands[4],
+		"mist": clampf(0.20 + dawn * 0.5 + lands[2] * 0.6 + lands[3] * 0.55 - lands[0] * 0.1, 0.0, 1.0),
 	}
 	for n: String in kinds:
 		var p: CPUParticles3D = kinds[n][0]
 		p.emitting = amount[n] > 0.12
 		p.visible = p.emitting
+	kinds.firefly[1].albedo_color = Color(0.35, 0.95, 1.0).lerp(Color(0.85, 1.0, 0.30), clampf(lands[3] - lands[2], 0.0, 1.0)) * 4.0
 	var m: StandardMaterial3D = kinds.mist[1]
 	m.albedo_color = Color(haze.lightened(0.35), 0.42 * amount.mist)
 	kinds.sand[1].albedo_color.a = 0.5

@@ -107,14 +107,14 @@ static func _mat(part: int) -> ShaderMaterial:
 
 func _layer(n: String, part: int) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
-	m.mesh = load("res://client/people/%s.res" % n) if n != "cloak" else _cloak()
+	m.mesh = load("res://client/people/%s.res" % n) if n not in ["cloak", "rain_cape"] else _cloak()
 	m.material_override = _mat(part)
 	m.skin = skin
 	m.lod_bias = 3.0  # people are what everyone looks at
 	rig.add_child(m)
 	m.skeleton = NodePath("..")
 	if part == 2:
-		m.set_instance_shader_parameter("tone", dye if n == "cloak" else Color.WHITE)
+		m.set_instance_shader_parameter("tone", dye if n == "cloak" else Color(0.95, 0.66, 0.24) if n == "rain_cape" else Color.WHITE)
 	layers[n] = m
 	return m
 
@@ -127,7 +127,7 @@ func wear(mask: int) -> void:
 	var on := {}
 	for i in Items.WORN.size():
 		var id := Items.WORN[i]
-		var n := id if id == "cloak" else id + tag
+		var n := id if id in ["cloak", "rain_cape"] else id + tag
 		if mask >> i & 1:
 			on[Items.DEF[id].slot] = true
 			if not layers.has(n):
@@ -148,7 +148,7 @@ func wear(mask: int) -> void:
 			m.set_blend_shape_value(k, v * 2.0 - 1.0 if Look.SHAPES[k] != "ears" else 0.0 if on.has("head") or m != body else v)
 	# skin under cloth draws in; the last bit is the scalp, under a full head of hair or a hat
 	var bare: bool = Look.HAIR[Look.at(self_, "hair")] in ["crest", ""] and not on.has("head")
-	body.set_instance_shader_parameter("covered", mask | (0 if bare else 1 << Items.WORN.size()))
+	body.set_instance_shader_parameter("covered", mask & (1 << Items.SCALP) - 1 | (0 if bare else 1 << Items.SCALP))
 	if layers.has("hide_boots" + tag):
 		layers["hide_boots" + tag].set_instance_shader_parameter("covered", mask & 1 << Items.WORN.find("iron_greaves"))
 

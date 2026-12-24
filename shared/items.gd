@@ -3,11 +3,13 @@ class_name Items
 
 const DEF := {
 	"wood": {"name": "Wood"}, "stone": {"name": "Stone"}, "fiber": {"name": "Flax fibre"},
-	"hide": {"name": "Hide"}, "iron_ore": {"name": "Iron ore"}, "iron": {"name": "Iron ingot"},
+	"hide": {"name": "Hide"}, "resin": {"name": "Cypress resin"}, "bitterroot": {"name": "Bitterroot", "food": 2}, "fang": {"name": "Mirejaw fang"}, "iron_ore": {"name": "Iron ore"}, "iron": {"name": "Iron ingot"},
 	"shard": {"name": "Ancient shard"},
 	"core": {"name": "Ancient core", "use": "core", "tip": "Absorb: +1 heart and +20 stamina"},
 	"berry": {"name": "Sunberries", "food": 8, "heal": 4}, "mushroom": {"name": "Mosscap", "food": 6, "heal": 8},
 	"raw_meat": {"name": "Raw meat", "food": 6}, "meat": {"name": "Seared meat", "food": 35, "heal": 20},
+	"cherry": {"name": "Cherries", "food": 7, "heal": 3}, "fish": {"name": "Raw fish", "food": 5}, "grilled_fish": {"name": "Grilled fish", "food": 30, "heal": 25},
+	"tonic": {"name": "Bitter tonic", "food": 4, "heal": 10, "cure": 240, "tip": "Cures poison and keeps it off for 4 minutes"},
 	"stew": {"name": "Hearty stew", "food": 60, "heal": 60, "warm": 300},
 	"axe": {"name": "Stone axe", "chop": 2, "dmg": 9, "dur": 80}, "pick": {"name": "Stone pick", "mine": 2, "dmg": 8, "dur": 80},
 	"sword": {"name": "Flint sword", "dmg": 16, "dur": 60}, "torch": {"name": "Torch", "dmg": 5, "dur": 200, "light": true},
@@ -25,10 +27,14 @@ const DEF := {
 	"fur_hood": {"name": "Fur hood", "slot": "head", "armour": 3, "warm": 7},
 	"iron_helm": {"name": "Iron helm", "slot": "head", "armour": 10, "warm": 1},
 	"cloak": {"name": "Warm cloak", "slot": "back", "armour": 2, "warm": 11},
+	"rain_cape": {"name": "Resin cape", "slot": "back", "armour": 1, "warm": 4, "dry": 100, "tip": "Keeps the rain out"},
+	"fang_spear": {"name": "Fang spear", "dmg": 23, "dur": 140},
+	"rod": {"name": "Fishing rod", "dmg": 2, "dur": 40, "tip": "Hold it and strike at open water; strike again when the float goes under"},
 }
 
 ## Everything that can be worn. The order is part of the network format: only ever add to the end.
-const WORN: Array[String] = ["flax_shirt", "hide_jerkin", "iron_cuirass", "flax_trousers", "hide_trousers", "iron_greaves", "foot_wraps", "hide_boots", "fur_hood", "iron_helm", "cloak"]
+const WORN: Array[String] = ["flax_shirt", "hide_jerkin", "iron_cuirass", "flax_trousers", "hide_trousers", "iron_greaves", "foot_wraps", "hide_boots", "fur_hood", "iron_helm", "cloak", "rain_cape"]
+const SCALP := 11  ## in the baked bodies this bit marks the scalp; garments from here on hide no skin
 const SLOTS := {"head": "Head", "body": "Body", "legs": "Legs", "feet": "Feet", "back": "Back"}
 
 ## People wake with nothing but their underwear.
@@ -40,6 +46,7 @@ const RECIPES := [
 	{"out": "sword", "n": 1, "cost": {"wood": 4, "stone": 8, "fiber": 2}},
 	{"out": "torch", "n": 1, "cost": {"wood": 3, "fiber": 1}},
 	{"out": "glider", "n": 1, "cost": {"wood": 12, "fiber": 10}},
+	{"out": "rod", "n": 1, "cost": {"wood": 4, "fiber": 5}},
 	{"out": "foot_wraps", "n": 1, "cost": {"fiber": 4}},
 	{"out": "flax_trousers", "n": 1, "cost": {"fiber": 8}},
 	{"out": "flax_shirt", "n": 1, "cost": {"fiber": 8}},
@@ -48,12 +55,16 @@ const RECIPES := [
 	{"out": "hide_jerkin", "n": 1, "cost": {"hide": 4, "fiber": 4}, "at": "workbench"},
 	{"out": "fur_hood", "n": 1, "cost": {"hide": 3, "fiber": 2}, "at": "workbench"},
 	{"out": "cloak", "n": 1, "cost": {"hide": 5, "fiber": 8}, "at": "workbench"},
+	{"out": "rain_cape", "n": 1, "cost": {"hide": 3, "fiber": 6, "resin": 6}, "at": "workbench"},
 	{"out": "meat", "n": 1, "cost": {"raw_meat": 1}, "at": "campfire"},
+	{"out": "grilled_fish", "n": 1, "cost": {"fish": 1}, "at": "campfire"},
+	{"out": "tonic", "n": 1, "cost": {"bitterroot": 2, "berry": 1}, "at": "campfire"},
 	{"out": "stew", "n": 1, "cost": {"raw_meat": 1, "mushroom": 2, "berry": 2}, "at": "campfire"},
 	{"out": "iron", "n": 1, "cost": {"iron_ore": 2, "wood": 2}, "at": "furnace"},
 	{"out": "iron_axe", "n": 1, "cost": {"wood": 8, "iron": 4}, "at": "workbench"},
 	{"out": "iron_pick", "n": 1, "cost": {"wood": 8, "iron": 4}, "at": "workbench"},
 	{"out": "iron_sword", "n": 1, "cost": {"wood": 4, "iron": 6, "hide": 2}, "at": "workbench"},
+	{"out": "fang_spear", "n": 1, "cost": {"wood": 6, "fang": 2, "resin": 2}, "at": "workbench"},
 	{"out": "iron_helm", "n": 1, "cost": {"iron": 5, "hide": 1}, "at": "workbench"},
 	{"out": "iron_greaves", "n": 1, "cost": {"iron": 7, "hide": 2}, "at": "workbench"},
 	{"out": "iron_cuirass", "n": 1, "cost": {"iron": 10, "hide": 2}, "at": "workbench"},
@@ -70,6 +81,8 @@ const NODES := {
 	"glowcap": {"hp": 5, "drop": {"mushroom": 3, "fiber": 1}, "back": 900}, "dome": {"hp": 24, "tool": "mine", "drop": {"stone": 3}, "back": 2400},
 	"boulder": {"hp": 24, "tool": "mine", "drop": {"stone": 3}, "back": 2400}, "shrub": {"hp": 1, "drop": {"wood": 1, "fiber": 1}, "back": 600},
 	"berry": {"hp": 1, "drop": {"berry": 4}, "back": 600}, "mushroom": {"hp": 1, "drop": {"mushroom": 2}, "back": 600},
+	"cypress": {"hp": 10, "tool": "chop", "drop": {"wood": 3, "resin": 1}, "back": 1200}, "cherry": {"hp": 7, "tool": "chop", "drop": {"wood": 2, "cherry": 2}, "back": 900},
+	"bamboo": {"hp": 5, "tool": "chop", "drop": {"wood": 2, "fiber": 2}, "back": 600}, "bitterroot": {"hp": 1, "drop": {"bitterroot": 2}, "back": 900},
 	"flax": {"hp": 1, "drop": {"fiber": 3}, "back": 600},
 }
 
@@ -78,6 +91,7 @@ const MOBS := {
 	"deer": {"name": "Deer", "hp": 30, "speed": 7.0, "dmg": 0, "aggro": 0.0, "wind": 0.5, "reach": 2.0, "drop": {"raw_meat": 2, "hide": 1}},
 	"boar": {"name": "Boar", "hp": 40, "speed": 5.0, "dmg": 9, "aggro": 7.0, "wind": 0.6, "reach": 2.0, "drop": {"raw_meat": 2, "hide": 1}},
 	"wolf": {"name": "Wolf", "hp": 45, "speed": 6.4, "dmg": 12, "aggro": 20.0, "wind": 0.5, "reach": 2.2, "drop": {"raw_meat": 1, "hide": 2}},
+	"mirejaw": {"name": "Mirejaw", "hp": 85, "speed": 5.2, "dmg": 16, "aggro": 13.0, "wind": 0.7, "reach": 2.6, "venom": 24.0, "swims": true, "drop": {"raw_meat": 2, "hide": 3, "fang": 1}},
 	"grub": {"name": "Grubkin", "hp": 50, "speed": 4.6, "dmg": 11, "aggro": 16.0, "wind": 0.6, "reach": 2.0, "drop": {"fiber": 2, "hide": 1}},
 	"brute": {"name": "Grubkin brute", "hp": 130, "speed": 3.8, "dmg": 24, "aggro": 18.0, "wind": 0.95, "reach": 2.9, "drop": {"iron_ore": 4, "hide": 2}},
 	"sentinel": {"name": "Vault sentinel", "hp": 90, "speed": 3.6, "dmg": 18, "aggro": 6.0, "wind": 0.85, "reach": 2.6, "drop": {"shard": 1, "iron_ore": 2}},
@@ -111,6 +125,7 @@ const TIERS := [
 	{"name": "Wood", "hp": 1.0, "cost": {}}, {"name": "Stone", "hp": 3.0, "cost": {"stone": 8}}, {"name": "Iron", "hp": 8.0, "cost": {"iron": 4}},
 ]
 const PURSE := {"wood": 20, "stone": 20, "iron": 6, "fiber": 8, "hide": 2, "shard": 2}  ## the most one repair or upgrade can cost
+const BITE := 1.5           ## seconds a fish stays on the hook
 const BLAST := 300.0        ## a keg: one wooden wall, two for stone, five for iron
 const FUSE := 8.0
 

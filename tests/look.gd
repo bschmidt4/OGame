@@ -66,19 +66,25 @@ func _land(n: String) -> Array:
 		var x := 256.0 + (w.rand01(i, 1, 9) - 0.5) * 16000.0
 		var z := 256.0 + (w.rand01(i, 2, 9) - 0.5) * 16000.0
 		var c := w.climate(x, z)
-		var v: float = {"desert": WorldGen.sandy(c), "gloam": WorldGen.gloaming(c), "snow": smoothstep(-0.4, -0.7, c.x), "autumn": smoothstep(-0.12, -0.25, c.x) * smoothstep(-0.42, -0.3, c.x) * smoothstep(0.1, 0.0, c.y), "forest": smoothstep(0.2, 0.3, c.y) * smoothstep(0.37, 0.33, c.y)}[n]
+		var v: float = {"desert": WorldGen.sandy(c), "gloam": WorldGen.gloaming(c), "snow": smoothstep(-0.4, -0.7, c.x), "autumn": smoothstep(-0.12, -0.25, c.x) * smoothstep(-0.42, -0.3, c.x) * smoothstep(0.1, 0.0, c.y), "fen": WorldGen.fenny(c), "blossom": WorldGen.blooming(c), "steps": WorldGen.blooming(c), "forest": smoothstep(0.2, 0.3, c.y) * smoothstep(0.37, 0.33, c.y)}[n]
 		if v < 0.97: continue
 		var h := w.height(x, z)
-		if h < 5.0 or absf(w.height(x + 3, z) - h) + absf(w.height(x, z + 3) - h) > 1.6: continue
+		if h < (0.5 if n == "fen" else 5.0) or h > 9.0 and n == "fen" or absf(w.height(x + 3, z) - h) + absf(w.height(x, z + 3) - h) > 1.6: continue
 		for k in 8:  # look across low ground, or fire, at something high
 			var yaw := k * PI / 4
 			var d := Vector2(-sin(yaw), -cos(yaw))
 			var near := w.height(x + d.x * 40, z + d.y * 40)
 			var far := w.height(x + d.x * 420, z + d.y * 420)
 			var q := clampf(h - near, -4, 9) + clampf(far - h, -20, 90) * 0.3
+			if n == "steps":  # from an edge, over the terraces below
+				q = clampf(h - near, 0, 12) + clampf(near - w.height(x + d.x * 90, z + d.y * 90), 0, 14) + clampf(w.height(x + d.x * 90, z + d.y * 90) - w.height(x + d.x * 170, z + d.y * 170), 0, 14)
+			if n == "blossom":  # gentle steps with trees on them
+				if k > 0 or absf(w.height(x + 60, z) - h) + absf(w.height(x, z - 60) - h) > 22.0: break
+				var ahead := Vector2(floorf((x + d.x * 24) / 64), floorf((z + d.y * 40) / 64))
+				q = w.nodes(int(ahead.x), int(ahead.y)).filter(func(e: Dictionary) -> bool: return e.kind == "cherry").size()
 			if q > score:
 				score = q
-				best = [x, z, yaw, -0.10, 6.0]
+				best = [x, z, yaw, -0.10 if n != "steps" else -0.22, 6.0 if n != "steps" else 9.0]
 	return best
 
 ## Three small houses, one of each material, with a keg against the last.
@@ -261,10 +267,10 @@ func _shoot(n: String, p: Array, out: String) -> void:
 	rain.update(who.position + Vector3(0, 2, 0), day.weather, WorldGen.snowiness(c, who.position.y), day.env.fog_light_color, 24)
 	day.wet = day.weather.rain * (1.0 - WorldGen.snowiness(c, who.position.y))
 	print("weather ", day.weather)
-	day.update(t, smoothstep(-0.2, -0.6, c.x), WorldGen.sandy(c), WorldGen.ashen(c), WorldGen.gloaming(c))
-	air.update(who.position, [WorldGen.sandy(c), WorldGen.ashen(c), WorldGen.gloaming(c)], WorldGen.snowiness(c, y), t, day.env.fog_light_color)
+	day.update(t, smoothstep(-0.2, -0.6, c.x), WorldGen.sandy(c), WorldGen.ashen(c), WorldGen.gloaming(c), WorldGen.fenny(c), WorldGen.blooming(c))
+	air.update(who.position, [WorldGen.sandy(c), WorldGen.ashen(c), WorldGen.gloaming(c), WorldGen.fenny(c), WorldGen.blooming(c)], WorldGen.snowiness(c, y), t, day.env.fog_light_color)
 	for i in 5 if day.rays == null else int(Args.one(Args.parse(), "settle", "20")): await process_frame
-	if day.rays: day.update(t, smoothstep(-0.2, -0.6, c.x), WorldGen.sandy(c), WorldGen.ashen(c), WorldGen.gloaming(c)); print("rays ", day.rays.took)
+	if day.rays: day.update(t, smoothstep(-0.2, -0.6, c.x), WorldGen.sandy(c), WorldGen.ashen(c), WorldGen.gloaming(c), WorldGen.fenny(c), WorldGen.blooming(c)); print("rays ", day.rays.took)
 	for i in 3: await process_frame
 	await RenderingServer.frame_post_draw
 	root.get_texture().get_image().save_png("%s/%s.png" % [out, n])

@@ -23,6 +23,9 @@ const FOUR := {
 	"boar": {HIPS: Vector3(0, 0.66, -0.40), SPINE: Vector3(0, 0.70, -0.08), CHEST: Vector3(0, 0.70, 0.22), NECK: Vector3(0, 0.72, 0.40), NECK2: Vector3(0, 0.70, 0.52), HEAD: Vector3(0, 0.66, 0.62), JAW: Vector3(0, 0.570, 0.70), TAIL1: Vector3(0, 0.74, -0.62), TAIL2: Vector3(0, 0.62, -0.67),
 		"front": [Vector3(0.110, 0.76, 0.24), Vector3(0.145, 0.53, 0.35), Vector3(0.130, 0.40, 0.25), Vector3(0.125, 0.20, 0.28), Vector3(0.125, 0.070, 0.275)],
 		"hind": [Vector3(0.100, 0.63, -0.40), Vector3(0.140, 0.45, -0.27), Vector3(0.125, 0.25, -0.45), Vector3(0.125, 0.070, -0.40)], "ear": Vector3(0.095, 0.78, 0.57)},
+	"mirejaw": {HIPS: Vector3(0, 0.36, -0.50), SPINE: Vector3(0, 0.37, -0.10), CHEST: Vector3(0, 0.36, 0.34), NECK: Vector3(0, 0.36, 0.56), NECK2: Vector3(0, 0.365, 0.70), HEAD: Vector3(0, 0.375, 0.82), JAW: Vector3(0, 0.325, 0.84), TAIL1: Vector3(0, 0.33, -0.78), TAIL2: Vector3(0, 0.26, -1.28),
+		"front": [Vector3(0.150, 0.40, 0.34), Vector3(0.215, 0.34, 0.45), Vector3(0.300, 0.265, 0.34), Vector3(0.335, 0.130, 0.39), Vector3(0.345, 0.045, 0.40)],
+		"hind": [Vector3(0.165, 0.34, -0.50), Vector3(0.275, 0.275, -0.35), Vector3(0.330, 0.155, -0.54), Vector3(0.345, 0.045, -0.48)], "ear": Vector3(0.10, 0.42, 0.80)},
 }
 ## Upright: heights and depths of the joints, then arm and leg lengths.
 const TWO := {

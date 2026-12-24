@@ -284,7 +284,7 @@ func refresh() -> void:
 		craft_list.add_child(row)
 
 static func _worth(d: Dictionary) -> String:
-	return "   armour %d%%, warmth +%d°" % [d.armour, d.warm] if d.has("slot") else ""
+	return "   armour %d%%, warmth +%d°%s" % [d.armour, d.warm, ", keeps rain out" if d.has("dry") else ""] if d.has("slot") else ""
 
 ## Who you are and what you have on, turning slowly.
 func _dress() -> void:
@@ -386,6 +386,7 @@ func _text(c: Control, p: Vector2, s: String, size: int, col := PAPER, align := 
 	c.draw_string(f, p, s, align, w, size, col)
 
 func _heart(p: Vector2, r: float, fill: float) -> void:
+	var blood := Color(0.94, 0.25, 0.27) if me.get("venom", 0.0) <= 0.0 else Color(0.55, 0.72, 0.18)
 	var pts := PackedVector2Array()
 	for i in 28:
 		var t := TAU * i / 28.0
@@ -397,11 +398,11 @@ func _heart(p: Vector2, r: float, fill: float) -> void:
 		for v in pts:
 			q.append(Vector2(minf(v.x, edge), v.y))
 		if fill >= 0.99:
-			paint.draw_colored_polygon(q, Color(0.94, 0.25, 0.27))
+			paint.draw_colored_polygon(q, blood)
 		else:
 			paint.draw_set_transform(Vector2.ZERO)
 			for part: PackedVector2Array in Geometry2D.intersect_polygons(pts, PackedVector2Array([p + Vector2(-r - 1, -r - 2), Vector2(edge, p.y - r - 2), Vector2(edge, p.y + r + 2), p + Vector2(-r - 1, r + 2)])):
-				paint.draw_colored_polygon(part, Color(0.94, 0.25, 0.27))
+				paint.draw_colored_polygon(part, blood)
 	pts.append(pts[0])
 	paint.draw_polyline(pts, Color(1, 1, 1, 0.55), 1.2, true)
 
@@ -421,6 +422,8 @@ func _paint() -> void:
 	_text(paint, Vector2(sz.x - 180, 40), "%d°  %02d:%02d" % [roundi(temp), int(clock_t * 24), int(fmod(clock_t * 24, 1.0) * 60)], 18, Color(0.6, 0.85, 1.0) if cold else PAPER, HORIZONTAL_ALIGNMENT_RIGHT, 156)
 	if cold:
 		_text(paint, Vector2(sz.x - 260, 62), "Freezing: get dry by a fire" if wet > 0.4 else "Freezing: find fire or warmer clothes", 13, Color(0.6, 0.85, 1.0), HORIZONTAL_ALIGNMENT_RIGHT, 236)
+	elif me.get("venom", 0.0) > 0.0:
+		_text(paint, Vector2(sz.x - 260, 62), "Poisoned: a bitter tonic cures it", 13, Color(0.75, 0.95, 0.35), HORIZONTAL_ALIGNMENT_RIGHT, 236)
 	elif wet > 0.3:
 		_text(paint, Vector2(sz.x - 260, 62), "Soaked" if wet > 0.8 else "Damp", 13, Color(0.6, 0.85, 1.0, 0.85), HORIZONTAL_ALIGNMENT_RIGHT, 236)
 	# compass

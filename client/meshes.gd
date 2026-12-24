@@ -201,6 +201,21 @@ static func node_mesh(kind: String) -> ArrayMesh:
 			for m: Array in [[Vector3.ZERO, 1.0], [Vector3(0.35, 0, 0.2), 0.65], [Vector3(-0.2, 0, 0.35), 0.5]]:
 				rod(st, m[0], m[0] + Vector3(0, 0.35, 0) * m[1], 0.09 * m[1], 0.07 * m[1], Color(0.95, 0.9, 0.8), 6)
 				blob(st, m[0] + Vector3(0, 0.36, 0) * m[1], Vector3(0.28, 0.17, 0.28) * m[1], Color(0.35, 0.66, 0.60), 0.03, 1)
+		"bitterroot":  # a fat purple root heaving out of the mud, with a ruff of leaves
+			blob(st, Vector3(0, 0.12, 0), Vector3(0.20, 0.24, 0.20), Color(0.46, 0.20, 0.42), 0.05, 2)
+			blob(st, Vector3(0.05, 0.34, 0), Vector3(0.09, 0.10, 0.09), Color(0.62, 0.34, 0.50), 0.03, 1)
+			for i in 9:
+				var a := i * 2.4
+				var d := Vector3(cos(a), 0, sin(a))
+				var l := 0.42 + 0.10 * (i % 3)
+				var p := [Vector3(0, 0.36, 0), d * l * 0.5 + Vector3(0, 0.62, 0), d * l + Vector3(0, 0.44 + 0.06 * (i % 3), 0)]
+				var side := Vector3(-d.z, 0, d.x) * 0.10
+				for t: Array in [[p[0], p[1] - side, p[1] + side], [p[1] - side, p[2], p[1] + side]]:
+					for q: Vector3 in [t[0], t[2], t[1], t[0], t[1], t[2]]:
+						st.set_color(Color(0.20, 0.42, 0.24).lerp(Color(0.56, 0.66, 0.30), clampf(q.length() - 0.3, 0, 1))); st.set_normal((d * 0.4 + Vector3.UP).normalized()); st.add_vertex(q)
+			for i in 3:
+				rod(st, Vector3(0, 0.36, 0), Vector3(cos(i * 2.1) * 0.10, 0.78, sin(i * 2.1) * 0.10), 0.014, 0.010, Color(0.50, 0.62, 0.30), 5)
+				blob(st, Vector3(cos(i * 2.1) * 0.10, 0.80, sin(i * 2.1) * 0.10), Vector3.ONE * 0.055, Color(1.0, 0.62, 0.20), 0.0, 1)
 		"flax":
 			for i in 9:
 				var a := i * 2.4
@@ -344,6 +359,20 @@ static func item_mesh(item: String) -> ArrayMesh:
 				var body := Color(0.45, 0.92, 1.0) if old else steel
 				var lip := Color(0.80, 1.0, 1.0) if old else edge
 				_blade(st, Transform3D(side, Vector3(0, 0.50, 0)), [Vector2(-0.034, -0.39), Vector2(0.034, -0.39), Vector2(0.031, -0.10), Vector2(0.036, 0.18), Vector2(0.027, 0.34), Vector2(0.0, 0.43), Vector2(-0.027, 0.34), Vector2(-0.036, 0.18), Vector2(-0.031, -0.10)], 0.014, 0.34, body, lip)
+		"rod":  # a springy cane with rings for the line
+			var at := [Vector3(0, -0.24, 0), Vector3(0, 0.10, 0), Vector3(0, 0.62, 0.012), Vector3(0, 1.14, 0.05), Vector3(0, 1.60, 0.13), Vector3(0, 1.92, 0.24)]
+			var fat := [0.017, 0.0165, 0.0125, 0.0090, 0.0060, 0.0030]
+			for i in 5:
+				rod(st, at[i], at[i + 1], fat[i], fat[i + 1], Color(0.62, 0.52, 0.26) if i % 2 else Color(0.56, 0.45, 0.22), 7)
+				if i > 0: rod(st, at[i] + Vector3(0, -0.010, 0), at[i] + Vector3(0, 0.012, 0), fat[i] * 1.5, fat[i] * 1.5, Color(0.36, 0.24, 0.14), 7)
+			_lash(st, -0.14, 0.09, 0.0195, 12)
+		"fang_spear":
+			rod(st, Vector3(0, -0.62, 0), Vector3(0.004, 0.30, 0), 0.0165, 0.0185, WOOD, 8)
+			rod(st, Vector3(0.004, 0.30, 0), Vector3(0, 0.98, 0), 0.0185, 0.0150, WOOD2, 8)
+			_blade(st, Transform3D(side, Vector3(0, 1.10, 0)), [Vector2(-0.030, -0.14), Vector2(0.028, -0.14), Vector2(0.050, -0.03), Vector2(0.044, 0.08), Vector2(0.016, 0.24), Vector2(-0.006, 0.28), Vector2(-0.030, 0.10), Vector2(-0.038, -0.03)], 0.040, 0.45, Color(0.86, 0.80, 0.62), Color(0.97, 0.93, 0.80))
+			for s: float in [1.0, -1.0]:
+				rod(st, Vector3(0, 0.93, 0.012 * s), Vector3(0, 1.00, 0.088 * s), 0.016, 0.002, Color(0.84, 0.76, 0.56), 6)
+			_lash(st, 0.86, 1.00, 0.026, 7, Color(0.70, 0.42, 0.16))
 		"torch":
 			rod(st, Vector3(0, -0.20, 0), Vector3(0.004, 0.16, 0.0), 0.014, 0.019, WOOD2, 7)
 			rod(st, Vector3(0.004, 0.16, 0.0), Vector3(0, 0.46, 0.0), 0.019, 0.024, WOOD2, 7)

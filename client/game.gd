@@ -36,7 +36,7 @@ var wait_time := 0.0
 var climate := Vector2.ZERO
 var climate_clock := 0.0
 var quality := 2
-var lands := [0.0, 0.0, 0.0]  # sand, ash, gloam around the player
+var lands := [0.0, 0.0, 0.0, 0.0, 0.0]  # sand, ash, gloam, fen, blossom around the player
 var air := Air.new()
 var rain := Rain.new()
 var rumbled := false
@@ -176,6 +176,7 @@ func _leave(why: String) -> void:
 			n.queue_free()
 	session = null; view = null; player = null; hud = null
 	bodies.clear()
+	lines.clear()
 	falling.clear()
 	gone.clear()
 	cur_region = null
@@ -298,6 +299,7 @@ func _process(dt: float) -> void:
 	_hands(dt)
 	player.update_camera(dt)
 	_move_bodies(dt)
+	_tick_lines(dt)
 	_region_banner(px, pz)
 	climate_clock -= dt
 	if climate_clock <= 0.0:
@@ -307,10 +309,10 @@ func _process(dt: float) -> void:
 	var t := force_time if force_time >= 0.0 else Cfg.day_time(session.now())
 	# the air changes over a few seconds, not at a line on the ground
 	var k := 1.0 - exp(-dt * 0.7) if air.settled else 1.0
-	lands = [lerpf(lands[0], WorldGen.sandy(climate), k), lerpf(lands[1], WorldGen.ashen(climate), k), lerpf(lands[2], WorldGen.gloaming(climate), k)]
+	lands = [lerpf(lands[0], WorldGen.sandy(climate), k), lerpf(lands[1], WorldGen.ashen(climate), k), lerpf(lands[2], WorldGen.gloaming(climate), k), lerpf(lands[3], WorldGen.fenny(climate), k), lerpf(lands[4], WorldGen.blooming(climate), k)]
 	air.settled = spawned
 	day.skies(view.gen, player.position, view.ox, view.oz, session.now(), t, climate, 1.0 - exp(-dt * 0.4) if air.settled else 1.0)
-	day.update(t, smoothstep(-0.2, -0.6, climate.x), lands[0], lands[1], lands[2])
+	day.update(t, smoothstep(-0.2, -0.6, climate.x), lands[0], lands[1], lands[2], lands[3], lands[4])
 	var snow := WorldGen.snowiness(climate, player.position.y)
 	rain.update(get_viewport().get_camera_3d().global_position, day.weather, snow, day.env.fog_light_color)
 	sfx.rain(dt, day.weather.rain * (1.0 - snow), rain.indoors)
@@ -345,6 +347,7 @@ func _process(dt: float) -> void:
 		for b: Dictionary in bodies.values():
 			b.from += d
 			b.to += d
+		for l: Dictionary in lines.values(): l.at += d
 
 func _physics_process(dt: float) -> void:
 	if player and spawned and not session.me.get("dead", false) and view.ground_at(view.ox + player.position.x, view.oz + player.position.z):
@@ -359,7 +362,7 @@ func _hands(dt: float) -> void:
 	if stick != Vector2.ZERO:
 		_look(stick * stick.length() * 1050.0 * dt)
 	var held := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or Input.is_action_pressed("attack")
-	if held and piece == "" and Time.get_ticks_msec() - swing_at > 450:
+	if held and piece == "" and session.me.get("held", "") != "rod" and Time.get_ticks_msec() - swing_at > 450:
 		strike()
 
 func _look(rel: Vector2) -> void:
@@ -452,7 +455,7 @@ func _see(k: String, r: Vector2i, at: Vector3, yaw: float, act: int, hp: float, 
 	if act == 2 and b.get("act", 0) != 2 and kind != "":  # hear it coming
 		var far := at.distance_to(player.position)
 		if far < 30.0:
-			var deep: float = {"brute": 0.62, "boar": 0.85, "wolf": 1.15, "grub": 1.45}.get(kind, 1.0)
+			var deep: float = {"brute": 0.62, "boar": 0.85, "wolf": 1.15, "mirejaw": 0.55, "grub": 1.45}.get(kind, 1.0)
 			sfx.play("hum" if kind == "sentinel" else "growl", -9.0 - far * 0.6, deep * randf_range(0.94, 1.06))
 	b.act = act
 	b.hp = hp
@@ -529,6 +532,18 @@ func _event(m: Array) -> void:
 			if d < 50.0:
 				sfx.play("clink" if m[4] == "mine" else "thud", -6.0 - d * 0.5, randf_range(0.9, 1.1))
 				_burst(at, m[4])
+		"float":
+			_line(m[1], view.to_scene(m[2], m[3], m[4]))
+		"dip":
+			if lines.has(m[1]):
+				lines[m[1]].dip = 1.0
+				sfx.play("plop", -6.0 - lines[m[1]].at.distance_to(player.position) * 0.8)
+				_burst(lines[m[1]].at, "splash")
+				if m[1] == session.pid: hud.toast("A bite! Strike now")
+		"reel":
+			if lines.has(m[1]):
+				lines[m[1]].node.queue_free()
+				lines.erase(m[1])
 		"boom":
 			_boom(view.to_scene(m[1], m[2], m[3]))
 		"fell":
@@ -543,6 +558,60 @@ func _event(m: Array) -> void:
 		"box":
 			hud.open_box(Vector2i(m[1], m[2]), m[3], m[4])
 			_capture(false)
+
+var lines := {}  # who -> {node, float, cord, at, dip, born}
+
+## A fishing line in the water: a float, and a cord sagging back to the tip of the rod.
+func _line(who: int, at: Vector3) -> void:
+	if at.distance_to(player.position) > 90.0 or lines.has(who):
+		return
+	var n := Node3D.new()
+	var st := Meshes.begin()
+	Meshes.blob(st, Vector3(0, 0.03, 0), Vector3(0.055, 0.06, 0.055), Color(0.92, 0.26, 0.18), 0.0, 2)
+	Meshes.blob(st, Vector3(0, -0.02, 0), Vector3(0.056, 0.05, 0.056), Color(0.96, 0.94, 0.88), 0.0, 2)
+	Meshes.rod(st, Vector3(0, 0.06, 0), Vector3(0, 0.16, 0), 0.010, 0.006, Color(0.2, 0.2, 0.2), 5)
+	var f := MeshInstance3D.new()
+	f.mesh = Meshes.finish(st, Meshes.plain())
+	var c := MeshInstance3D.new()
+	c.mesh = ImmediateMesh.new()
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(0.95, 0.95, 0.9)
+	c.material_override = m
+	c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(f)
+	n.add_child(c)
+	view.content.add_child(n)
+	lines[who] = {"node": n, "float": f, "cord": c, "at": at, "dip": 0.0, "born": Time.get_ticks_msec()}
+
+func _tick_lines(dt: float) -> void:
+	for who: int in lines.keys():
+		var l: Dictionary = lines[who]
+		var body: Avatar = player.avatar if who == session.pid else bodies.values().filter(func(b: Dictionary) -> bool: return b.kind == "" and b.id == who).map(func(b: Dictionary) -> Avatar: return b.node).pop_front()
+		if body == null or not body.visible:
+			l.node.queue_free()
+			lines.erase(who)
+			continue
+		var tip: Vector3 = body.hand.global_transform * Vector3(0, 1.92, 0.24)
+		var t: float = (Time.get_ticks_msec() - l.born) / 1000.0
+		l.dip = move_toward(l.dip, 0.0, dt / Items.BITE)
+		var fly := minf(t / 0.45, 1.0)
+		var at: Vector3 = tip.lerp(l.at, fly) + Vector3(0, sin(fly * PI) * 1.2, 0)
+		if fly >= 1.0:
+			if not l.has("wet"):
+				l["wet"] = true
+				sfx.play("plop", -14.0 - at.distance_to(player.position), 1.4)
+			at.y += sin(t * 2.3) * 0.015 - 0.14 * l.dip * (0.7 + 0.3 * sin(t * 24.0))
+		l.float.global_position = at
+		l.float.rotation = Vector3(sin(t * 1.7) * 0.14, 0, cos(t * 1.3) * 0.14)
+		var im: ImmediateMesh = l.cord.mesh
+		im.clear_surfaces()
+		im.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
+		l.cord.global_transform = Transform3D.IDENTITY
+		var slack: float = 0.10 * tip.distance_to(at) * (1.0 - l.dip)
+		for i in 13:
+			im.surface_add_vertex(tip.lerp(at + Vector3(0, 0.12, 0), i / 12.0) - Vector3(0, sin(i / 12.0 * PI) * slack, 0))
+		im.surface_end()
 
 func _boom(at: Vector3) -> void:
 	var d := at.distance_to(player.position)
@@ -568,7 +637,7 @@ func _burst(at: Vector3, kind: String) -> void:
 	var m := BoxMesh.new()
 	m.size = Vector3.ONE * 0.11
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = {"chop": Color(0.72, 0.52, 0.32), "mine": Color(0.70, 0.68, 0.64), "flesh": Color(1.0, 0.85, 0.6)}.get(kind, Color(0.5, 0.72, 0.32))
+	mat.albedo_color = {"chop": Color(0.72, 0.52, 0.32), "mine": Color(0.70, 0.68, 0.64), "flesh": Color(1.0, 0.85, 0.6), "splash": Color(0.80, 0.93, 0.97)}.get(kind, Color(0.5, 0.72, 0.32))
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.material = mat
 	p.mesh = m
@@ -586,6 +655,10 @@ func strike() -> void:
 	player.avatar.attack()
 	sfx.play("swish", -10.0, randf_range(0.9, 1.15))
 	var look := Vector3(-sin(player.yaw), 0, -cos(player.yaw))
+	if session.me.get("held", "") == "rod":
+		player.facing = atan2(look.x, look.z)
+		session.act("fish", [player.facing])
+		return
 	# turn toward whatever is closest to where we are looking
 	var best := {}
 	var score := 1e9
@@ -675,10 +748,10 @@ func _use_target() -> Dictionary:
 			best = {"act": "open", "args": [m[0].x, m[0].y, m[1]], "label": label}
 	if best.is_empty():
 		for n: Dictionary in view.nodes_near(player.position, 2.2):
-			if n.kind in ["berry", "mushroom", "flax"] and n.d < near:
+			if n.kind in ["berry", "mushroom", "flax", "bitterroot"] and n.d < near:
 				near = n.d
 				var r := WorldView.node_region(n.key)
-				best = {"act": "hit", "args": ["node", r.x, r.y, n.key], "label": {"berry": "Pick sunberries", "mushroom": "Gather mosscap", "flax": "Cut flax"}[n.kind]}
+				best = {"act": "hit", "args": ["node", r.x, r.y, n.key], "label": {"berry": "Pick sunberries", "mushroom": "Gather mosscap", "flax": "Cut flax", "bitterroot": "Pull bitterroot"}[n.kind]}
 	return best
 
 func _unhandled_input(e: InputEvent) -> void:

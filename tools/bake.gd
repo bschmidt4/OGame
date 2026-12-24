@@ -21,7 +21,7 @@ func _init() -> void:
 		if not want or "body" in want:
 			_body(b, build, tag)
 		for id: String in Items.WORN:
-			if id != "cloak" and (not want or id in want):
+			if id not in ["cloak", "rain_cape"] and (not want or id in want):
 				var g := People.garment(id, build, b)
 				_save(_parts(g[0], b, 5200), id + tag)
 	for i in People.HAIRS.size():
@@ -41,7 +41,7 @@ func _body(b: Sculpt.Field, build: int, tag: String) -> void:
 	var t := Time.get_ticks_msec()
 	var m := Sculpt.thin(Sculpt.mesh(b, BOX, fine), 21000)
 	var covers := []
-	for id: String in Items.WORN:
+	for id: String in Items.WORN.slice(0, Items.SCALP):
 		covers.append(People.garment(id, build, b)[1] if id != "cloak" else func(_p: Vector3) -> float: return 1.0)
 	covers.append(People.scalp)  # one past the last garment: hair
 	var arr := _skinned(m, b, b)

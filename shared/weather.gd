@@ -27,7 +27,7 @@ static func sky(w: WorldGen, x: float, z: float, now: float, c: Vector2) -> floa
 		return fixed
 	var a := w.noise(x - now * WIND.x, z - now * WIND.y, FRONT, 501)
 	var b := w.noise(x - now * WIND.x * 1.6, z + now * WIND.y * 0.4, FRONT * 0.42, 502)
-	return clampf(0.44 + a * 0.95 + b * 0.38 + c.y * 0.12, 0.10, 1.0)
+	return clampf(0.44 + a * 0.95 + b * 0.38 + c.y * 0.12 + WorldGen.fenny(c) * 0.10, 0.10, 1.0)
 
 ## Seconds between strokes of lightning in a storm, and where: [seconds since the last, x, z offset]. Shared, like the rest.
 static func bolt(w: WorldGen, now: float, storm: float) -> Array:

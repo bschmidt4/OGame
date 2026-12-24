@@ -271,7 +271,18 @@ static func grass(w: WorldGen, x0: float, z0: float, count: int) -> Dictionary:
 				out.lily.append_array([c0 * r, 0.0, s0 * r, u * PATCH, 0.0, r, 0.0, wet[1][o] + 0.03, -s0 * r, 0.0, c0 * r, t * PATCH, 1.0, 1.0, 1.0, 1.0])
 			if e < 0.5 + roll * 1.6:
 				continue
-		if h < 1.8 or ny < 0.77:
+		var fen := WorldGen.fenny(_lerp_grid(cl, u, t))
+		if fen > 0.4 and h < 0.7 and h > -1.4:  # sedge at the water's edge, lilies on the still pools
+			var bunch := sin(x * 0.17 + 1.0) * sin(z * 0.15) + 0.6 * sin(x * 0.06 - z * 0.08)
+			var c0 := cos(turn)
+			var s0 := sin(turn)
+			if h > -0.55 and roll < 0.13 + 0.12 * bunch:
+				var r := 0.7 + roll * 3.4
+				out.reed.append_array([c0 * r, 0.0, s0 * r, u * PATCH, 0.0, r, 0.0, h - 0.05, -s0 * r, 0.0, c0 * r, t * PATCH, 0.46 + roll, 0.54, 0.20, 1.0])
+			elif h < -0.5 and bunch < -0.1 and roll < 0.055:
+				var r := 0.7 + roll * 10.0
+				out.lily.append_array([c0 * r, 0.0, s0 * r, u * PATCH, 0.0, r, 0.0, Cfg.WATER + 0.03, -s0 * r, 0.0, c0 * r, t * PATCH, 1.0, 1.0, 1.0, 1.0])
+		if h < lerpf(1.8, 0.12 + 0.35 * roll, fen) or ny < 0.77:
 			continue
 		var bare: bool = mask[mini(int(t * PATCH * 2.0), M - 1) * M + mini(int(u * PATCH * 2.0), M - 1)] > 0 and roll > 0.16 * floor_grass
 		if bare or maxf(dirt[j * G + i], WorldGen.scree(ny, dirt[j * G + i])) > 0.25 + roll * 0.5:
@@ -310,6 +321,12 @@ static func grass(w: WorldGen, x0: float, z0: float, count: int) -> Dictionary:
 			if gloam > 0.4 and v < 0.45:
 				kind = "gleam"
 				col = Color(0.35, 0.85, 1.0) if v < 0.3 else Color(0.55, 1.0, 0.75)
+			elif fen > 0.4 and v < 0.75:
+				kind = "fern"
+				col = Color(0.30, 0.46, 0.14).lerp(Color(0.56, 0.62, 0.22), v)
+			elif WorldGen.blooming(ck) > 0.4 and v < 0.86:  # petals lie in drifts
+				kind = "fallen" if v < 0.60 else "bloom"
+				col = Color(1.0, 0.72, 0.82).lerp(Color(1.0, 0.92, 0.95), fposmod(v * 13.0, 1.0))
 			elif ck.y > 0.14 and v < 0.42:
 				kind = "fern"
 				col = Color(0.36, 0.58, 0.20).lerp(Color(0.52, 0.70, 0.26), v * 2.0).lerp(Color(0.10, 0.50, 0.46), gloam)

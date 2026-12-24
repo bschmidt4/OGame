@@ -319,7 +319,7 @@ func _finish_tile(k: Vector3i, d: Dictionary) -> void:
 		for i in list.size():
 			var key: String = list[i][0]
 			var e := {"mm": mm, "i": i, "t": list[i][1], "shape": null, "kind": kind, "tile": k, "m": m}
-			if t.body != null and kind not in ["berry", "mushroom", "flax", "shrub"]:
+			if t.body != null and kind not in ["berry", "mushroom", "flax", "shrub", "bitterroot"]:
 				var cs := CollisionShape3D.new()
 				if kind in ["boulder", "dome"]:
 					cs.shape = _hull(m)

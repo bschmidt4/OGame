@@ -5,19 +5,20 @@ class_name Beasts
 
 const F := Sculpt.Field
 const B := preload("res://client/beast_rig.gd")
-const KINDS: Array[String] = ["deer", "wolf", "boar", "grub", "brute", "sentinel"]
+const KINDS: Array[String] = ["deer", "wolf", "boar", "grub", "brute", "sentinel", "mirejaw"]
 const BOXES := {
 	"deer": AABB(Vector3(-0.50, -0.03, -0.80), Vector3(1.00, 2.45, 1.90)), "wolf": AABB(Vector3(-0.30, -0.03, -1.05), Vector3(0.60, 1.30, 2.00)),
 	"boar": AABB(Vector3(-0.36, -0.03, -0.85), Vector3(0.72, 1.35, 1.95)), "grub": AABB(Vector3(-0.85, -0.03, -0.42), Vector3(1.70, 1.75, 0.95)),
-	"brute": AABB(Vector3(-1.35, -0.03, -0.75), Vector3(2.70, 2.75, 1.65)), "sentinel": AABB(Vector3(-1.35, -0.03, -0.65), Vector3(2.70, 2.75, 1.30)),
+	"mirejaw": AABB(Vector3(-0.56, -0.03, -2.05), Vector3(1.12, 0.78, 3.60)), "brute": AABB(Vector3(-1.35, -0.03, -0.75), Vector3(2.70, 2.75, 1.65)), "sentinel": AABB(Vector3(-1.35, -0.03, -0.65), Vector3(2.70, 2.75, 1.30)),
 }
-const STEP := {"deer": 0.0070, "wolf": 0.0060, "boar": 0.0066, "grub": 0.0062, "brute": 0.0105, "sentinel": 0.0100}
+const STEP := {"deer": 0.0070, "wolf": 0.0060, "boar": 0.0066, "grub": 0.0062, "brute": 0.0105, "sentinel": 0.0100, "mirejaw": 0.0095}
 
 static func parts(kind: String) -> Dictionary:
 	match kind:
 		"deer": return _deer()
 		"wolf": return _wolf()
 		"boar": return _boar()
+		"mirejaw": return _mirejaw()
 		"grub": return _grubkin("grub")
 		"brute": return _grubkin("brute")
 	return _sentinel()
@@ -174,6 +175,70 @@ static func _wolf() -> Dictionary:
 			teeth.cone(B.HEAD, Vector3((0.021 + i * 0.003) * s, 0.932, 0.772 - i * 0.022), Vector3((0.021 + i * 0.003) * s, 0.918, 0.772 - i * 0.022), 0.0048, 0.001, 0.002)
 	return {"parts": [part(f, 14000, 1, coat), part(teeth, 500, 3, Color(0.93, 0.89, 0.80), 0.003)],
 		"eyes": [{"at": Vector3(0.0425, 0.9855, 0.6760), "r": 0.0130, "look": Vector3(0.62, 0.05, 0.78), "iris": Color(0.90, 0.60, 0.12)}]}
+
+## Long, low and armoured: a flat skull that is mostly jaw, a deep tail, and a row of blades down the back.
+static func _mirejaw() -> Dictionary:
+	var f := F.new()
+	f.ell(B.HIPS, Vector3(0, 0.345, -0.50), Vector3(0.215, 0.150, 0.30), 0.06)
+	f.ell(B.SPINE, Vector3(0, 0.335, -0.10), Vector3(0.265, 0.165, 0.40), 0.08)
+	f.ell(B.CHEST, Vector3(0, 0.335, 0.32), Vector3(0.230, 0.155, 0.30), 0.08)
+	f.cone(B.NECK, Vector3(0, 0.345, 0.50), Vector3(0, 0.360, 0.74), 0.165, 0.130, 0.06)
+	f.ell(B.NECK, Vector3(0, 0.255, 0.64), Vector3(0.120, 0.075, 0.16), 0.05)  # pouch under the throat
+	f.cone(B.TAIL1, Vector3(0, 0.335, -0.70), Vector3(0, 0.265, -1.28), 0.170, 0.095, 0.05)
+	f.cone(B.TAIL2, Vector3(0, 0.265, -1.28), Vector3(0, 0.215, -1.95), 0.095, 0.018, 0.04)
+	_legs(f, "mirejaw", [0.085, 0.080, 0.060, 0.042, 0.036], [0.110, 0.080, 0.045, 0.038], 0.035)
+	for s: float in [1.0, -1.0]:
+		var side := B.L if s > 0 else B.R
+		for q: Array in [[side + B.FHOOF, Vector3(0.345, 0.045, 0.40)], [side + B.HHOOF, Vector3(0.345, 0.045, -0.48)]]:
+			for t in 4:  # long splayed toes
+				var a := (t - 1.2) * 0.42
+				var p: Vector3 = q[1] * Vector3(s, 1, 1)
+				f.cone(q[0], p + Vector3(0, -0.012, 0.01), p + Vector3(sin(a) * 0.13 * s, -0.026, cos(a) * 0.13), 0.026, 0.013, 0.016)
+	# skull: broad behind the eyes, narrowing to a blunt, swollen nose
+	f.ell(B.HEAD, Vector3(0, 0.385, 0.86), Vector3(0.150, 0.078, 0.150), 0.05)
+	f.cone(B.HEAD, Vector3(0, 0.378, 0.94), Vector3(0, 0.350, 1.36), 0.098, 0.062, 0.035, false, Vector3.UP, 1.75)
+	f.ell(B.HEAD, Vector3(0, 0.362, 1.375), Vector3(0.078, 0.046, 0.065), 0.025)
+	f.cone(B.JAW, Vector3(0, 0.300, 0.84), Vector3(0, 0.288, 1.35), 0.110, 0.052, 0.012, false, Vector3.UP, 2.4)
+	for s: float in [1.0, -1.0]:
+		f.ell(B.JAW, Vector3(0.105 * s, 0.310, 0.84), Vector3(0.045, 0.055, 0.090), 0.02)
+		f.ell(B.HEAD, Vector3(0.082 * s, 0.452, 0.905), Vector3(0.036, 0.040, 0.052), 0.022)  # eyes ride high, above the water
+		f.ell(B.HEAD, Vector3(0.108 * s, 0.456, 0.922), Vector3(0.016, 0.017, 0.022), 0.010, true)
+		f.ell(B.HEAD, Vector3(0.030 * s, 0.404, 1.395), Vector3(0.018, 0.014, 0.020), 0.012)
+		f.ell(B.HEAD, Vector3(0.032 * s, 0.415, 1.402), Vector3(0.007, 0.007, 0.010), 0.005, true)
+		for i in 5:  # lips that never quite meet
+			f.ell(B.HEAD, Vector3((0.098 - i * 0.006) * s, 0.342, 0.98 + i * 0.085), Vector3(0.022, 0.018, 0.034), 0.016)
+	f.clip = func(p: Vector3) -> float: return -p.y
+	var skin := func(p: Vector3, n: Vector3) -> Color:
+		var c := Color(0.185, 0.235, 0.130).lerp(Color(0.105, 0.140, 0.095), smoothstep(-0.1, 0.5, _n(p, 11.0) + 0.3))
+		c = c.lerp(Color(0.30, 0.36, 0.15), smoothstep(0.15, 0.55, _n(p, 23.0)) * 0.6)
+		var band := smoothstep(0.55, 0.95, sin(p.z * 15.0 + absf(p.x) * 7.0)) * smoothstep(0.02, 0.10, absf(p.x) + (0.40 - p.y) * 0.3)
+		c = c.lerp(Color(0.34, 0.15, 0.24), band * 0.75)  # colours that say leave it alone
+		c = c.lerp(Color(0.66, 0.60, 0.38), smoothstep(-0.15, -0.75, n.y) * smoothstep(0.34, 0.22, p.y))  # belly
+		c = c.lerp(Color(0.74, 0.46, 0.20), smoothstep(-0.1, -0.7, n.y) * smoothstep(0.50, 0.56, p.z) * smoothstep(0.90, 0.78, p.z))  # pouch
+		return c.lerp(Color(0.10, 0.09, 0.09), smoothstep(0.020, 0.008, (Vector3(absf(p.x), p.y, p.z) - Vector3(0.032, 0.415, 1.402)).length()))
+	var a := F.new()  # scutes
+	for i in 25:
+		var z := 0.62 - i * 0.098
+		var bone: int = B.NECK if z > 0.48 else B.CHEST if z > 0.12 else B.SPINE if z > -0.32 else B.HIPS if z > -0.74 else B.TAIL1 if z > -1.26 else B.TAIL2
+		var top := lerpf(0.485, 0.505, smoothstep(0.6, 0.0, z)) if z > -0.32 else lerpf(0.495, 0.245, smoothstep(-0.32, -1.85, z) * 0.98)
+		var big := sin(PI * clampf((i + 2.0) / 27.0, 0.0, 1.0))
+		for s: float in ([1.0, -1.0] if z > -1.26 else [0.0]):
+			var x := s * lerpf(0.050, 0.030, smoothstep(-0.3, -1.2, z))
+			a.cone(bone, Vector3(x, top - 0.035, z), Vector3(x * 1.15, top + 0.025 + 0.050 * big, z - 0.045), 0.032 + 0.012 * big, 0.004, 0.006, false, Vector3.RIGHT, 0.45)
+			if s != 0.0 and i % 2 == 0 and z > -0.8:
+				a.cone(bone, Vector3(s * 0.135, top - 0.050, z), Vector3(s * 0.155, top + 0.002, z - 0.040), 0.030, 0.005, 0.006)
+	var horn := func(p: Vector3, _n_: Vector3) -> Color: return Color(0.14, 0.15, 0.10).lerp(Color(0.52, 0.46, 0.30), smoothstep(0.46, 0.56, p.y + maxf(-p.z - 0.7, 0.0) * 0.2))
+	var teeth := F.new()
+	for s: float in [1.0, -1.0]:
+		for i in 9:
+			var u := i / 8.0
+			var x := lerpf(0.104, 0.056, u) * s
+			var z := lerpf(0.97, 1.395, u)
+			var l := 0.034 + (0.022 if i in [6, 8, 2] else 0.0)
+			teeth.cone(B.HEAD, Vector3(x, 0.338, z), Vector3(x * 1.05, 0.338 - l, z + 0.004), 0.0100, 0.0015, 0.003)
+			if i % 2 == 1: teeth.cone(B.JAW, Vector3(x * 0.98, 0.300, z - 0.02), Vector3(x * 1.08, 0.352, z - 0.02), 0.0095, 0.0015, 0.003)
+	return {"parts": [part(f, 14000, 2, skin), part(a, 3600, 3, horn, 0.006), part(teeth, 1000, 3, Color(0.90, 0.85, 0.68), 0.004)],
+		"eyes": [{"at": Vector3(0.0985, 0.4570, 0.9200), "r": 0.0200, "look": Vector3(0.80, 0.25, 0.55), "iris": Color(1.0, 0.62, 0.10)}]}
 
 static func _boar() -> Dictionary:
 	var f := F.new()

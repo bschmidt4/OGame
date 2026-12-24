@@ -3,8 +3,8 @@ class_name WorldGen
 ## so terrain is never sent or stored: only what players change is.
 ## Uses 64-bit integer lattice noise, so it stays exact far beyond where 32-bit noise breaks up.
 
-enum { MEADOW, FOREST, AUTUMN, DESERT, SNOW, ASH, GLOAM }
-const BIOME_NAMES := ["Greenreach Meadows", "Mosswood", "Emberleaf Hills", "Sunscour Desert", "Palewind Heights", "Cinderreach", "Gloamhollow"]
+enum { MEADOW, FOREST, AUTUMN, DESERT, SNOW, ASH, GLOAM, FEN, BLOSSOM }
+const BIOME_NAMES := ["Greenreach Meadows", "Mosswood", "Emberleaf Hills", "Sunscour Desert", "Palewind Heights", "Cinderreach", "Gloamhollow", "The Drowned Fens", "Petalfall Terraces"]
 
 const K1 := 0x1E3779B97F4A7C15
 const K2 := 0x3F58476D1CE4E5B9
@@ -167,6 +167,19 @@ func _shape(x: float, z: float, v: PackedFloat32Array, octaves := 3, bumps := tr
 			var crest := maxf(sa / whole * smoothstep(1.3, 0.5, absf(ca)), sb / whole * smoothstep(1.3, 0.5, absf(cb)))
 			crest = maxf(crest, smoothstep(0.45, 0.1, (ga + gb).length() / maxf(ga.length() + gb.length(), 0.001)))  # or two slopes cancel out
 			h += mm * lerpf(_erode(x, z, ga + gb, octaves), -9.0 * smoothstep(0.10, 0.75, -whole), smoothstep(0.1, 0.8, crest))
+	var steps := blooming(c)
+	if steps > 0.0 and bumps:  # terraces: broad treads, short banks, and edges that wander
+		var tread := 5.5
+		var u := (h + v[3] * 3.0 + v[4] * 0.8) / tread
+		var f := u - floorf(u)
+		h += (smoothstep(0.76, 0.98, f) - f + 0.13) * tread * steps
+	var fen := fenny(c)
+	if fen > 0.0:  # sunk to the sea, with slow channels winding through; high ground stands out as islands
+		var bog := 0.45
+		if bumps:
+			bog += v[10] * 1.9 + v[3] * 1.5 + v[4] * 1.1
+			bog = maxf(bog, -1.5) - 2.6 * smoothstep(0.10, 0.02, absf(v[7] + v[8] * 0.45 + v[10] * 0.12))
+		h = lerpf(h, bog + maxf(h - 26.0, 0.0), fen)
 	if ash > 0.0:  # scorched highland, with basins of fire that never reach its rim
 		h = lerpf(h, maxf(h, Cfg.LAVA + 7.0 + v[3] * 3.0) + absf(v[8]) * 9.0 + absf(v[4]) * 2.5, smoothstep(0.0, 0.5, ash))
 		h = lerpf(h, Cfg.LAVA - 3.0, smoothstep(0.55, 0.95, ash) * smoothstep(0.05, 0.17, v[7] + v[8] * 0.35 + v[4] * 0.04))
@@ -253,7 +266,15 @@ static func ashen(c: Vector2) -> float:
 	return smoothstep(0.24, 0.36, c.x) * smoothstep(0.02, 0.16, c.y)
 
 static func gloaming(c: Vector2) -> float:
-	return smoothstep(0.36, 0.46, c.y) * smoothstep(0.26, 0.16, c.x) * smoothstep(-0.42, -0.32, c.x)
+	return smoothstep(0.36, 0.46, c.y) * smoothstep(0.02, -0.06, c.x) * smoothstep(-0.42, -0.32, c.x)
+
+## Warm and wet: ground that sinks to the level of the sea.
+static func fenny(c: Vector2) -> float:
+	return smoothstep(0.10, 0.20, c.y) * smoothstep(0.02, 0.09, c.x) * smoothstep(0.26, 0.21, c.x)
+
+## Mild and dry: hillsides in steps, under cherry trees.
+static func blooming(c: Vector2) -> float:
+	return smoothstep(-0.14, -0.24, c.y) * smoothstep(-0.18, -0.10, c.x) * smoothstep(0.26, 0.18, c.x)
 
 func _layers(x: float, z: float) -> PackedFloat32Array:
 	var v := PackedFloat32Array()
@@ -372,6 +393,10 @@ static func biome_from(c: Vector2, h: float) -> int:
 		return DESERT if c.y < 0.1 else ASH
 	if gloaming(c) > 0.5:
 		return GLOAM
+	if fenny(c) > 0.5:
+		return FEN
+	if blooming(c) > 0.5:
+		return BLOSSOM
 	if c.y > 0.22:
 		return FOREST
 	if c.x < -0.12 and c.y < 0.1:
@@ -392,11 +417,15 @@ static func ground_color(c: Vector2, h: float, dirt := 0.0) -> Color:
 	g = g.lerp(Color(0.28, 0.48, 0.18), smoothstep(0.1, 0.4, c.y))
 	g = g.lerp(Color(0.64, 0.55, 0.22), smoothstep(-0.05, -0.2, c.x) * smoothstep(0.18, 0.05, c.y))
 	g = g.lerp(Color(0.12, 0.42, 0.33), gloaming(c))
-	g = g.lerp(Color(0.78, 0.61, 0.36), dirt * 0.85)
+	g = g.lerp(Color(0.56, 0.68, 0.30), blooming(c) * 0.8)
+	var fen := fenny(c)
+	g = g.lerp(Color(0.33, 0.43, 0.15), fen)
+	g = g.lerp(Color(0.78, 0.61, 0.36).lerp(Color(0.34, 0.28, 0.17), fen), dirt * 0.85)
 	g = g.lerp(Color(0.84, 0.70, 0.50), sandy(c))
 	g = g.lerp(Color(0.40, 0.33, 0.27), ashen(c))
 	g = g.lerp(Color(0.87, 0.89, 0.97), snowiness(c, h))
-	return g.lerp(Color(0.88, 0.81, 0.62), smoothstep(2.6, 1.0, h))
+	g = g.lerp(Color(0.88, 0.81, 0.62), smoothstep(2.6, 1.0, h) * (1.0 - fen))
+	return g.lerp(Color(0.24, 0.22, 0.13), smoothstep(0.35, -0.25, h) * fen)  # black mud at the waterline
 
 ## Bare sandy earth where a grassy slope is nearly too steep to hold turf.
 static func scree(ny: float, dirt: float) -> float:
@@ -451,6 +480,8 @@ func landmarks(r: Vector2i) -> Array:
 			low = minf(low, e)
 			high = maxf(high, e)
 		y /= 9.0
+		if fenny(c) > 0.5 and y < 3.0 and high < 9.0:  # built up on a mound, out of the wet
+			y = 2.6
 		if r != Vector2i.ZERO and rivers.at(self, x, z)[0] < rad + 26.0:  # keep clear of water
 			continue
 		if ashen(c) > 0.4 and low < Cfg.LAVA + 1.5:
@@ -498,25 +529,29 @@ func nodes(cx: int, cz: int) -> Array:
 					out.append({"i": j * 8 + i, "kind": "rock" if u < 0.13 else "boulder", "x": x, "y": height(x, z), "z": z, "rot": float((s >> 40) & 0xFF) / 255.0 * TAU, "s": 0.7 + float((s >> 48) & 0xFF) / 255.0 * 0.4})
 				continue
 			var h := height(x, z)
-			if h < 1.2:
-				continue
 			var b := biome_from(cl, h)
+			if h < (-1.1 if b == FEN else 1.2):
+				continue
 			if b == ASH and h < Cfg.LAVA + 0.8:
 				continue
-			var tree_p: float = [0.10, 0.60, 0.34, 0.05, 0.20, 0.09, 0.42][b] + grove * [0.5, 0.5, 0.5, 0.22, 0.5, 0.1, 0.5][b]
+			var tree_p: float = [0.10, 0.60, 0.34, 0.05, 0.20, 0.09, 0.42, 0.40, 0.24][b] + grove * [0.5, 0.5, 0.5, 0.22, 0.5, 0.1, 0.5, 0.4, 0.6][b]
 			if u < tree_p:
-				kind = ["oak", "oak", "maple", "palm" if (s >> 52) & 3 else "cactus", "pine", "snag", "oak" if (s >> 52) & 1 else "glowcap"][b]
+				kind = ["oak", "oak", "maple", "palm" if (s >> 52) & 3 else "cactus", "pine", "snag", "oak" if (s >> 52) & 1 else "glowcap", "cypress", "bamboo" if noise(x, z, 60.0, 34) > 0.16 else "cherry"][b]
+				if b == FEN and h > 9.0:
+					kind = "oak"
 				if b == FOREST and (s >> 50) & 3 == 0 or b < DESERT and h > 62.0:
 					kind = "pine"
+			elif b == FEN and h < 9.0:  # no stone in a bog: what grows here is worth the trip
+				kind = "bitterroot" if u > 0.90 and h > 0.1 else "mushroom" if u > 0.84 and h > 0.3 else "flax" if u > 0.78 and h > 0.3 else "rock" if u < tree_p + 0.02 and h > 0.3 else ""
 			elif u < tree_p + 0.045:
 				kind = "rock"
 			elif u < tree_p + (0.16 if b == ASH else 0.07):
 				kind = "dome" if b == DESERT else "boulder"
-			elif u < tree_p + (0.115 if h > 45.0 or b >= DESERT else 0.085):
+			elif u < tree_p + (0.115 if h > 45.0 or b >= DESERT and b < FEN else 0.085):
 				kind = "ore"
 			elif u > 0.93:
-				kind = "berry" if b < DESERT or b == SNOW else ""
-			elif u > 0.80 and u < 0.86 and b < DESERT:
+				kind = "berry" if b < DESERT or b in [SNOW, BLOSSOM] else ""
+			elif u > 0.80 and u < 0.86 and (b < DESERT or b == BLOSSOM):
 				kind = "shrub"
 			elif u >= 0.86:
 				kind = "mushroom" if b in [FOREST, AUTUMN, GLOAM] else "flax" if b != ASH else ""

@@ -128,8 +128,8 @@ static func aim(t: float) -> Vector3:
 	var dir := Vector3(cos(a), sin(a), 0.42).normalized()
 	return dir if dir.y > -0.06 else -dir
 
-## land: how much of each stranger land surrounds the player (see WorldGen.sandy, ashen, gloaming).
-func update(t: float, cold: float, sand := 0.0, ash := 0.0, gloam := 0.0) -> void:
+## land: how much of each stranger land surrounds the player (see WorldGen.sandy, ashen, gloaming, fenny, blooming).
+func update(t: float, cold: float, sand := 0.0, ash := 0.0, gloam := 0.0, fen := 0.0, bloom := 0.0) -> void:
 	var a := (t - 0.25) * TAU  # 0.25 sunrise, 0.5 noon, 0.75 sunset
 	var dir := Vector3(cos(a), sin(a), 0.42).normalized()
 	var up := dir.y
@@ -154,7 +154,7 @@ func update(t: float, cold: float, sand := 0.0, ash := 0.0, gloam := 0.0) -> voi
 	zen = _mix(zen, slate * gloom * 0.85, grey * 0.75)
 	haze = _mix(haze, slate * gloom, grey * 0.85)
 	amb = _mix(amb, slate.lightened(0.25), grey * 0.6)
-	var air := {Color(1.0, 0.80, 0.44): sand * 0.85, Color(0.86, 0.66, 0.30): ash * 0.85, Color(0.10, 0.30, 0.34): gloam * 0.88}
+	var air := {Color(1.0, 0.80, 0.44): sand * 0.85, Color(0.86, 0.66, 0.30): ash * 0.85, Color(0.10, 0.30, 0.34): gloam * 0.88, Color(0.62, 0.68, 0.46): fen * 0.62, Color(0.99, 0.82, 0.86): bloom * 0.34}
 	for c: Color in air:
 		var k: float = air[c]
 		var c1 := c * lit
@@ -165,8 +165,8 @@ func update(t: float, cold: float, sand := 0.0, ash := 0.0, gloam := 0.0) -> voi
 	sun.light_energy *= (1.0 - 0.62 * gloam) * (1.0 - 0.45 * grey) * (1.0 - 0.5 * weather.dust)
 	sun.light_color = _mix(sun.light_color, Color(1.0, 0.84, 0.58), sand * 0.55 * day)
 	sun.light_color = _mix(sun.light_color, Color(0.55, 0.85, 0.95), gloam * 0.7)
-	env.fog_depth_end = 3600.0 * (1.0 - 0.55 * sand) * (1.0 - 0.62 * ash) * (1.0 - 0.80 * gloam) * (1.0 - 0.60 * weather.rain) * (1.0 - 0.86 * weather.dust)
-	env.fog_depth_begin = 60.0 * (1.0 - gloam * 0.8) * (1.0 - 0.6 * weather.rain) * (1.0 - 0.9 * weather.dust)
+	env.fog_depth_end = 3600.0 * (1.0 - 0.55 * sand) * (1.0 - 0.62 * ash) * (1.0 - 0.80 * gloam) * (1.0 - 0.70 * fen) * (1.0 - 0.60 * weather.rain) * (1.0 - 0.86 * weather.dust)
+	env.fog_depth_begin = 60.0 * (1.0 - maxf(gloam, fen) * 0.8) * (1.0 - 0.6 * weather.rain) * (1.0 - 0.9 * weather.dust)
 	sky.set_shader_parameter("cloud_sky", (zen.lerp(hor, 0.55)).lerp(Color(lit, lit, lit), 0.25))
 	sky.set_shader_parameter("sun_dir", dir)
 	if _spray_tint != haze:
@@ -175,6 +175,7 @@ func update(t: float, cold: float, sand := 0.0, ash := 0.0, gloam := 0.0) -> voi
 	var low := hor.srgb_to_linear()
 	RenderingServer.global_shader_parameter_set("air_low", Vector3(low.r, low.g, low.b))
 	for water in waters:
+		water.set_shader_parameter("bog", fen)
 		water.set_shader_parameter("zenith", zen)
 		water.set_shader_parameter("horizon", hor)
 	sky.set_shader_parameter("zenith", zen)

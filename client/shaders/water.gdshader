@@ -13,6 +13,7 @@ uniform vec4 shallow : source_color = vec4(0.30, 0.70, 0.66, 1.0);
 uniform vec4 deep : source_color = vec4(0.03, 0.22, 0.34, 1.0);
 uniform vec3 zenith : source_color = vec3(0.2, 0.5, 0.85);
 uniform vec3 horizon : source_color = vec3(0.75, 0.88, 0.95);
+uniform float bog = 0.0; // 0..1: still, tea-coloured water over black mud
 varying vec3 wpos;
 
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
@@ -29,6 +30,7 @@ void fragment() {
 	vec2 b = texture(swell_n, wpos.xz / 8.0 - TIME * vec2(0.021, 0.013)).rg;
 	vec2 c = texture(swell_n, wpos.xz / 128.0 + TIME * vec2(-0.003, 0.004)).rg;
 	vec2 tilt = (a - 0.5) * 0.9 + (b - 0.5) * 0.7 * (1.0 - smoothstep(10.0, 90.0, dist)) + (c - 0.5) * 0.9;
+	tilt *= 1.0 - 0.72 * bog;
 	vec3 n = normalize(vec3(-tilt.x * 0.55, 1.0, -tilt.y * 0.55));
 	vec3 view = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
 
@@ -38,7 +40,8 @@ void fragment() {
 	if (thick2 < 0.0) { bent = SCREEN_UV; thick2 = thick; } // never smear things standing in front
 	vec3 under = textureLod(screen_tex, bent, 0.0).rgb;
 	vec3 body = mix(shallow.rgb, deep.rgb, 1.0 - exp(-thick2 * 0.16));
-	float murk = 1.0 - exp(-thick2 * 0.32);
+	body = mix(body, mix(vec3(0.085, 0.095, 0.030), vec3(0.014, 0.022, 0.012), 1.0 - exp(-thick2 * 0.6)), bog);
+	float murk = 1.0 - exp(-thick2 * mix(0.32, 1.15, bog));
 
 	float fres = 0.03 + 0.97 * pow(1.0 - clamp(dot(n, view), 0.0, 1.0), 5.0);
 	fres = min(fres, 0.72);
@@ -51,7 +54,7 @@ void fragment() {
 
 	float lace = texture(paint, wpos.xz / 8.0 + TIME * 0.012).r * 0.6 + texture(paint, wpos.xz / 2.0 - TIME * 0.02).r * 0.4;
 	float lap = sin(TIME * 0.8 + texture(paint, wpos.xz / 64.0).r * 18.0) * 0.18;
-	float shore = (1.0 - smoothstep(0.0, 1.1, thick + lap)) * smoothstep(0.40, 0.58, lace + (0.6 - thick) * 0.35);
+	float shore = (1.0 - smoothstep(0.0, 1.1, thick + lap)) * smoothstep(0.40, 0.58, lace + (0.6 - thick) * 0.35) * (1.0 - 0.9 * bog);
 
 	ALBEDO = mix(body, vec3(0.92, 0.96, 0.96), shore * 0.9) * mix(murk, 1.0, shore) * (1.0 - fres * (1.0 - shore));
 	EMISSION = under * (1.0 - murk) * (1.0 - fres) * (1.0 - shore) + sky * fres * (1.0 - shore);

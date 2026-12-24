@@ -16,6 +16,7 @@ func _ready() -> void:
 	bank["clink"] = _make(0.3, func(t: float) -> float: return (sin(TAU * 1900.0 * t) + sin(TAU * 2710.0 * t) * 0.6) * exp(-t * 26.0) * 0.4 + randf_range(-1, 1) * 0.3 * exp(-t * 80.0))
 	bank["swish"] = _make(0.2, func(t: float) -> float: return randf_range(-1, 1) * sin(PI * t / 0.2) * 0.22)
 	bank["pop"] = _make(0.12, func(t: float) -> float: return sin(TAU * (520.0 + 2400.0 * t) * t) * exp(-t * 30.0) * 0.6)
+	bank["plop"] = _make(0.45, func(t: float) -> float: return sin(TAU * (190.0 + 900.0 * t) * t) * exp(-t * 17.0) * 0.55 + randf_range(-1, 1) * 0.28 * exp(-t * 11.0) * minf(t * 60.0, 1.0))
 	bank["ouch"] = _make(0.25, func(t: float) -> float: return sin(TAU * (260.0 - 420.0 * t) * t) * exp(-t * 14.0) * 0.8)
 	bank["growl"] = _make(0.55, func(t: float) -> float:
 		var throat := fposmod(t * (74.0 + 26.0 * t), 1.0) * 2.0 - 1.0  # a rough buzz, fluttering

@@ -7,8 +7,8 @@ static var _mats := {}
 static var _cache := {}
 static var _noise := {}
 
-const VARIANTS := {"oak": 3, "maple": 2, "pine": 3, "rock": 2, "boulder": 3, "dome": 2, "palm": 2, "snag": 2}
-const FAR := ["oak", "maple", "pine", "boulder", "dome", "cactus", "palm", "snag", "glowcap"]  ## still drawn in the distance
+const VARIANTS := {"oak": 3, "maple": 2, "pine": 3, "rock": 2, "boulder": 3, "dome": 2, "palm": 2, "snag": 2, "cypress": 3, "cherry": 3, "bamboo": 3}
+const FAR := ["oak", "maple", "pine", "boulder", "dome", "cactus", "palm", "snag", "glowcap", "cypress", "cherry", "bamboo"]  ## still drawn in the distance
 
 static func variant(kind: String, rot: float) -> String:
 	return "%s#%d" % [kind, int(rot * 1000.0) % int(VARIANTS.get(kind, 1))]
@@ -72,7 +72,7 @@ static func _leaf(buf: PackedByteArray, p: Vector2, a: float, length: float, wid
 			buf[o + 2] = clampi(int(k * col.b * 255.0), 0, 255)
 			buf[o + 3] = 255
 
-const LEAVES := ["broad", "needle", "ivy", "fern", "clover", "bloom"]
+const LEAVES := ["broad", "needle", "ivy", "fern", "clover", "bloom", "moss", "blossom", "cane"]
 static func leaf_tex(name: String) -> ImageTexture:
 	if _tex.has(name):
 		return _tex[name]
@@ -124,6 +124,28 @@ static func leaf_tex(name: String) -> ImageTexture:
 					_leaf(buf, p, t + TAU * k / 5.0, 27, 11, rng.randf_range(0.88, 1.0))
 				for k in 5:
 					_leaf(buf, p - Vector2.from_angle(k * 1.26) * 5, k * 1.26, 10, 5, 1.0, Color(1.0, 0.86, 0.35))
+		"moss":  # long threads hanging from a branch
+			for i in 74:
+				var x := rng.randf_range(16, 240)
+				var l := rng.randf_range(90, 236) * (1.0 - 0.45 * absf(x - 128.0) / 128.0)
+				_leaf(buf, Vector2(x, rng.randf_range(0, 14)), PI * 0.5 + rng.randf_range(-0.07, 0.07), l, rng.randf_range(4.0, 8.5), rng.randf_range(0.55, 1.0))
+		"blossom":  # a bough so thick with flowers that no leaf shows
+			for i in 150:  # loose at the rim, so the crown has a broken edge
+				var u := sqrt(rng.randf())
+				var p := c + Vector2.from_angle(rng.randf() * TAU) * 100.0 * u
+				var t := rng.randf() * TAU
+				var sh := rng.randf_range(0.66, 1.0)
+				var big := rng.randf_range(10, 17)
+				for k in 5:
+					_leaf(buf, p, t + TAU * k / 5.0, big, big * 0.46, sh, Color(1.0, 0.95, 0.97))
+				if i % 3 == 0:
+					for k in 3: _leaf(buf, p - Vector2.from_angle(k * 2.1) * 2, k * 2.1, 5, 2.4, 0.9, Color(0.95, 0.55, 0.62))
+		"cane":  # bamboo: thin blades in drooping fans
+			for i in 11:
+				var p := Vector2(22 + i * 19.0, 60 + 46.0 * sin(i * 1.7))
+				for k in 5:
+					_leaf(buf, p, 0.95 + (k - 2) * 0.42 + rng.randf_range(-0.12, 0.12), rng.randf_range(74, 118), 8.0, rng.randf_range(0.62, 1.0))
+			_leaf(buf, Vector2(0, 78), 0.0, 240, 3, 0.6)
 		"fallen":
 			for i in 11:
 				_leaf(buf, c + Vector2.from_angle(i * 2.4) * sqrt(i / 11.0) * 104.0, rng.randf() * TAU, rng.randf_range(20, 32), 8, rng.randf_range(0.6, 1.0))
@@ -276,6 +298,7 @@ static func model(name: String, far := false) -> ArrayMesh:
 	rng.seed = hash(name)
 	var wood := Meshes.begin()
 	var leaf := Meshes.begin()
+	var moss := Meshes.begin()
 	var out: ArrayMesh
 	var brown := Color(0.42, 0.33, 0.25)
 	match kind:
@@ -381,6 +404,72 @@ static func model(name: String, far := false) -> ArrayMesh:
 						for p: Vector3 in [t[0], t[2], t[1]]:
 							leaf.set_color(Color(0.10, 0.62, 0.78) if t[1] != c else Color(0.45, 1.0, 0.95)); leaf.set_uv(Vector2(-1, 0)); leaf.set_normal((p - c + Vector3(0, 0.5, 0)).normalized()); leaf.add_vertex(p)
 			out = _join([[wood, Meshes.plain()], [leaf, glow_leaves("clover")]])
+		"cypress":  # stands in the water on a fluted foot, with knees around it and moss on every limb
+			var tall: float = [12.0, 9.5, 14.5][v]
+			var grey := Color(0.46, 0.40, 0.33)
+			var bend := Vector3(rng.randf_range(-0.6, 0.6), 0, rng.randf_range(-0.6, 0.6))
+			tube(wood, [Vector3(0, -1.6, 0), Vector3(0, 0.5, 0), Vector3(0, 1.9, 0) + bend * 0.1, Vector3(0, 3.6, 0) + bend * 0.4, Vector3(0, tall * 0.65, 0) + bend, Vector3(0, tall, 0) + bend * 0.8], [2.3, 1.30, 0.74, 0.50, 0.36, 0.14], grey, 9 if far else 22, 0.62)
+			if not far:
+				for i in 9:
+					var a := i * 2.4 + rng.randf()
+					var p := Vector3(cos(a), 0, sin(a)) * rng.randf_range(2.1, 3.9)
+					var up := rng.randf_range(0.35, 1.25)
+					tube(wood, [p + Vector3(0, -1.6, 0), p + Vector3(0, up * 0.4, 0), p + Vector3(0.06, up, 0.04)], [0.36, 0.20, 0.07], grey * 0.92, 6)
+			for i in 6 if far else 9:
+				var a := i * 2.4 + rng.randf_range(-0.3, 0.3)
+				var u := float(i) / 8.0
+				var reach := lerpf(3.6, 1.5, u) * rng.randf_range(0.85, 1.15)
+				var d := Vector3(cos(a), 0, sin(a))
+				var root := Vector3(0, tall * lerpf(0.55, 0.97, u), 0) + bend * 0.95
+				var end := root + d * reach + Vector3(0, lerpf(0.9, 0.7, u), 0)
+				tube(wood, [root, root + d * reach * 0.5 + Vector3(0, 0.15, 0), end], [0.17, 0.12, 0.05], grey, 4 if far else 6)
+				clump(leaf, rng, end, Vector3(1.75, 0.55, 1.75), root, 7 if far else 26, 1.25 if far else 0.64, Color(0.50, 0.60, 0.24), Color(0.15, 0.27, 0.12))
+				for k in 2 if far else 6:  # moss
+					var s := rng.randf_range(0.35, 1.05)
+					var at := root.lerp(end, s) + Vector3(-d.z, 0, d.x) * rng.randf_range(-0.9, 0.9)
+					var l := rng.randf_range(0.9, 1.9)
+					var x := Vector3.RIGHT.rotated(Vector3.UP, rng.randf() * TAU) * rng.randf_range(0.40, 0.75)
+					card(moss, at + Vector3(0, -l + 0.1, 0), x, Vector3(0, l, 0), (d + Vector3(0, 0.5, 0)).normalized(), Color(0.50, 0.58, 0.42) * rng.randf_range(0.8, 1.1), 0.85)
+			out = _join([[wood, bark()], [leaf, leaves("broad", 0.03)], [moss, leaves("moss", 0.07, 0.6)]])
+		"cherry":  # low and wide, more flower than tree
+			var tall: float = [4.4, 5.4, 3.6][v]
+			var dark := Color(0.34, 0.24, 0.23)
+			var bend := Vector3(rng.randf_range(-0.9, 0.9), 0, rng.randf_range(-0.9, 0.9))
+			tube(wood, [Vector3(0, -0.7, 0), Vector3(0, 0.15, 0), Vector3(0, 0.9, 0) + bend * 0.2, Vector3(0, tall * 0.5, 0) + bend * 0.8, Vector3(0, tall * 0.8, 0) + bend], [0.85, 0.52, 0.36, 0.30, 0.17], dark, 6 if far else 13, 0.0 if far else 0.34)
+			var fork := Vector3(0, tall * 0.62, 0) + bend * 0.9
+			var top := Color(1.12, 0.94, 1.0) if v != 1 else Color(1.14, 1.06, 1.08)
+			var low := Color(0.97, 0.66, 0.78) if v != 1 else Color(0.98, 0.80, 0.86)
+			clump(leaf, rng, fork + Vector3(0, tall * 0.42, 0), Vector3(1.9, 0.95, 1.9), fork, 9 if far else 52, 1.15 if far else 0.50, top, low)
+			for i in 7:
+				var a := TAU * (i + rng.randf_range(-0.3, 0.3)) / 7.0
+				var d := Vector3(cos(a), 0, sin(a))
+				var reach := rng.randf_range(2.1, 3.7)
+				var end := fork + d * reach + Vector3(0, rng.randf_range(0.5, 1.7), 0)
+				tube(wood, [fork + Vector3(0, -0.3, 0), fork + d * reach * 0.45 + Vector3(0, 0.75, 0), end], [0.19, 0.13, 0.05], dark, 4 if far else 7)
+				clump(leaf, rng, end, Vector3(1.55, 0.72, 1.55) * rng.randf_range(0.85, 1.15), fork, 8 if far else 46, 1.1 if far else 0.46, top, low)
+			out = _join([[wood, bark()], [leaf, leaves("blossom", 0.05, 1.3)]])
+		"bamboo":  # a stand of canes
+			for i in 6 if far else 11:
+				var a := i * 2.4 + rng.randf()
+				var foot := Vector3(cos(a), 0, sin(a)) * 0.34 * sqrt(i + 0.3) * 1.35
+				var tall := rng.randf_range(6.5, 10.5) * (0.85 if v == 1 else 1.0)
+				var lean := (foot * 0.5 + Vector3(rng.randf_range(-0.5, 0.5), 0, rng.randf_range(-0.5, 0.5))) * 1.1
+				var g := Color(0.42, 0.56, 0.22).lerp(Color(0.62, 0.62, 0.26), rng.randf())
+				var at := func(u: float) -> Vector3: return foot + Vector3(0, -0.4 + (tall + 0.4) * u, 0) + lean * u * u
+				var n := 3 if far else 11
+				for k in n:
+					var r0 := lerpf(0.085, 0.022, float(k) / n)
+					Meshes.rod(wood, at.call(float(k) / n), at.call((k + 1.0) / n), r0, lerpf(0.085, 0.022, (k + 1.0) / n), g.darkened(0.10 * (k % 2)), 4 if far else 7, false)
+					if not far: Meshes.rod(wood, at.call(float(k) / n) + Vector3(0, -0.03, 0), at.call(float(k) / n) + Vector3(0, 0.03, 0), r0 * 1.22, r0 * 1.22, Color(0.74, 0.74, 0.50), 7, false)
+				for k in 5 if far else 12:
+					var u := lerpf(0.42, 1.0, (k + rng.randf()) / (5.0 if far else 12.0))
+					var turn := rng.randf() * TAU
+					var d := Vector3(cos(turn), rng.randf_range(-0.25, 0.25), sin(turn))
+					var s := (1.05 if far else 0.72) * rng.randf_range(0.8, 1.2)
+					var side := Vector3(-sin(turn), 0, cos(turn)).rotated(d.normalized(), rng.randf_range(-0.7, 0.7))
+					var k2 := clampf(u * 0.7 + rng.randf() * 0.3, 0.0, 1.0)
+					card(leaf, at.call(u) + d * s * 0.85, d * s, Vector3(0, 1, 0).lerp(side, 0.45).normalized() * s * 0.62, (d * 0.6 + Vector3(0, 0.6, 0)).normalized(), Color(0.26, 0.44, 0.13).lerp(Color(0.66, 0.78, 0.30), k2), 0.5 + 0.5 * k2)
+			out = _join([[wood, Meshes.plain()], [leaf, leaves("cane", 0.08)]])
 		"shrub", "berry":
 			for i in 5:
 				var a := i * 2.4

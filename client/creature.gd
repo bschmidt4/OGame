@@ -34,6 +34,8 @@ var _add := {}  ## what a great foe does on top of walking: see Boss.WOLF
 func _more(k: String) -> float: return _add.get(k, 0.0)
 
 static var _mat: ShaderMaterial
+static var _skin: ShaderMaterial
+static var _coat: ShaderMaterial
 
 func setup(k: String) -> void:
 	kind = k
@@ -46,7 +48,16 @@ func setup(k: String) -> void:
 	sk = BeastRig.skeleton(k)
 	add_child(sk)
 	mesh.mesh = load("res://client/people/%s.res" % k)
-	mesh.material_override = _mat
+	if mesh.mesh.get_surface_count() > 1: # skin, and a coat of locks over it
+		if _skin == null:
+			_skin = _mat.duplicate()
+			_skin.set_shader_parameter("coated", 1.0)
+			_coat = ShaderMaterial.new()
+			_coat.shader = preload("res://client/shaders/beast_fur.gdshader")
+			_coat.set_shader_parameter("paint", Meshes.paint())
+		mesh.set_surface_override_material(0, _skin)
+		mesh.set_surface_override_material(1, _coat)
+	else: mesh.material_override = _mat
 	mesh.skin = sk.create_skin_from_rest_transforms()
 	mesh.lod_bias = 2.0
 	sk.add_child(mesh)

@@ -21,7 +21,12 @@ func _pack(path: String, out: String) -> void:
 		if not head.arrays.has(k): return null
 		var q: Array = head.arrays[k]
 		var b := raw.slice(int(q[0]), int(q[0]) + int(q[1]))
-		return b.to_int32_array() if q[2] == "i" else b.to_float32_array()
+		if q[2] == "i": return b.to_int32_array()
+		var f := b.to_float32_array()
+		var fine: float = {"v": 16384.0, "uv": 8192.0, "uv2": 8192.0, "map": 8192.0}.get(k, 0.0)
+		if fine > 0.0: # nobody sees a twentieth of a millimetre, and round numbers pack into a third of the space
+			for i in f.size(): f[i] = roundf(f[i] * fine) / fine
+		return f
 	var v3 := func(k: String) -> PackedVector3Array:
 		var f: PackedFloat32Array = get_.call(k)
 		var o := PackedVector3Array()

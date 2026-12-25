@@ -422,6 +422,7 @@ func _fights() -> void:
 	srv._spawn("grub", x, y, z)
 	var m: Dictionary = srv.mobs.values()[0]
 	var def: Dictionary = Items.MOBS.grub
+	m.yaw = 0.0  # it appears facing anywhere; here, always towards us
 	var run := func(secs: float, until: int) -> int:
 		for i in int(secs / tick):
 			srv.frame += 1

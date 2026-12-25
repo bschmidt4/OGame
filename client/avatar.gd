@@ -86,14 +86,14 @@ func be(look_: PackedByteArray) -> void:
 	body.set_instance_shader_parameter("brows", hair * 0.6)
 	body.set_instance_shader_parameter("dye", dye)
 	body.set_instance_shader_parameter("marks", get_.call("marks"))
-	body.set_instance_shader_parameter("shaven", Vector2(1.0 if style in ["crest", ""] else 0.0, 1.0 if get_.call("beard") in [1, 2] else 0.0))
+	body.set_instance_shader_parameter("shaven", Vector2(1.0, 1.0 if get_.call("beard") > 0 else 0.0))
 	_layer("under_legs" + tag, 2)
 	if build == 1:
 		_layer("under_body_b", 2)
 	if style != "":
-		_layer("hair_" + style, 1).set_instance_shader_parameter("tone", hair)
+		_layer("hair_" + style + tag, 1).set_instance_shader_parameter("tone", hair)
 	if beard != "":
-		_layer("hair_" + beard, 1).set_instance_shader_parameter("tone", hair * 0.85)
+		_layer("hair_" + beard + tag, 1).set_instance_shader_parameter("tone", hair * 0.85)
 	var grip := BoneAttachment3D.new()
 	grip.bone_name = "b%d" % (Rig.R + Rig.HAND)
 	rig.add_child(grip)
@@ -101,21 +101,31 @@ func be(look_: PackedByteArray) -> void:
 	wear(had)
 	_make_glider()
 
-static var _mats: Array[ShaderMaterial] = []
-static func _mat(part: int) -> ShaderMaterial:
-	if _mats.is_empty():
-		for i in 3:
-			var m := ShaderMaterial.new()
-			m.shader = preload("res://client/shaders/person.gdshader")
-			m.set_shader_parameter("part", i)
-			m.set_shader_parameter("paint", Meshes.paint())
-			_mats.append(m)
-	return _mats[part]
+static var _mats := {}
+## part: 0 skin, 1 hair, 2 clothes. Skin and clothes each have their fine shape in a map of their own.
+static func _mat(part: int, build_: int, n_: String) -> ShaderMaterial:
+	var k := "skin%d" % build_ if part == 0 else "hair" if part == 1 else n_
+	if not _mats.has(k):
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://client/shaders/hair.gdshader") if part == 1 else preload("res://client/shaders/person.gdshader")
+		m.set_shader_parameter("part", part)
+		m.set_shader_parameter("paint", Meshes.paint())
+		if part == 0:
+			var n := "res://client/people/body_" + ("a" if build_ == 0 else "b")
+			m.set_shader_parameter("skin_n", load(n + "_n.png"))
+			m.set_shader_parameter("skin_s", load(n + "_s.png"))
+			m.set_shader_parameter("pores", load("res://client/people/pores_n.png"))
+			var e: Array = (load(n + ".res") as ArrayMesh).get_meta("eye")
+			m.set_shader_parameter("eye_at", Vector3(e[0], e[1], e[2]))
+		elif part == 2 and ResourceLoader.exists("res://client/people/%s_n.png" % n_):
+			m.set_shader_parameter("skin_n", load("res://client/people/%s_n.png" % n_))
+		_mats[k] = m
+	return _mats[k]
 
 func _layer(n: String, part: int) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
 	m.mesh = load("res://client/people/%s.res" % n) if n not in ["cloak", "rain_cape"] else _cloak()
-	m.material_override = _mat(part)
+	m.material_override = _mat(part, build, n)
 	m.skin = skin
 	m.lod_bias = 3.0  # people are what everyone looks at
 	rig.add_child(m)
@@ -146,15 +156,17 @@ func wear(mask: int) -> void:
 	if build == 1:
 		layers.under_body_b.visible = not on.has("body")
 	for n: String in layers:
-		if n.begins_with("hair_") and n.trim_prefix("hair_") in Look.HAIR:
+		if n.begins_with("hair_") and n.trim_prefix("hair_").trim_suffix(tag) in Look.HAIR:
 			layers[n].visible = not on.has("head")
 		var m: MeshInstance3D = layers[n]
 		for k in m.mesh.get_blend_shape_count() if m.mesh is ArrayMesh else 0:
-			var v := Look.at(self_, Look.SHAPES[k]) / 10.0
+			var shape: String = (m.mesh as ArrayMesh).get_blend_shape_name(k)
+			if shape not in Look.SHAPES: continue
+			var v := Look.at(self_, shape) / 10.0
 			# shapes go both ways from the sculpted middle; ears only grow, and tuck under hats
-			m.set_blend_shape_value(k, v * 2.0 - 1.0 if Look.SHAPES[k] != "ears" else 0.0 if on.has("head") or m != body else v)
-	# skin under cloth draws in; the last bit is the scalp, under a full head of hair or a hat
-	var bare: bool = Look.HAIR[Look.at(self_, "hair")] in ["crest", ""] and not on.has("head")
+			m.set_blend_shape_value(k, v * 2.0 - 1.0 if shape != "ears" else 0.0 if on.has("head") or m != body else v)
+	# skin under cloth draws in; the last bit is the scalp, under a hat
+	var bare: bool = not on.has("head")
 	body.set_instance_shader_parameter("covered", mask & (1 << Items.SCALP) - 1 | (0 if bare else 1 << Items.SCALP))
 	if layers.has("hide_boots" + tag):
 		layers["hide_boots" + tag].set_instance_shader_parameter("covered", mask & 1 << Items.WORN.find("iron_greaves"))
@@ -519,7 +531,7 @@ func animate(dt: float, a: int, speed: float) -> void:
 	hand.visible = a not in [CLIMB, GLIDE, SWIM, ROLL]
 	next_blink -= dt
 	if next_blink < 0.16:
-		body.set_instance_shader_parameter("blink", 1.0 - absf(next_blink - 0.08) / 0.08 if next_blink > 0.0 else 0.0)
+		body.set_blend_shape_value(Look.SHAPES.size(), 1.0 - absf(next_blink - 0.08) / 0.08 if next_blink > 0.0 else 0.0)
 		if next_blink <= 0.0: next_blink = randf_range(1.6, 5.5)
 
 ## Bends hip and knee so the ankle lands on a point, and keeps the sole at its own angle.

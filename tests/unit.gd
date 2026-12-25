@@ -407,7 +407,7 @@ func _looks() -> void:
 	check(not Look.ok(null) and not Look.ok([1, 2]) and not Look.ok(l.slice(1)) and not Look.ok(PackedByteArray([255]) + l.slice(1)), "made-up looks are refused")
 	check(Look.at(Look.with(l, "beard", 3), "beard") == 3, "one part can change by itself")
 	var there := true
-	for n: String in Look.HAIR + Look.BEARD: there = there and (n == "" or ResourceLoader.exists("res://client/people/hair_%s.res" % n))
+	for n: String in Look.HAIR + Look.BEARD: there = there and (n == "" or ["a", "b"].all(func(b: String) -> bool: return ResourceLoader.exists("res://client/people/hair_%s_%s.res" % [n, b])))
 	check(there and Look.HAIR.size() == Look.HAIR_NAMES.size() and Look.BEARD.size() == Look.BEARD_NAMES.size() and Look.MARK_NAMES.size() == Look.PARTS.marks and Look.HAIR.size() == Look.PARTS.hair, "every choice exists")
 
 func _fights() -> void:

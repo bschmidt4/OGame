@@ -2,13 +2,15 @@ extends SceneTree
 ## Turns what the scripts in tools/art made into meshes the game loads.
 ## godot --headless --path . -s tools/art/pack.gd -- --from DIR [--only body_a,...] [--out res://client/people/]
 
+var coat := []
+
 func _init() -> void:
 	var a := Args.parse()
 	var from := Args.one(a, "from", "")
 	var out := Args.one(a, "out", "res://client/people/")
 	var only := Args.one(a, "only", "")
 	for f in DirAccess.get_files_at(from):
-		if f.ends_with(".json") and (only == "" or f.get_basename() in only.split(",")):
+		if f.ends_with(".json") and not f.ends_with("_fur.json") and (only == "" or f.get_basename() in only.split(",")):
 			_pack(from.path_join(f.get_basename()), out)
 	quit()
 
@@ -68,6 +70,9 @@ func _pack(path: String, out: String) -> void:
 				q[i + 1] = q[i + 2]
 				q[i + 2] = t
 			lods[float(head.far[j])] = q
+		if n.ends_with("_fur"):
+			coat = [arr, lods, flags]
+			return
 		var am := ArrayMesh.new()
 		var morphs: Array[Array] = []
 		for k in (head.get("shapes", []) as Array).size():
@@ -93,5 +98,13 @@ func _pack(path: String, out: String) -> void:
 	var mesh := im.get_mesh()
 	for k: String in head:
 		if k not in ["arrays", "shapes"]: mesh.set_meta(k, head[k])
+	if FileAccess.file_exists(path + "_fur.json"):
+		_pack(path + "_fur", "user://")
+		var body := ArrayMesh.new()
+		var lods := {}
+		for j in im.get_surface_lod_count(0): lods[im.get_surface_lod_size(0, j)] = im.get_surface_lod_indices(0, j)
+		body.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, im.get_surface_arrays(0), [], lods, flags)
+		body.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, coat[0], [], coat[1], coat[2])
+		mesh = body
 	var err := ResourceSaver.save(mesh, out.path_join(n + ".res"), ResourceSaver.FLAG_COMPRESS)
 	print("%s: %d points, %d triangles, %d levels%s" % [n, col.size(), ix.size() / 3, im.get_surface_lod_count(0), "" if err == OK else "  SAVE FAILED"])

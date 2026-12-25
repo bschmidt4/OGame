@@ -673,6 +673,11 @@ func _dress(n: Node3D, t: String, mat: int, look: int, fits: int) -> void:
 		mesh.set_meta("lasting", true)
 		_ray_out(it)
 		(it.get_child(0) as MeshInstance3D).mesh = mesh
+		if it.has_meta("struct"):  # only now is it known how much grass it stands on
+			var bulk := mesh.get_aabb()
+			it.set_meta("low", bulk.position.y)
+			it.set_meta("half", Vector2(maxf(-bulk.position.x, bulk.end.x), maxf(-bulk.position.z, bulk.end.z)))
+			_tread(it.position)
 		if rays: _ray_in(it))
 
 static func struct_yaw(s: Dictionary) -> float:
@@ -726,10 +731,6 @@ func _struct_set(r: Vector2i, id: String, s: Dictionary) -> void:
 		if s.get("open", false): body.rotation.y += SWING
 	body.set_meta("struct", [r, id])
 	if s.has("gx"): body.set_meta("mat", s.get("mat", 0))
-	var bulk := mi.mesh.get_aabb()
-	body.set_meta("low", bulk.position.y)
-	body.set_meta("half", Vector2(maxf(-bulk.position.x, bulk.end.x), maxf(-bulk.position.z, bulk.end.z)))
-	_tread(body.position)
 	content.add_child(body)
 	structs["%d,%d/%s" % [r.x, r.y, id]] = body
 	built.get_or_add(r, {})[id] = s

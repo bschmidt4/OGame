@@ -47,7 +47,7 @@ func _shoot(n: String, p: Array, out: String, stage := Callable()) -> void:
 		var sorted := ms.duplicate()
 		sorted.sort()
 		var sum := 0.0
-		for m in ms: sum += m
+		for m: float in ms: sum += m
 		var tris := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
 		var calls := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
 		var mem := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED)

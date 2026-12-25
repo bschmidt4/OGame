@@ -88,7 +88,7 @@ func setup(r: Vector2i, l: Dictionary) -> void:
 			vines += 1
 			_ivy(st.ivy, rng, t, b.s)
 			used["ivy"] = true
-	var mats := {"solid": Meshes.masonry() if lm.type != "court" else Meshes.toon("paving", {"moss": 0.75, "moss_at": 0.70, "weather": 0.85, "course": Vector2(1.5, 0.8), "paint_amount": 0.34, "paint_scale": 0.16, "local_space": true, "rim": 0.2}), "bright": Meshes.glowing(), "timber": Meshes.timber(), "rock": Foliage.ground(0.6), "bone": Meshes.toon("bone", {"paint_amount": 0.55, "paint_scale": 0.35, "paint_stretch": Vector3(1.0, 0.35, 1.0), "moss": 0.45, "local_space": true, "rim": 0.35}), "ice": Meshes.toon("ice", {"paint_amount": 0.35, "paint_scale": 0.4, "local_space": true, "glow": 0.18, "rim": 0.8}), "ivy": Foliage.leaves("broad", 0.0)}
+	var mats := {"solid": Meshes.masonry() if lm.type != "court" else Meshes.toon("paving", {"moss": 0.75, "moss_at": 0.70, "weather": 0.85, "course": Vector2(1.5, 0.8), "paint_amount": 0.34, "paint_scale": 0.16, "local_space": true, "rim": 0.2}), "bright": Meshes.glowing(), "timber": Meshes.timber(), "rock": Foliage.ground(0.6), "bone": Meshes.toon("bone", {"paint_amount": 0.55, "paint_scale": 0.35, "paint_stretch": Vector3(1.0, 0.35, 1.0), "moss": 0.45, "local_space": true, "rim": 0.35}), "ice": Meshes.toon("ice", {"paint_amount": 0.35, "paint_scale": 0.4, "local_space": true, "glow": 0.18, "rim": 0.8}), "ivy": Foliage.leaves("ivy", 0.0)}
 	for k: String in used:
 		var mi := MeshInstance3D.new()
 		mi.mesh = Meshes.finish(st[k], mats[k])
@@ -182,13 +182,16 @@ static func _ivy(out: SurfaceTool, rng: RandomNumberGenerator, t: Transform3D, s
 	var deep := s.x if on_x else s.z
 	var hang := minf(s.y * rng.randf_range(0.3, 0.8), 4.5)
 	var at := rng.randf_range(-0.3, 0.3) * wide
-	for i in 22:
+	for i in 58:  # stems creep down from the top, each overlapping the next like slates
 		var u := rng.randf()
-		var p := n * (deep * 0.5 + rng.randf_range(0.02, 0.20)) + side * clampf(at + rng.randf_range(-1.0, 1.0) * minf(1.3, wide * 0.5) * (1.0 - u * 0.6), -wide * 0.5, wide * 0.5) + Vector3(0, s.y * 0.5 - u * u * hang + 0.1, 0)
-		var f := (n + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(0.0, 0.7), rng.randf_range(-0.5, 0.5))).normalized()
-		var x := f.cross(Vector3.UP).normalized().rotated(f, rng.randf() * TAU) * rng.randf_range(0.30, 0.52)
-		var c := Color(0.22, 0.42, 0.14).lerp(Color(0.52, 0.66, 0.22), rng.randf())
-		Foliage.card(out, t * p, t.basis * x, t.basis * x.cross(f), (t.basis * n + Vector3(0, 0.5, 0)).normalized(), c, 0.8)
+		var spread := minf(1.4, wide * 0.5) * (1.0 - u * 0.65)
+		var foot := n * (deep * 0.5 + rng.randf_range(0.02, 0.06)) + side * clampf(at + rng.randf_range(-1.0, 1.0) * spread, -wide * 0.5, wide * 0.5) + Vector3(0, s.y * 0.5 + 0.12 - u * u * hang, 0)
+		var y := (Vector3.DOWN + side * rng.randf_range(-0.65, 0.65) + n * rng.randf_range(0.02, 0.16)).normalized()
+		var f := (n + Vector3(rng.randf_range(-0.35, 0.35), rng.randf_range(0.0, 0.5), rng.randf_range(-0.35, 0.35))).normalized()
+		var x := y.cross(f).normalized()
+		var size := rng.randf_range(0.75, 1.10)
+		var c := Color(0.17, 0.35, 0.13).lerp(Color(0.44, 0.60, 0.22), rng.randf() * (0.4 + 0.6 * (1.0 - u)))
+		Foliage.twig(out, "ivy", rng.randi() % 4, t * foot, t.basis * x * size, t.basis * y * size, (t.basis * n + Vector3(0, 0.5, 0)).normalized(), c, rng.randf_range(0.65, 1.0))
 
 ## The painted door: a pointed slab with a stepped emblem in old gilding, mirrored about its middle.
 func _painted_door(body: Node3D, w: float, h: float) -> void:

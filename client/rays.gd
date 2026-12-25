@@ -60,16 +60,16 @@ func _init() -> void:
 	access_resolved_depth = true
 	rd = RenderingServer.get_rendering_device()
 	for i in BLOCKS: free_blocks.append(BLOCKS - 1 - i)
-	for n: String in Foliage.LEAVES:
+	for n: String in Foliage.TWIGS:
 		leaf_names[n] = leaves.size()
-		var im: Image = Foliage.leaf_tex(n).get_image().duplicate()
-		im.clear_mipmaps()
+		var im: Image = Foliage.leaf_tex(n).get_image()
+		im.decompress()
 		im.convert(Image.FORMAT_RGBA8)
-		im.resize(LEAF_PX, LEAF_PX)
+		var from := im.get_data()
+		var o := im.get_mipmap_offset(roundi(log(float(im.get_width()) / LEAF_PX) / log(2.0))) + 3
 		var a := PackedByteArray()
 		a.resize(LEAF_PX * LEAF_PX)
-		var from := im.get_data()
-		for k in a.size(): a[k] = from[k * 4 + 3]
+		for k in a.size(): a[k] = from[o + k * 4]
 		leaves.append(Image.create_from_data(LEAF_PX, LEAF_PX, false, Image.FORMAT_R8, a))
 
 # ---------------------------------------------------------------- the scene, from the main thread

@@ -51,7 +51,7 @@ func _run() -> void:
 	tree.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	tree.position = Vector3(-9, 0, -8)
 	root.add_child(tree)
-	r.put("tree", oak, [tree.transform])
+	r.put("tree", Foliage.model("oak#0", 1), [tree.transform], Rays.SOLID, Foliage.traced("oak#0"))
 	var pool := PlaneMesh.new()
 	pool.size = Vector2(4, 3)
 	r.put("pool", pool, [Transform3D(Basis.IDENTITY, Vector3(1.5, 0.05, -3.0))], Rays.WATER)

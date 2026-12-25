@@ -149,7 +149,12 @@ Everything is modelled, painted and shaded in code.
   measured dogs (Maes and others 2008) at every speed, so walk, trot and gallop run into each other. The trunk
   rides on whichever legs bear it, the head stays level, and tail and ears trail on springs. Wolves set the
   hind foot in the print of the fore, stalk low, and gather before they spring. Each paw feels for the ground once a step.
-- **Plants**: leaf cards with crown-shaped normals (`client/foliage.gd`).
+- **Trees**: `tools/leaves.gd` paints twigs leaf by leaf (`tools/sprig.gd`), with lobes, veins and tilt, at true
+  size: an oak leaf is a hand long. `tools/trees.gd` then grows every tree and bush (`tools/arbor.gd`): boughs reach
+  for points strewn through the crown, wood is as thick as what it carries, and twigs sit on the thin wood. A tree far
+  off has shed most of its twigs one by one while the rest grew (`leaf.gdshader`), so that its five meshes
+  (`client/grove.gd`) change places unseen. The results are kept in `client/textures/` and `client/trees/`.
+- **Undergrowth**: flowers, ferns, reeds and lilies on leaf cards (`client/foliage.gd`).
 - **Grass** (`client/sward.gd`, `client/gpu/sward_*.glsl`): the graphics card grows it afresh every frame. It holds
   17 bytes of soil for every square metre within reach, and picks from it the tufts that are on the screen
   and not hidden behind a hill, a wall or other grass, going by a pyramid of the last frame's depths
@@ -185,6 +190,19 @@ After changing `tools/people.gd` or `tools/beasts.gd`, bake again (allow a good 
 
 ```bash
 godot --headless --path . -s tools/bake.gd
+```
+
+After changing how twigs are painted, or how trees grow (the first takes some minutes, the second seconds):
+
+```bash
+godot --headless --path . -s tools/leaves.gd   # --only oak,pine
+godot --headless --path . -s tools/trees.gd
+```
+
+See one tree close up, or as it looks from afar:
+
+```bash
+godot --path . -s tests/grove.gd -- --kind oak#0 --out /tmp/oak.png --from 0,1.7,12 --away 0
 ```
 
 See people and creatures without a server (`start`, `gear`, `faces`, `looks`, `looks2`, `moves`, `run`, `roll`, `heavy`, `beasts`, `foes`, `herd`, `strike`, `blow`, `mire`, `tools`):

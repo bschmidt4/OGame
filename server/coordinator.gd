@@ -80,6 +80,7 @@ func _ready() -> void:
 		players = s.players; alliances = s.alliances; claims = s.claims; next_id = s.next_id
 		for pid: int in players:
 			players[pid].owner = null
+			Store.renew(players[pid].state, world)
 			by_name[players[pid].name.to_lower()] = pid
 	if pub.listen(port) != OK or inner.listen(port + 1, "127.0.0.1") != OK:
 		push_error("ports %d/%d are in use: is a world already running?" % [port, port + 1])
@@ -426,7 +427,7 @@ func _new_state() -> Dictionary:
 	var inv := Items.START.duplicate()
 	Items.give(inv, kit)
 	return {"x": x, "y": world.height(x, z) + 0.5, "z": z, "yaw": 0.0, "hp": 100.0, "max_hp": 100.0, "hunger": 100.0, "stam": 100.0, "warm": 0.0,
-		"inv": inv, "gear": {}, "wear": {}, "held": "", "towers": [], "seen": [], "bed": null, "dead": false}
+		"inv": inv, "gear": {}, "wear": {}, "held": "", "ways": [], "seen": [], "bed": null, "dead": false}
 
 # ---------------------------------------------------------------- chat and alliances
 

@@ -40,3 +40,18 @@ static func _read(path: String) -> Dictionary:
 	f.seek(0)
 	var v: Variant = f.get_var()
 	return v if v is Dictionary else {}
+
+## Brings a character saved by an older game up to date. There used to be towers, kept by region alone, which
+## showed the land for a region around; each of them is a stone circle now, kept as [x, z, quarter].
+static func renew(state: Dictionary, w: WorldGen) -> void:
+	var ways: Array = state.get("ways", [])
+	for t: Array in state.get("towers", []):
+		var r := Vector2i(t[0], t[1])
+		var way := [r.x, r.y, w.way_slot(r)]
+		if way not in ways and not w.circle(r, way[2]).is_empty():
+			ways.append(way)
+		for k in 9:
+			var near := [r.x + k % 3 - 1, r.y + k / 3 - 1]
+			if near not in state.seen: state.seen.append(near)
+	state["ways"] = ways
+	state.erase("towers")

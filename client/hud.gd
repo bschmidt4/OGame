@@ -9,12 +9,13 @@ signal wear(item: String)
 signal strip(slot: String)
 signal stash(item: String, n: int)
 signal piece(t: String)
-signal travel(r: Vector2i)
+signal travel(way: Vector3i)
 signal said(text: String)
 
 const INK := Color(0.10, 0.13, 0.17, 0.78)
 const PAPER := Color(0.97, 0.94, 0.86)
 const TEAL := Color(0.45, 0.88, 0.92)
+const WARM := Color(0.98, 0.80, 0.46)
 
 var paint := Control.new()       # hearts, wheel, compass, prompt
 var toasts := VBoxContainer.new()
@@ -590,12 +591,12 @@ static func render_map(w: WorldGen, x0: float, z0: float) -> Image:
 func _map_pos(x: float, z: float) -> Vector2:
 	return map_view.size * 0.5 + Vector2(x - map_cx, z - map_cz) / (MAP_PX * MAP_M) * map_view.size.x
 
-func _towers() -> Array:
+## The circles that remember you: [region and quarter, place on the map].
+func _ways() -> Array:
 	var out := []
-	for t: Array in me.get("towers", []):
-		for lm: Dictionary in world.landmarks(Vector2i(t[0], t[1])):
-			if lm.type == "tower":
-				out.append([Vector2i(t[0], t[1]), _map_pos(lm.x, lm.z)])
+	for t: Array in me.get("ways", []):
+		var lm := world.circle(Vector2i(t[0], t[1]), t[2])
+		if lm: out.append([Vector3i(t[0], t[1], t[2]), _map_pos(lm.x, lm.z)])
 	return out
 
 func _paint_map() -> void:
@@ -607,14 +608,11 @@ func _paint_map() -> void:
 		_text(map_view, Vector2(0, 310), "Unrolling the map...", 18, PAPER, HORIZONTAL_ALIGNMENT_CENTER, 620)
 		return
 	map_view.draw_texture_rect(map_tex, Rect2(Vector2.ZERO, map_view.size), false)
-	# known land: regions walked, and everything around a woken tower
+	# known land: regions walked
 	var known := {}
 	for s: Array in me.get("seen", []):
 		known[Vector2i(s[0], s[1])] = true
-	for t: Array in me.get("towers", []):
-		for dz in range(-1, 2):
-			for dx in range(-1, 2):
-				known[Vector2i(t[0] + dx, t[1] + dz)] = true
+	var ways := _ways()
 	var c := Cfg.region_of(map_cx, map_cz)
 	var cell := map_view.size.x * Cfg.REGION / (MAP_PX * MAP_M)
 	for dz in range(-5, 5):
@@ -623,12 +621,27 @@ func _paint_map() -> void:
 			var p := _map_pos(r.x * 512.0, r.y * 512.0)
 			if not known.has(r):
 				map_view.draw_rect(Rect2(p, Vector2(cell, cell)), Color(0.13, 0.17, 0.22, 0.86))
+	for t: Array in ways:  # and the land just round a circle that knows you, thinning at the edge
+		if not Rect2(Vector2.ZERO, map_view.size).grow(-cell * 0.44).has_point(t[1]):
+			continue
+		for k in 5:
+			var ring := PackedVector2Array()
+			var uv := PackedVector2Array()
+			for i in 40:
+				ring.append(t[1] + Vector2.from_angle(TAU * i / 40.0) * cell * (0.44 - k * 0.03))
+				uv.append(ring[i] / map_view.size)
+			map_view.draw_colored_polygon(ring, Color(1, 1, 1, 0.4), uv, map_tex)
+	for dz in range(-5, 5):
+		for dx in range(-5, 5):
+			var r := c + Vector2i(dx, dz)
+			var p := _map_pos(r.x * 512.0, r.y * 512.0)
+			if not known.has(r):
 				continue
 			map_view.draw_rect(Rect2(p, Vector2(cell, cell)), Color(1, 1, 1, 0.10), false, 1.0)
 			_text(map_view, p + Vector2(0, 14), Names.region(world, r), 10, Color(PAPER, 0.9), HORIZONTAL_ALIGNMENT_CENTER, cell)
 			for lm: Dictionary in world.landmarks(r):
 				var q := _map_pos(lm.x, lm.z)
-				var col: Color = {"vault": Color(1.0, 0.62, 0.2), "tower": TEAL, "camp": Color(0.95, 0.35, 0.3), "ruins": Color(0.92, 0.9, 0.82), "stones": Color(0.75, 0.6, 1.0), "abbey": Color(0.45, 0.62, 1.0), "rampart": Color(0.80, 0.80, 0.70), "mural": Color(0.25, 0.85, 0.80), "court": Color(1.0, 0.84, 0.25), "lair": Color(0.55, 0.88, 1.0)}[lm.type]
+				var col: Color = {"vault": Color(1.0, 0.62, 0.2), "camp": Color(0.95, 0.35, 0.3), "ruins": Color(0.92, 0.9, 0.82), "stones": WARM, "abbey": Color(0.45, 0.62, 1.0), "rampart": Color(0.80, 0.80, 0.70), "mural": Color(0.25, 0.85, 0.80), "court": Color(1.0, 0.84, 0.25), "lair": Color(0.55, 0.88, 1.0)}[lm.type]
 				if lm.type in ["court", "lair"]:  # a great foe
 					var s := PackedVector2Array()
 					for i in 16: s.append(q + Vector2.from_angle(TAU * i / 16.0) * (9.0 if i % 2 == 0 else 4.5))
@@ -636,10 +649,17 @@ func _paint_map() -> void:
 					for i in 16: s[i] = q + (s[i] - q) * 0.78
 					map_view.draw_colored_polygon(s, col)
 					continue
+				if lm.type == "stones":  # a ring of stones, seen as the birds see it
+					for i in 7:
+						var o := q + Vector2.from_angle(TAU * i / 7.0) * 5.0
+						map_view.draw_circle(o, 2.2, Color(0, 0, 0, 0.6))
+						map_view.draw_circle(o, 1.4, col)
+					continue
 				map_view.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -5), q + Vector2(5, 0), q + Vector2(0, 5), q + Vector2(-5, 0)]), Color(0, 0, 0, 0.6))
 				map_view.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -3.5), q + Vector2(3.5, 0), q + Vector2(0, 3.5), q + Vector2(-3.5, 0)]), col)
-	for t: Array in _towers():
-		map_view.draw_arc(t[1], 9, 0, TAU, 24, TEAL, 2.0, true)
+	for t: Array in ways:
+		map_view.draw_circle(t[1], 3.0, WARM)
+		map_view.draw_arc(t[1], 10, 0, TAU, 24, WARM, 2.0, true)
 	if me.get("bed") != null:
 		_text(map_view, _map_pos(me.bed[0], me.bed[2]) + Vector2(-5, 5), "⌂", 16)
 	for a: Array in allies:
@@ -649,11 +669,12 @@ func _paint_map() -> void:
 	var p := _map_pos(where[0], where[1])
 	var f := Vector2(-sin(heading), -cos(heading))
 	map_view.draw_colored_polygon(PackedVector2Array([p + f * 11, p + f.rotated(2.5) * 8, p + f.rotated(-2.5) * 8]), Color(1.0, 0.85, 0.25))
-	_text(map_view, Vector2(10, map_view.size.y - 12), "Click a ringed tower to travel    ◆ orange vault  blue tower  red camp  white ruins  violet stones  light blue abbey  grey rampart  teal painted door   ✶ gold or ice star: a great foe", 11)
+	_text(map_view, Vector2(10, map_view.size.y - 28), "Click a ringed stone circle to travel", 11)
+	_text(map_view, Vector2(10, map_view.size.y - 12), "◆ orange vault  red camp  white ruins  light blue abbey  grey rampart  teal painted door   ✶ gold or ice: a great foe", 11)
 
 func _map_click(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-		for t: Array in _towers():
+		for t: Array in _ways():
 			if t[1].distance_to(e.position) < 13:
 				travel.emit(t[0])
 				close_panels()

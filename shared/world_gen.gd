@@ -317,10 +317,11 @@ func _flatten(h: float, x: float, z: float, lm: Dictionary) -> float:
 	var dx: float = x - lm.x
 	var dz: float = z - lm.z
 	var d2 := dx * dx + dz * dz
-	var o: float = lm.r + APRON
+	var rad: float = lm.r if not lm.way else WAY_R
+	var o := rad + APRON
 	if d2 >= o * o:
 		return h
-	var f: Vector3 = FOOT[lm.type]
+	var f: Vector3 = FOOT[lm.type] if not lm.way else WAY_FOOT
 	var qx := maxf(absf(dx) - f.x + f.z, 0.0)
 	var qz := maxf(absf(dz) - f.y + f.z, 0.0)
 	var d := sqrt(qx * qx + qz * qz) - f.z  # from the edge of the floor, which is a box with round corners
@@ -333,7 +334,8 @@ func _flatten(h: float, x: float, z: float, lm: Dictionary) -> float:
 	var k := bank * 1.0  # rounds the shoulder where bank and land meet
 	var s := maxf(k - absf(a - bank), 0.0)
 	var cut: float = lm.y + signf(off) * maxf(minf(a, bank) - (s * s / (4.0 * k) if k > 0.0 else 0.0), 0.0)
-	return lerpf(cut, h, smoothstep(lm.r + APRON * 0.35, o, sqrt(d2)))
+	var out := lerpf(cut, h, smoothstep(rad + APRON * 0.35, o, sqrt(d2)))
+	return out if not lm.way else lerpf(lm.y, out, smoothstep(FOOT.stones.x, FOOT.stones.x + 6.0, sqrt(d2)))
 
 ## Heights on an n*n grid starting at (x0, z0). wet receives the rivers there, if any: see Rivers.grid.
 func height_grid(x0: float, z0: float, step: float, n: int, wet: Array = []) -> PackedFloat32Array:
@@ -441,10 +443,19 @@ static func rock_kind(c: Vector2, h: float) -> float:
 
 const APRON := 30.0  ## how far the earthworks round a site may reach
 ## Level ground a site needs: half its width and depth, and how round the corners are.
-const FOOT := {"ruins": Vector3(22, 22, 22), "stones": Vector3(12, 12, 12), "camp": Vector3(15, 15, 15), "vault": Vector3(24.8, 26.8, 4), "tower": Vector3(8, 8, 3), "abbey": Vector3(11.8, 35, 5), "rampart": Vector3(34, 34, 34), "mural": Vector3(14, 18, 8), "court": Vector3(33, 33, 33), "lair": Vector3(29, 29, 29)}
-const SITE_R := {"ruins": 24.0, "stones": 13.0, "camp": 17.0, "vault": 32.0, "tower": 10.0, "abbey": 34.0, "rampart": 35.0, "mural": 19.0, "court": 36.0, "lair": 31.0}
+const FOOT := {"ruins": Vector3(22, 22, 22), "stones": Vector3(12, 12, 12), "camp": Vector3(15, 15, 15), "vault": Vector3(24.8, 26.8, 4), "abbey": Vector3(11.8, 35, 5), "rampart": Vector3(34, 34, 34), "mural": Vector3(14, 18, 8), "court": Vector3(33, 33, 33), "lair": Vector3(29, 29, 29)}
+const SITE_R := {"ruins": 24.0, "stones": 13.0, "camp": 17.0, "vault": 32.0, "abbey": 34.0, "rampart": 35.0, "mural": 19.0, "court": 36.0, "lair": 31.0}
 
-## Landmark sites of a region: [{q, type, x, z, y, r, seed}]. Always well inside the region,
+## Circles in a way_slot stand where towers once did, on narrower earthworks. Those are kept as they were
+## from where people may build outwards, so that no saved house floats; the ring is levelled within them.
+const WAY_R := 10.0
+const WAY_FOOT := Vector3(8, 8, 3)
+
+## Which quarter of a region is kept for a stone circle; about half of all regions have one there.
+func way_slot(r: Vector2i) -> int:
+	return 2 if r == Vector2i.ZERO else hash2(r.x, r.y, 78) & 7
+
+## Landmark sites of a region: [{q, type, x, z, y, r, way, seed}]. Always well inside the region,
 ## so every puzzle and dungeon belongs to exactly one server.
 func landmarks(r: Vector2i) -> Array:
 	_lock.lock()
@@ -458,20 +469,20 @@ func landmarks(r: Vector2i) -> Array:
 		var x := float(r.x) * Cfg.REGION + (q & 1) * 256 + 80 + float((s >> 8) % 96)
 		var z := float(r.y) * Cfg.REGION + (q >> 1) * 256 + 80 + float((s >> 20) % 96)
 		var type: String = ["", "ruins", "ruins", "stones", "stones", "camp", "camp", "camp", "vault", "vault", "abbey", "rampart", "rampart", "mural", "court", "lair"][(s >> 32) % 16]
-		# at most one tower, in about half of all regions
-		if q == (hash2(r.x, r.y, 78) & 7):
-			type = "tower"
 		if r == Vector2i.ZERO:
-			type = ["abbey", "vault", "tower", "camp"][q]
+			type = ["abbey", "vault", "", "camp"][q]
+		var way := q == way_slot(r)
+		if way:
+			type = "stones"
 		if type == "":
 			continue
 		var c := climate(x, z)
-		if type in ["ruins", "stones"] and gloaming(c) > 0.5:
+		if type in ["ruins", "stones"] and not way and gloaming(c) > 0.5:
 			type = "mural"
 		if type == "lair" and (sandy(c) > 0.3 or ashen(c) > 0.3 or fenny(c) > 0.3):  # it keeps to cold and temperate land
 			type = "court"
 		# sit at the average height of the ground, and keep off cliffs
-		var rad: float = SITE_R[type]
+		var rad: float = SITE_R[type] if not way else WAY_R
 		var y := raw_height(x, z)
 		var low := y
 		var high := y
@@ -490,13 +501,19 @@ func landmarks(r: Vector2i) -> Array:
 			continue
 		if y < 2.5 or (high - low > 15.0 and r != Vector2i.ZERO):
 			continue
-		out.append({"q": q, "type": type, "x": x, "z": z, "y": snappedf(y, 0.5), "r": rad, "seed": s, "turf": ground_color(c, y), "rock": rock_kind(c, y)})
+		out.append({"q": q, "type": type, "x": x, "z": z, "y": snappedf(y, 0.5), "r": SITE_R[type], "way": way, "seed": s, "turf": ground_color(c, y), "rock": rock_kind(c, y)})
 	_lock.lock()
 	if _lm.size() > 4000:
 		_lm.clear()
 	_lm[r] = out
 	_lock.unlock()
 	return out
+
+## The stone circle in quarter q of a region, or nothing.
+func circle(r: Vector2i, q: int) -> Dictionary:
+	for lm: Dictionary in landmarks(r):
+		if lm.q == q and lm.type == "stones": return lm
+	return {}
 
 ## Harvestable things in a chunk: [{i, kind, x, y, z, rot, s}]. Index i is stable.
 func nodes(cx: int, cz: int) -> Array:

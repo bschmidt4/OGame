@@ -1,7 +1,7 @@
 extends SceneTree
 ## Real processes, real sockets: a coordinator, the region servers it starts, and bots that use
 ## the game's own Session. One case per run, so tests/run.sh can run them side by side:
-## godot --headless --path . -s tests/e2e.gd -- --case travel|build|quest|tower|audit|raid --port 17700
+## godot --headless --path . -s tests/e2e.gd -- --case travel|build|quest|ways|audit|raid --port 17700
 
 var port := 17700
 var dir := ""
@@ -136,7 +136,7 @@ func _run() -> void:
 		"audit": await _audit()
 		"storm": await _storm()
 		"raid": await _raid()
-		"tower": await _tower()
+		"ways": await _ways()
 	check(await until(func() -> bool: return not OS.is_process_running(coord), 25), "the world shuts down cleanly when empty")
 	print("%s (%d failures)" % ["FAILED" if fails else "ALL PASSED", fails])
 	_wipe(dir)
@@ -431,29 +431,30 @@ func _clothes(a: Bot) -> void:
 	await act(a, "wear", ["flax_shirt"])
 	leave([b])
 
-func _tower() -> void:
+## Lays a hand on a waystone, then travels back to it from the next region.
+func _ways() -> void:
 	kit = {}
 	boot()
 	var a := bot("Asha")
 	await landed(a)
-	var tower: Dictionary = w.landmarks(Vector2i.ZERO).filter(func(l: Dictionary) -> bool: return l.type == "tower")[0]
-	# climb a tower, then travel back to it from the next region
-	var e: Dictionary = LandmarkGen.build(tower).elems[0]
-	await go(a, tower.x, tower.z + 9.0, 60)
-	a.goal = null
-	var top: float = tower.y + e.p.y
-	await until(func() -> bool: a.y = minf(a.y + 0.06, top); return a.y >= top, 20)  # up the outside
-	a.feet = top
-	await go(a, tower.x + 0.8, tower.z + e.p.z + 0.4, 10)  # and over the edge
-	await create_timer(0.3).timeout
-	var r := await act(a, "use", [0, 0, tower.q, 0])
-	check(r[0] and await until(func() -> bool: return a.s.me.towers.size() == 1, 2), "climbs a tower and wakes it: " + r[1])
-	await go(a, tower.x, tower.z + 9.0, 10)
-	a.feet = null
-	await go(a, tower.x, -40.0, 60)
+	var lm := w.circle(Vector2i.ZERO, w.way_slot(Vector2i.ZERO))
+	var d := LandmarkGen.build(lm)
+	var i: int = d.elems.find_custom(func(e: Dictionary) -> bool: return e.type == "way")
+	var r := await act(a, "use", [0, 0, lm.q, i])
+	check(not r[0] and a.s.me.ways.is_empty(), "a waystone out of reach does not answer")
+	await go(a, lm.x + d.stand.x, lm.z + d.stand.z, 60)
+	r = await act(a, "travel", [0, 0, lm.q])
+	check(not r[0], "nor does the map take you to a circle that does not know you")
+	await go(a, lm.x + d.elems[i].p.x, lm.z + d.elems[i].p.z + 1.5, 10)
+	r = await act(a, "use", [0, 0, lm.q, i])
+	check(r[0] and await until(func() -> bool: return a.s.me.ways == [[0, 0, lm.q]], 2), "lays a hand on it: " + r[1])
+	await go(a, lm.x, -40.0, 60)
 	await until(func() -> bool: return a.s.owner_region == Vector2i(0, -1), 3)
-	r = await act(a, "travel", [0, 0])
-	check(await until(func() -> bool: return a.s.owner_region == Vector2i.ZERO and Vector2(a.x - tower.x, a.z - tower.z).length() < 5 and a.y > top - 1, 5), "fast travel lands on the tower, on another server")
+	await act(a, "travel", [0, 0])
+	await act(a, "travel", [0, 0, lm.q + 1])
+	check(a.s.owner_region == Vector2i(0, -1), "a garbled journey goes nowhere")
+	r = await act(a, "travel", [0, 0, lm.q])
+	check(await until(func() -> bool: return a.s.owner_region == Vector2i.ZERO and Vector2(a.x - lm.x - d.stand.x, a.z - lm.z - d.stand.z).length() < 2.0 and absf(a.y - lm.y) < 1.0, 5), "and travels back to the open ground before it, on another server")
 	leave([a])
 
 ## A locked house, and somebody who wants what is in it.

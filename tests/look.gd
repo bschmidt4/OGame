@@ -133,6 +133,7 @@ func _land(n: String) -> Array:
 			var z: float = v[1] - sin(v[2]) * s
 			if w.height(x, z) > w.height(v[0], v[1]) + 14.0: return [x, z, v[2] + 0.5, -0.24, 7.0]
 		return [v[0], v[1], v[2] + PI, -0.12, 6.0]
+	if n in ["way", "ring"]: return _circle(n)
 	if n in ["base", "door"]: return _base(n == "door")
 	if n in ["fall", "stream", "lake", "mouth"]: return _river(n)
 	if n in ["ash", "shore"]: return _bank(n == "ash")
@@ -299,20 +300,41 @@ func _brink() -> Array:
 				best = [x, z, yaw, -0.16, 7.0]
 	return best
 
+## The nearest stone circle: from its foot to the waystone, or from where it first shows on the skyline.
+func _circle(n: String) -> Array:
+	var s := _site("stones")
+	var lm: Dictionary = w.landmarks(Cfg.region_of(s[0], s[1])).filter(func(l: Dictionary) -> bool: return l.type == "stones")[0]
+	if n == "way": return [lm.x + 1.7, lm.z + 2.6, 0.42, 0.10, 2.6]
+	var trees := []
+	for k in 9: trees += w.nodes(floori(lm.x / 64.0) + k % 3 - 1, floori(lm.z / 64.0) + k / 3 - 1)
+	var best := []
+	for k in 96:  # a little above it, with nothing in the way
+		var yaw := k * TAU / 32
+		var far := 38.0 + k / 32 * 9.0
+		var to := Vector2(sin(yaw), cos(yaw))
+		var h: float = w.height(lm.x + to.x * far, lm.z + to.y * far) - lm.y
+		var q := absf(h - 5.0) + absf(wrapf(yaw, -PI, PI)) * 0.8
+		for e: Dictionary in trees:
+			var d := Vector2(e.x - lm.x, e.z - lm.z)
+			if absf(d.cross(to)) < 7.0 and d.dot(to) > 0.0 and d.dot(to) < far + 9.0 and e.kind in ["oak", "maple", "pine", "boulder", "rock", "ore", "shrub"]: q += 3.0
+		if best.is_empty() or q < best[5]: best = [lm.x + to.x * far, lm.z + to.y * far, yaw + 0.10, -0.12, 6.0, q]
+	return best
+
 ## The abbey's nave, and the ground before its tower.
 func _inside(n: String) -> Array:
 	var lm: Dictionary = w.landmarks(Vector2i.ZERO).filter(func(l: Dictionary) -> bool: return l.type == "abbey")[0]
 	return [lm.x + 1.0, lm.z + 7.0, 0.12, 0.16, 5.0] if n == "nave" else [lm.x + 9.0, lm.z + 41.0, 0.30, 0.24, 6.0]
 
 func _site(type: String) -> Array:
+	var from := Args.one(Args.parse(), "region", "0,0").split_floats(",")  # the one nearest to there
 	for ring in 14:
 		for rz in range(-ring, ring + 1):
 			for rx in range(-ring, ring + 1):
 				if maxi(absi(rx), absi(rz)) != ring: continue
-				for lm: Dictionary in w.landmarks(Vector2i(rx, rz)):
+				for lm: Dictionary in w.landmarks(Vector2i(rx + int(from[0]), rz + int(from[1]))):
 					if lm.type == type:
-						var r: float = lm.r * {"abbey": 1.75, "rampart": 1.5, "mural": 1.15, "vault": 1.25, "tower": 3.4, "court": 1.35, "lair": 1.3}.get(type, 1.3)
-						return [lm.x + r * 0.42, lm.z + r * 0.90, 0.42, 0.04 if type != "tower" else 0.2, 7.0]
+						var r: float = lm.r * {"abbey": 1.75, "rampart": 1.5, "mural": 1.15, "vault": 1.25, "stones": 1.25, "court": 1.35, "lair": 1.3}.get(type, 1.3)
+						return [lm.x + r * 0.42, lm.z + r * 0.90, 0.42, 0.04, 7.0]
 	return []
 
 func _shoot(n: String, p: Array, out: String, stage := Callable()) -> void:
@@ -326,6 +348,8 @@ func _shoot(n: String, p: Array, out: String, stage := Callable()) -> void:
 		OS.delay_msec(2)
 		await process_frame
 	RenderingServer.render_loop_enabled = true
+	if Args.parse().has("known"):
+		for l: Site in view.sites.values(): l.know(true)
 	var y := maxf(w.height(p[0], p[1]), -0.5)
 	var c := w.climate(p[0], p[1])
 	if n == "nave": y += 0.3

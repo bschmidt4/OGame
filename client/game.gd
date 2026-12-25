@@ -240,7 +240,7 @@ func _welcomed(x: float, y: float, z: float) -> void:
 	hud.hold.connect(func(k: String) -> void: session.act("hold", [k]))
 	hud.stash.connect(func(k: String, n: int) -> void: session.act("stash", [hud.box_open.r.x, hud.box_open.r.y, hud.box_open.id, k, n]))
 	hud.piece.connect(func(t: String) -> void: piece = t)
-	hud.travel.connect(func(r: Vector2i) -> void: session.act("travel", [r.x, r.y]))
+	hud.travel.connect(func(w: Vector3i) -> void: session.act("travel", [w.x, w.y, w.z]))
 	hud.said.connect(func(t: String) -> void:
 		session.say(t)
 		_capture(true))
@@ -522,6 +522,7 @@ func _event(m: Array) -> void:
 		return
 	match m[0]:
 		"me":
+			if m[1].ways.size() > hud.me.get("ways", m[1].ways).size(): sfx.play("solve", -4.0, 0.7)
 			hud.me = m[1]
 			hud.temp = m[1].temp
 			hud.wet = m[1].get("wet", 0.0)
@@ -530,6 +531,7 @@ func _event(m: Array) -> void:
 			player.avatar.hold(m[1].held)
 			player.avatar.wear(Items.mask(m[1].gear))
 			hud.refresh()
+			view.known(m[1].ways)
 		"ouch":
 			hud.hurt_flash = 1.0
 			sfx.play("ouch")
@@ -938,9 +940,9 @@ func _use_target() -> Dictionary:
 		for i in s.elems.size():
 			var e: Dictionary = s.elems[i].e
 			var d: float = (s.position + e.p + Vector3.UP * 0.8).distance_to(here)
-			if d < near and not (e.type == "chest" and i in s.state.open) and not (e.puz >= 0 and s.state.puz[e.puz].done):
+			if d < near and not (e.type == "chest" and i in s.state.open) and not (e.type == "way" and s.known()) and not (e.puz >= 0 and s.state.puz[e.puz].done):
 				near = d
-				best = {"act": "use", "args": [k.x, k.y, k.z, i], "label": {"seq": "Touch the stone", "light": "Stir the flame", "statue": "Turn the watcher", "chest": "Open", "beacon": "Wake the tower", "ember": "Rest by the ember"}[e.type]}
+				best = {"act": "use", "args": [k.x, k.y, k.z, i], "label": {"seq": "Touch the stone", "light": "Stir the flame", "statue": "Turn the watcher", "chest": "Open", "way": "Lay a hand on the stone", "ember": "Rest by the ember"}[e.type]}
 	for k: String in view.structs:
 		var n: Node3D = view.structs[k]
 		var d := n.position.distance_to(here)

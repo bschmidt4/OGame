@@ -154,12 +154,14 @@ static func _dirt(w: WorldGen, x0: float, z0: float, step: float, n: int) -> Pac
 	var b := w._noise_grid(x0, z0, step, n, 9.0, 62)
 	# feet and weather wear the ground round old walls and camps
 	for lm: Dictionary in w.landmarks(Cfg.region_of(x0 + 1.0, z0 + 1.0)):
+		var ring := LandmarkGen.build(lm) if lm.type == "stones" and step <= 4.0 and absf(lm.x - x0 - n * step * 0.5) < n * step * 0.5 + 16.0 and absf(lm.z - z0 - n * step * 0.5) < n * step * 0.5 + 16.0 else {}
 		var o: float = lm.r + 10.0
 		for j in range(maxi(0, floori((lm.z - o - z0) / step)), mini(n - 1, ceili((lm.z + o - z0) / step)) + 1):
 			for i in range(maxi(0, floori((lm.x - o - x0) / step)), mini(n - 1, ceili((lm.x + o - x0) / step)) + 1):
 				var d := Vector2(x0 + i * step - lm.x, z0 + j * step - lm.z).length()
 				var trod := smoothstep(o, lm.r * 0.6, d)
 				a[j * n + i] = a[j * n + i] * (1.0 - 0.6 * trod) + 0.46 * trod + b[j * n + i] * 0.6 * trod
+				if ring: a[j * n + i] = lerpf(a[j * n + i] * 0.86, 0.60, LandmarkGen.trodden(ring, x0 + i * step - lm.x, z0 + j * step - lm.z))
 	for i in a.size():
 		a[i] = smoothstep(0.40, 0.56, a[i] + b[i] * 0.3)
 	return a
@@ -207,7 +209,8 @@ static func _footprints(lms: Array, x0: float, z0: float) -> PackedByteArray:
 			continue
 		var ox: float = lm.x - x0
 		var oz: float = lm.z - z0
-		for b: Dictionary in LandmarkGen.build(lm).boxes:
+		var def := LandmarkGen.build(lm)
+		for b: Dictionary in def.boxes:
 			var p: Vector3 = b.p
 			var e: Vector3 = b.s * 0.5
 			if p.y - e.y > 0.7 or p.y + e.y < 0.02:
@@ -216,6 +219,8 @@ static func _footprints(lms: Array, x0: float, z0: float) -> PackedByteArray:
 			var sn := sin(float(b.yaw))
 			_stamp(mask, ox + p.x, oz + p.z, Vector2(e.x, e.z).length(), func(dx: float, dz: float) -> bool:
 				return absf(dx * cs - dz * sn) < e.x + 0.2 and absf(dx * sn + dz * cs) < e.z + 0.2)
+		if lm.type == "stones":
+			_stamp(mask, ox, oz, 14.0, func(dx: float, dz: float) -> bool: return LandmarkGen.trodden(def, dx, dz) > 0.55)
 		if lm.type == "court":
 			_stamp(mask, ox, oz, 25.8, func(dx: float, dz: float) -> bool: return dx * dx + dz * dz < 25.7 * 25.7, 2)
 		if lm.type == "camp":

@@ -19,7 +19,6 @@ static func build(lm: Dictionary) -> Dictionary:
 	rng.seed = lm.seed
 	match lm.type:
 		"vault": _vault(d, rng)
-		"tower": _tower(d, rng)
 		"ruins": _ruins(d, rng)
 		"stones": _stones(d, rng)
 		"camp": _camp(d, rng)
@@ -74,7 +73,7 @@ static func _vault(d: Dictionary, rng: RandomNumberGenerator) -> void:
 	_box(d, Vector3(0, WALL_H + 0.3, 0), Vector3(n * ROOM + 1.6, 0.6, n * ROOM + 1.6), "stone", 0, false)
 	_box(d, Vector3(0, WALL_H + 1.1, 0), Vector3(n * ROOM * 0.66, 1.0, n * ROOM * 0.66), "dark", 0, false)
 	_box(d, Vector3(0, WALL_H + 2.1, 0), Vector3(n * ROOM * 0.36, 1.0, n * ROOM * 0.36), "stone", 0, false)
-	_box(d, Vector3(0, WALL_H + 3.6, 0), Vector3(2.4, 2.4, 2.4), "glow", PI / 4, false)
+	_round(d, "spire", Vector3(0, WALL_H + 2.6, 0), Vector3(5.2, 2.6, 5.2), "bronze", 4, PI / 4, false)
 	# walls: each grid line segment once
 	for y in n:
 		for x in n:
@@ -97,7 +96,8 @@ static func _vault(d: Dictionary, rng: RandomNumberGenerator) -> void:
 	var porch: Vector3 = centre.call(plan.entrance) + Vector3(0, 0, ROOM * 0.5)
 	for s: float in [-1.0, 1.0]:
 		_box(d, porch + Vector3(s * 2.1, 2.3, 2.6), Vector3(0.9, 4.6, 0.9), "stone", 0, false)
-		_box(d, porch + Vector3(s * 2.1, 2.6, 3.08), Vector3(0.22, 2.6, 0.08), "glow", 0, false)
+		_round(d, "column", porch + Vector3(s * 3.1, 0, 3.3), Vector3(0.75, 1.3, 0.75), "bronze", 8, 0.0, false)
+		_round(d, "spire", porch + Vector3(s * 3.1, 1.3, 3.3), Vector3(0.5, 0.8, 0.5), "ember", 6, 0.0, false)
 	_box(d, porch + Vector3(0, 4.8, 1.6), Vector3(5.8, 0.6, 3.6), "gold", 0, false)
 	_box(d, porch + Vector3(0, -0.45, 1.9), Vector3(5.8, 1.0, 3.4), "dark", 0, false)
 	for g in plan.gates.size():
@@ -309,40 +309,6 @@ static func press(def: Dictionary, st: Dictionary, e: Dictionary) -> String:
 
 # ---------------------------------------------------------------- other sites
 
-static func _tower(d: Dictionary, rng: RandomNumberGenerator) -> void:
-	var levels := rng.randi_range(4, 6)
-	_box(d, Vector3(0, 0.2, 0), Vector3(14, 1.4, 14), "dark")
-	for i in levels:
-		var y := 0.9 + i * 8.0
-		var w := 7.2 - i * 0.32
-		_box(d, Vector3(0, y + 4, 0), Vector3(w, 8, w), "bronze")
-		for sx: float in [-1.0, 1.0]:
-			for sz: float in [-1.0, 1.0]:
-				_round(d, "column", Vector3(sx * w * 0.5, y, sz * w * 0.5), Vector3(0.7, 8.0, 0.7), "stone", 8)
-		for k in 4:
-			var a := k * PI / 2
-			_box(d, Vector3(cos(a), 0, -sin(a)) * (w * 0.5 + 0.02) + Vector3(0, y + 4, 0), Vector3(0.12, 6.5, 0.5), "glow", a)
-		# two sides carry balconies to rest on; the other two stay clear, so there is always a way up
-		if i < levels - 1:
-			for s: float in [-1.0, 1.0]:
-				_box(d, Vector3(s * (w * 0.5 + 0.8), y + 7.8, 0), Vector3(1.8, 0.4, w * 0.7), "dark")
-		else:
-			_box(d, Vector3(0, y + 8, 0), Vector3(w + 0.3, 0.4, w + 0.3), "dark")
-	var top := 0.9 + levels * 8.0 + 0.2
-	_box(d, Vector3(0, top + 0.6, 0), Vector3(1.2, 1.2, 1.2), "gold", PI / 4)
-	for k in 4:
-		var a := TAU * k / 4 + PI / 4
-		_box(d, Vector3(cos(a) * 2.7, top + 2, sin(a) * 2.7), Vector3(0.35, 4, 0.35), "stone")
-		# a crown of horns around the lamp
-		var b := Vector3(cos(a), 0, sin(a))
-		_box(d, b * 3.3 + Vector3(0, top + 5.2, 0), Vector3(0.5, 2.6, 0.9), "bronze", -a, true)
-		_round(d, "spire", b * 3.3 + Vector3(0, top + 6.4, 0), Vector3(0.8, 3.4, 0.8), "gold", 4, -a)
-	_box(d, Vector3(0, top + 4.2, 0), Vector3(6.4, 0.5, 6.4), "bronze", PI / 4)
-	_box(d, Vector3(0, top + 4.7, 0), Vector3(4.6, 0.5, 4.6), "gold", PI / 4)
-	_round(d, "column", Vector3(0, top + 4.9, 0), Vector3(1.5, 3.0, 1.5), "glow", 8)
-	_round(d, "spire", Vector3(0, top + 7.9, 0), Vector3(3.0, 5.0, 3.0), "bronze", 8)
-	_elem(d, "beacon", Vector3(0, top, 1.6), -1, 0, 0)
-
 static func _ruins(d: Dictionary, rng: RandomNumberGenerator) -> void:
 	var count := rng.randi_range(4, 6)
 	var chest_house := rng.randi_range(0, count - 1)
@@ -379,15 +345,72 @@ static func _ruins(d: Dictionary, rng: RandomNumberGenerator) -> void:
 		_box(d, Vector3(cos(a) * 6, h * 0.5, sin(a) * 6), Vector3(0.9, h, 0.9), "stone", a)
 	_box(d, Vector3(2, 0.4, 1), Vector3(5, 0.85, 0.85), "stone", 0.7)
 
+## The stones of the circles as tools/megaliths.gd carves them: width, height above ground, thickness. The
+## last four are the waystone, the stones that bear the puzzle's signs, a long kerb and the small tablets on it.
+const MENHIR: Array[Vector3] = [
+	Vector3(1.55, 4.7, 0.72), Vector3(2.25, 4.1, 0.86), Vector3(1.05, 4.4, 0.88), Vector3(1.95, 3.3, 0.95), Vector3(1.45, 3.7, 0.62),
+	Vector3(1.9, 2.4, 1.2), Vector3(1.4, 1.9, 1.05), Vector3(1.05, 2.8, 0.8), Vector3(1.4, 0.95, 1.1),
+	Vector3(1.7, 4.2, 0.66), Vector3(1.0, 1.12, 0.55), Vector3(3.8, 0.62, 1.0), Vector3(0.42, 0.54, 0.15)]
+const WAYSTONE := 9
+const SIGNSTONE := 10
+const KERB := 11
+const TABLET := 12
+
+## One rough stone set in the ground at p, k times its natural size. tilt leans it back, roll sideways.
+static func _menhir(d: Dictionary, n: int, p: Vector3, k: float, yaw: float, tilt := 0.0, roll := 0.0, extra := {}) -> void:
+	var b := {"p": p, "s": MENHIR[n] * k, "mat": "rock", "yaw": yaw, "climb": true, "tilt": tilt, "roll": roll, "shape": "menhir", "n": n}
+	b.merge(extra)
+	d.boxes.append(b)
+
+## A circle of standing stones, tallest at the way in to the south. The leaning one in the middle remembers
+## whoever lays a hand on it. Five low stones round it bear signs, to be touched in the order in which
+## the tablets on the kerb behind show them, left to right as seen from the middle.
 static func _stones(d: Dictionary, rng: RandomNumberGenerator) -> void:
-	for i in 9:
-		var a := TAU * i / 9
-		var h := rng.randf_range(3.5, 6.0)
-		_box(d, Vector3(cos(a) * 11, h * 0.5 - 0.2, sin(a) * 11), Vector3(1.7, h, 0.9), "stone", -a + PI / 2, true, rng.randf_range(-0.12, 0.12))
-	_box(d, Vector3(0, 0.05, 0), Vector3(7, 0.4, 7), "dark", PI / 8)
-	_seq(d, rng, 0, Vector3.ZERO, Vector3(-3, 0, -3.5), 6.2, 5, 0)
-	d.clues[0].yaw = 0.0
-	_elem(d, "chest", Vector3(0, 0.25, 0), -1, 0, 1, {"loot": "stones"})
+	var count := rng.randi_range(12, 15)
+	var lost := rng.randi_range(3, count - 4)   # one has gone for a gatepost,
+	var fell := lost + (1 if rng.randf() < 0.5 else -1) * rng.randi_range(1, 2)  # one lies where it fell
+	for i in count:
+		# nobody set them out with a compass: the ring is a little flat to one side
+		var a := TAU * (i + 0.5) / count + (rng.randf_range(-0.05, 0.05) if i > 0 and i < count - 1 else 0.0)
+		var out := Vector3(sin(a), 0, cos(a))
+		var r := 10.3 - 0.7 * smoothstep(0.2, 1.0, -out.z) + rng.randf_range(-0.25, 0.25)
+		var yaw := a + rng.randf_range(-0.16, 0.16)
+		var gate := i == 0 or i == count - 1
+		if i == lost:
+			_menhir(d, 8, out * r, rng.randf_range(0.6, 0.85), yaw)
+		elif i == fell:
+			_menhir(d, rng.randi_range(2, 4), out * (r - 0.7) + Vector3(-out.z, 0, out.x) * 1.4 + Vector3(0, 0.22, 0), 0.85, a + PI / 2 + rng.randf_range(-0.3, 0.3), -PI / 2 + 0.06, 0.0, {"fallen": true})
+		else:
+			var n := rng.randi_range(0, 2) if gate else [0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6, 7][rng.randi_range(0, 11)] as int
+			var k := rng.randf_range(0.98, 1.08) if gate else rng.randf_range(0.78, 1.02)
+			_menhir(d, n, out * r, k, yaw + (PI if rng.randf() < 0.5 else 0.0), rng.randf_range(-0.10, 0.10), rng.randf_range(-0.07, 0.07), {} if rng.randf() > 0.3 else {"sign": rng.randi_range(5, 7)})
+	_menhir(d, WAYSTONE, Vector3(0.2, 0, -0.9), 1.0, rng.randf_range(-0.12, 0.12), rng.randf_range(-0.13, -0.09), rng.randf_range(0.08, 0.13) * (1.0 if rng.randf() < 0.5 else -1.0), {"way": true})
+	_seq(d, rng, 0, Vector3.ZERO, Vector3.ZERO, 6.2, 5, 0)
+	d.clues.clear()
+	var spots := [0.80, 1.62, 2.40, -2.36, -1.22]
+	for i in 5:
+		var a: float = spots[i] + rng.randf_range(-0.08, 0.08)
+		d.elems[i].p = Vector3(sin(a), 0, cos(a)) * rng.randf_range(5.9, 6.6)
+		_menhir(d, SIGNSTONE, d.elems[i].p, rng.randf_range(0.92, 1.1), a + PI, rng.randf_range(-0.30, -0.22), 0.0, {"sign": i, "elem": i})
+	# the chest in a stone box open to the south, and the kerb with its tablets behind
+	_elem(d, "chest", Vector3(0, 0.05, -4.3), -1, 0, 1, {"loot": "stones"})
+	for s: float in [-1.0, 1.0]:
+		_menhir(d, TABLET, Vector3(s * 0.72, -0.44, -4.3), 1.95, PI / 2 + rng.randf_range(-0.08, 0.08), 0.0, 0.0, {"bare": true})
+		_menhir(d, TABLET, Vector3(s * 0.05, -0.50, -4.3 + s * 0.50), 2.1, rng.randf_range(-0.06, 0.06), 0.0, 0.0, {"bare": true})
+	_menhir(d, KERB, Vector3(0, 0, -6.6), 1.0, 0.0)
+	for i in 5:
+		_menhir(d, TABLET, Vector3((i - 2) * 0.62, 0.52, -6.5), 1.0, rng.randf_range(-0.06, 0.06), -0.14, rng.randf_range(-0.05, 0.05), {"sign": d.puzzles[0].answer[i], "bare": true})
+	_elem(d, "way", Vector3(0.2, 0, -0.45), -1, 0, 0)
+	d["stand"] = Vector3(0.2, 0, 3.4)  # where a traveller arrives
+
+## How far feet have worn away the turf of a circle at a place in it, 0 to 1: about the waystone, on the
+## way in, and before each stone with a sign.
+static func trodden(d: Dictionary, x: float, z: float) -> float:
+	var out := 1.0 - smoothstep(2.0, 3.6, Vector2(x * 0.9, z + 0.4).length())
+	out = maxf(out, (1.0 - smoothstep(0.5, 1.4, absf(x - 0.5 * sin(z * 0.5)))) * smoothstep(-7.0, -5.0, z) * smoothstep(15.0, 11.0, z))
+	for i in 5:
+		out = maxf(out, 1.0 - smoothstep(0.5, 1.5, Vector2(x - d.elems[i].p.x * 0.92, z - d.elems[i].p.z * 0.92).length()))
+	return out
 
 static func _camp(d: Dictionary, rng: RandomNumberGenerator) -> void:
 	for i in 26:
@@ -569,12 +592,12 @@ static func _mural(d: Dictionary, rng: RandomNumberGenerator) -> void:
 	for s: float in [-1.0, 1.0]:
 		for z: float in [3.0, 8.5]:
 			var p := Vector3(s * (4.6 if z < 5.0 else 5.6), 0, z)
-			_round(d, "column", p, Vector3(0.62, 0.35, 0.62), "metal", 8)
-			_round(d, "column", p + Vector3(0, 0.3, 0), Vector3(0.24, 1.0, 0.24), "metal", 8)
-			_round(d, "column", p + Vector3(0, 1.25, 0), Vector3(0.5, 0.14, 0.5), "metal", 8)
-			_round(d, "column", p + Vector3(0, 1.38, 0), Vector3(0.22, 0.5, 0.22), "glow", 8)
-			_round(d, "spire", p + Vector3(0, 1.86, 0), Vector3(0.56, 0.5, 0.56), "metal", 8)
-			_round(d, "spire", p + Vector3(0, 2.2, 0), Vector3(0.2, 0.55, 0.2), "glow", 4)
+			_round(d, "column", p, Vector3(0.62, 0.35, 0.62), "bronze", 8)
+			_round(d, "column", p + Vector3(0, 0.3, 0), Vector3(0.24, 1.0, 0.24), "bronze", 8)
+			_round(d, "column", p + Vector3(0, 1.25, 0), Vector3(0.5, 0.14, 0.5), "bronze", 8)
+			_round(d, "column", p + Vector3(0, 1.38, 0), Vector3(0.22, 0.5, 0.22), "ember", 8)
+			_round(d, "spire", p + Vector3(0, 1.86, 0), Vector3(0.56, 0.5, 0.56), "bronze", 8)
+			_round(d, "spire", p + Vector3(0, 2.2, 0), Vector3(0.2, 0.55, 0.2), "gold", 4)
 			d.lights.append(p + Vector3(0, 1.7, 0.3))
 	d.gates.append({"p": Vector3(0, 0, -0.5), "yaw": 0.0, "puz": 0, "look": "mural", "w": 4.9, "h": 7.4})
 	_seq(d, rng, 0, Vector3(0, 0, 6.4), Vector3(-10.4, 0, 9.6), 2.7, 5, 0)

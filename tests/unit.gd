@@ -105,7 +105,7 @@ func _weather(w: WorldGen) -> void:
 func _foes(w: WorldGen) -> void:
 	var rs: Node = load("res://server/region_server.gd").new()
 	rs.world = w
-	var made := func(pid: int, x: float) -> Dictionary: return {"pid": pid, "epoch": 1, "name": "P%d" % pid, "x": x, "y": 10.0, "z": 100.0, "hp": 100.0, "max_hp": 100.0, "hunger": 80.0, "stam": 100.0, "warm": 1e12, "inv": {"sun_blade": 1}, "gear": {}, "wear": {}, "held": "sun_blade", "towers": [], "seen": [], "bed": null, "dead": false, "leaving": false, "dirty": false, "lone": 0.0, "blow": 0.0, "swing": -9999, "safe": 0, "rolled": 0, "allow": 20.0}
+	var made := func(pid: int, x: float) -> Dictionary: return {"pid": pid, "epoch": 1, "name": "P%d" % pid, "x": x, "y": 10.0, "z": 100.0, "hp": 100.0, "max_hp": 100.0, "hunger": 80.0, "stam": 100.0, "warm": 1e12, "inv": {"sun_blade": 1}, "gear": {}, "wear": {}, "held": "sun_blade", "ways": [], "seen": [], "bed": null, "dead": false, "leaving": false, "dirty": false, "lone": 0.0, "blow": 0.0, "swing": -9999, "safe": 0, "rolled": 0, "allow": 20.0}
 	var p: Dictionary = made.call(7, 100.0)
 	var q: Dictionary = made.call(8, 102.0)
 	rs.players[7] = p
@@ -197,7 +197,7 @@ func _wilds(w: WorldGen) -> void:
 			if not at and w.height(x, z) > 0.3 and w.height(x, z) < 3.0 and w.height(x, z + 8.0) < -0.7 and w.rivers.at(w, x, z + 8.0)[0] > 40.0: at = [x, z]
 	check(at.size() == 2, "dry ground beside a pool")
 	rs.region = Cfg.region_of(at[0], at[1])
-	var p := {"pid": 7, "epoch": 1, "name": "Wren", "x": at[0], "y": w.height(at[0], at[1]), "z": at[1], "hp": 100.0, "max_hp": 100.0, "hunger": 80.0, "stam": 100.0, "warm": 1e12, "inv": {"tonic": 1, "rod": 1}, "gear": {}, "wear": {}, "held": "rod", "towers": [], "seen": [], "bed": null, "dead": false, "leaving": false, "dirty": false, "lone": 0.0, "blow": 0.0, "swing": -1000}
+	var p := {"pid": 7, "epoch": 1, "name": "Wren", "x": at[0], "y": w.height(at[0], at[1]), "z": at[1], "hp": 100.0, "max_hp": 100.0, "hunger": 80.0, "stam": 100.0, "warm": 1e12, "inv": {"tonic": 1, "rod": 1}, "gear": {}, "wear": {}, "held": "rod", "ways": [], "seen": [], "bed": null, "dead": false, "leaving": false, "dirty": false, "lone": 0.0, "blow": 0.0, "swing": -1000}
 	rs.players[7] = p
 	rs._spawn("mirejaw", at[0], p.y, at[1] + 1.5)
 	var m: Dictionary = rs.mobs.values()[0]
@@ -464,6 +464,20 @@ func _saves() -> void:
 	check(Store.load_file(f) == {"n": 1}, "a damaged save falls back to the one before")
 	check(Array(DirAccess.get_files_at(d)).any(func(n: String) -> bool: return "damaged" in n), "and is kept, not overwritten")
 	for n: String in DirAccess.get_files_at(d): DirAccess.remove_absolute(d.path_join(n))
+	# a character from the time of the towers, one of which stood where there is now nothing to find
+	var w := WorldGen.new()
+	var bare := Vector2i.ZERO
+	while w.way_slot(bare) < 4 and not w.circle(bare, w.way_slot(bare)).is_empty(): bare.x += 1
+	var old := {"hp": 71.0, "inv": {"core": 2}, "towers": [[0, 0], [bare.x, bare.y]], "seen": [[0, 0], [1, 0]], "bed": [1.0, 2.0, 3.0]}
+	Store.save(f, {"state": old})
+	var back: Dictionary = Store.load_file(f).state
+	Store.renew(back, w)
+	check(back.ways == [[0, 0, 2]] and not back.has("towers") and back.hp == 71.0 and back.inv == {"core": 2} and back.bed == old.bed, "a character saved with towers keeps its journeys, as waystones, and all else")
+	check([-1, -1] in back.seen and [1, 1] in back.seen and back.seen.count([1, 0]) == 1, "and the land its towers had shown")
+	var again := back.duplicate(true)
+	Store.renew(again, w)
+	check(again == back, "and is not changed a second time")
+	for n: String in DirAccess.get_files_at(d): DirAccess.remove_absolute(d.path_join(n))
 	DirAccess.remove_absolute(d)
 
 ## Walks lines across the land looking for places where it is torn: a step that stays however close you look.
@@ -574,9 +588,34 @@ func _vaults(w: WorldGen) -> void:
 					rings += 1
 	check(pads == 0 and jump < 0.05 and rings > 100, "sites are level, and their banks join the land without a step (%.3f m)" % jump)
 	check(ring < 2.5, "gentle land 15 m from a site is close to how it was (%.2f m at most, %d places)" % [ring, rings])
-	check(hands > 1000 and out_of_reach == 0, "%d stones, flames, chests and beacons: each can be reached by hand past the stonework (%d not)" % [hands, out_of_reach])
+	check(hands > 1000 and out_of_reach == 0, "%d stones, flames, chests and waystones: each can be reached by hand past the stonework (%d not)" % [hands, out_of_reach])
+	_circles(w)
 	check(leaks == 0 and stuck == 0, "vault walls and shut gates let nobody by, doors and open gates do (%d, %d)" % [leaks, stuck])
 	check(bad == 0 and seen > 50, "%d vaults solvable in order, none skippable, all inside one region (%d bad)" % [seen, bad])
+
+## Travellers land in the open, wherever a circle stands, and every old tower has become one.
+func _circles(w: WorldGen) -> void:
+	var rings := 0
+	var close := 0
+	var steep := 0
+	var kept := 0
+	for rx in range(-20, 20):
+		for rz in range(-20, 20):
+			var r := Vector2i(rx, rz)
+			kept += 1 if not w.circle(r, w.way_slot(r)).is_empty() else 0
+			for lm: Dictionary in w.landmarks(r):
+				if lm.type != "stones": continue
+				rings += 1
+				var d := LandmarkGen.build(lm)
+				var at: Vector3 = d.stand
+				for b: Dictionary in d.boxes:
+					var t := (Basis(Vector3.UP, b.yaw) * Basis(Vector3.RIGHT, b.tilt) * Basis(Vector3.BACK, b.roll))
+					for k in 5:  # up the middle of the stone, whichever way it lies
+						var q: Vector3 = b.p + t * Vector3(0, b.s.y * k / 4.0, 0) - at
+						if q.y < 2.2 and Vector2(q.x, q.z).length() < maxf(b.s.x, b.s.z) * 0.5 + 0.8: close += 1
+				if absf(w.height(lm.x + at.x, lm.z + at.z) - lm.y - at.y) > 0.01: steep += 1
+	check(rings > 300 and close == 0 and steep == 0, "%d stone circles, and a traveller lands on open, level ground in each (%d, %d)" % [rings, close, steep])
+	check(kept > 400 and not w.circle(Vector2i.ZERO, 2).is_empty(), "%d of 1600 regions have a circle where a tower would have been" % kept)
 
 func _reach(p: Dictionary, st: Dictionary) -> Dictionary:
 	var shut := {}

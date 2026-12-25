@@ -379,20 +379,25 @@ func _arena(type: String) -> Array:
 	shot["lm"] = lm
 	return [lm.x, lm.z + 6.0, 0.0]
 
-## Hand over hand up a tower, with the world a long way down.
+## Hand over hand up the great wall, with the world a long way down.
 func at_climb() -> Array:
 	shot.merge({"len": 60, "pre": 40, "hour": 0.36, "cover": 0.35, "who": LINEN, "fov": 60.0}, true)
-	var lm := near("tower")
+	var lm := near("rampart")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = lm.seed
+	var yaw := float(rng.randi_range(0, 1)) * PI / 2  # as LandmarkGen lays it
+	shot["foot"] = Basis(Vector3.UP, yaw) * Vector3(-3 * 7.4, 0, 4.6)
 	shot["lm"] = lm
-	return [lm.x + 1.2, lm.z + 5.4, 0.0]
+	return [lm.x + shot.foot.x, lm.z + shot.foot.z, yaw]
 
 func do_climb() -> void:
-	p.position = view.to_scene(shot.lm.x + 1.2, shot.lm.y + 26.0, shot.lm.z + 5.6)
+	var b := Basis(Vector3.UP, p.yaw)
+	p.position = view.to_scene(shot.lm.x, shot.lm.y + 5.0, shot.lm.z) + shot.foot - b.z * 0.5
 	p.auto = {"move": Vector2(0, -1)}
 	cues = [[0.9, func() -> void: p.auto["jump"] = true]]
 	shot["lens"] = func(k: float, _t: float) -> void:
 		var me := p.position + Vector3.UP
-		aim(me + Vector3(lerpf(2.9, 3.6, k), lerpf(0.2, 1.7, k), lerpf(1.9, 2.7, k)), me + Vector3(-1.6, lerpf(0.5, -0.5, k), 0.2))
+		aim(me + b * Vector3(lerpf(2.9, 3.6, k), lerpf(0.2, 1.7, k), lerpf(1.9, 2.7, k)), me + b * Vector3(-1.6, lerpf(0.5, -0.5, k), 0.2))
 
 func at_glide() -> Array:
 	shot.merge({"len": 90, "pre": 40, "hour": 0.33, "cover": 0.45, "who": LINEN, "lift": 34.0, "fov": 60.0}, true)
@@ -594,11 +599,11 @@ func do_nave() -> void:
 	_run_by(Vector3(1.8, 0.6, -3.0), Vector3(0.9, 1.4, -4.4), Vector3(-0.2, 3.0, 9))
 	p.auto = {"move": Vector2(0, -0.55)}
 
-func at_tower() -> Array:
+func at_stones() -> Array:
 	shot.merge({"len": 60, "hour": 0.735, "who": GEAR.merged({"back": "cloak"}), "fov": 52.0}, true)
-	var s := _site("tower")
+	var s := _site("stones")
 	return [s[0], s[1], s[2]]
-func do_tower() -> void: _run_by(Vector3(1.8, 0.5, -3.2), Vector3(1.0, 1.6, -4.4), Vector3(-1.0, 6.0, 14))
+func do_stones() -> void: _run_by(Vector3(1.8, 0.5, -3.2), Vector3(1.0, 1.6, -4.4), Vector3(-1.0, 2.6, 14))
 
 ## ------------------------------------------------------------------ the fights
 

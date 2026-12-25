@@ -114,6 +114,7 @@ func setup(k: String) -> void:
 	super.setup(k)
 	size = BeastRig.SIZE[k]
 	sk.scale = Vector3.ONE * size
+	if four: _stand(size)
 	mesh.set_instance_shader_parameter("tint", Vector3.ONE)
 	mesh.set_instance_shader_parameter("war", Vector4.ZERO)
 	mesh.extra_cull_margin = 6.0
@@ -122,6 +123,7 @@ func setup(k: String) -> void:
 	add_child(bar)
 	if k == "warden":
 		add_child(trail)
+	else: trail.free()
 	glare = OmniLight3D.new()
 	glare.light_color = Color(1.0, 0.58, 0.24) if k == "warden" else Color(0.45, 0.80, 1.0)
 	glare.omni_range = 11.0
@@ -245,6 +247,8 @@ func animate(dt: float, act_: int, speed: float, health: float) -> void:
 	else:
 		_add = now
 		if mv.has("sweep"): _add["nyaw"] = Bosses.swept(mv, e) * smoothstep(0.6, 1.0, e) * smoothstep(2.9, 2.5, e)
+		_follow(dt, speed, false)
+		if now.get("lift", 0.0) > 0.02 or mv.has("whirl"): gait.place(seat, face, ground)
 		_four(dt)
 		if move == "breath" and e > 0.98 and e < 2.45:
 			if mouth == null:

@@ -501,9 +501,9 @@ func _move_bodies(dt: float) -> void:
 			var far := c.position.distance_squared_to(player.position)
 			b.rest = b.get("rest", 0.0) + dt
 			if c is Boss or far < 3600.0 or b.rest > 0.06:  # distant ones move at a lower rate
-				if c.four and far < 2500.0 and not c is Boss:
-					var fwd := c.global_basis.z * 0.6
-					c.slope = -atan2(_land(c.position + fwd) - _land(c.position - fwd), 1.2)
+				if c.four:
+					c.ground = _land if far < 2500.0 else Callable()   # it feels for the ground once a step
+					c.prey = player.position if far < 900.0 and not session.me.get("dead", false) else Vector3.INF
 				c.animate(b.rest, b.act, b.speed, b.hp)
 				b.rest = 0.0
 	for i in range(falling.size() - 1, -1, -1):  # a filter would be handed freed ones, and fail

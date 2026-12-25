@@ -138,6 +138,11 @@ Everything is modelled, painted and shaded in code.
   blended shapes. `tools/bake.gd` turns them into skinned meshes in `client/people/`, and
   `client/avatar.gd` moves them: feet planted at the speed of the land, knees and hips solved to
   meet the floor, springs for landings, hair and cloak. A player's looks follow from their account.
+- **Animals** (`client/gait.gd`, `client/creature.gd`): a paw that is down stays pinned to its spot, and one in
+  the air heads for where the body will need it. Which foot moves when, and how long a stride is, come from
+  measured dogs (Maes and others 2008) at every speed, so walk, trot and gallop run into each other. The trunk
+  rides on whichever legs bear it, the head stays level, and tail and ears trail on springs. Wolves set the
+  hind foot in the print of the fore, stalk low, and gather before they spring. Each paw feels for the ground once a step.
 - **Plants**: leaf cards with crown-shaped normals; grass grows in clumps that share height,
   lean and tint (`client/foliage.gd`, `client/terrain_job.gd`).
 - **Light**: `client/daylight.gd` tints sky, haze and ambient light for the hour and the land
@@ -169,6 +174,16 @@ See people and creatures without a server (`start`, `gear`, `faces`, `looks`, `l
 godot --path . -s tests/cast.gd -- --view gear --out /tmp/gear.png
 ```
 
+See how an animal moves: one stride in eight pictures, or a course of `seconds:speed[:act]` as a strip or a film:
+
+```bash
+godot --path . -s tests/zoo.gd -- --kind wolf --yaw 1.5708 --speed 6.4 --strip 8 --cols 4 --fov 17 --out /tmp/gallop.png
+```
+
+```bash
+godot --path . -s tests/zoo.gd -- --kind wolf --yaw 1.5708 --course 2:1.1 2:2.3 3:6.4 2:0 --film /tmp/run
+```
+
 ## Tests
 
 ```bash
@@ -179,6 +194,9 @@ This checks the generator and solves hundreds of vaults, then starts real server
 across borders, through crafting and building, a raid on a locked house, a server crash, a restart, a vault and a death.
 It also plays the real client's movement headless and walks a player through an abbey, both arenas and a
 painted door. `tests/shots.gd` takes screenshots of the running game.
+
+`tests/gait.gd` walks, trots, gallops, turns and stops every animal, fed as unevenly as the network feeds them, and
+fails if a planted paw slides or sinks, a leg is pulled out of reach or a joint jumps from one frame to the next.
 
 `tests/duel.gd` plays 18 boss fights against simulated players of middling skill, and checks that each
 move can be rolled through at up to 120 ms of lag. `tests/fight.gd` fights both for real, client and servers.

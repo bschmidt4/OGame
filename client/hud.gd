@@ -17,7 +17,7 @@ const PAPER := Color(0.97, 0.94, 0.86)
 const TEAL := Color(0.45, 0.88, 0.92)
 const WARM := Color(0.98, 0.80, 0.46)
 
-var paint := Control.new()       # hearts, wheel, compass, prompt
+var paint := Control.new()       # health, wheel, compass, prompt
 var toasts := VBoxContainer.new()
 var chat_log := RichTextLabel.new()
 var chat_box := LineEdit.new()
@@ -402,36 +402,18 @@ func _text(c: Control, p: Vector2, s: String, size: int, col := PAPER, align := 
 	c.draw_string_outline(f, p, s, align, w, size, 6, Color(0.03, 0.04, 0.06, 0.72 * col.a))
 	c.draw_string(f, p, s, align, w, size, col)
 
-func _heart(p: Vector2, r: float, fill: float) -> void:
-	var blood := Color(0.94, 0.25, 0.27) if me.get("venom", 0.0) <= 0.0 else Color(0.55, 0.72, 0.18)
-	var pts := PackedVector2Array()
-	for i in 28:
-		var t := TAU * i / 28.0
-		pts.append(p + Vector2(16 * pow(sin(t), 3), -(13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t))) * r / 16.0)
-	paint.draw_colored_polygon(pts, Color(0.08, 0.05, 0.07, 0.55))
-	if fill > 0.05:
-		var q := PackedVector2Array()
-		var edge := p.x - r + 2.0 * r * fill
-		for v in pts:
-			q.append(Vector2(minf(v.x, edge), v.y))
-		if fill >= 0.99:
-			paint.draw_colored_polygon(q, blood)
-		else:
-			paint.draw_set_transform(Vector2.ZERO)
-			for part: PackedVector2Array in Geometry2D.intersect_polygons(pts, PackedVector2Array([p + Vector2(-r - 1, -r - 2), Vector2(edge, p.y - r - 2), Vector2(edge, p.y + r + 2), p + Vector2(-r - 1, r + 2)])):
-				paint.draw_colored_polygon(part, blood)
-	pts.append(pts[0])
-	paint.draw_polyline(pts, Color(1, 1, 1, 0.55), 1.2, true)
-
 func _paint() -> void:
 	if me.is_empty():
 		return
 	var sz := paint.size
-	# hearts: 20 health each
-	for i in int(me.max_hp / 20.0):
-		_heart(Vector2(38 + (i % 12) * 29, 36 + (i / 12) * 28), 11.5, clampf((me.hp - i * 20.0) / 20.0, 0, 1))
+	# health: the bar grows with it, and turns with poison
+	var long := minf(me.max_hp * 1.8, 420.0)
+	var y := 47.0
+	paint.draw_style_box(_flat(Color(0.05, 0.05, 0.06, 0.62), 4, 0), Rect2(26, 24, long + 4, 16))
+	if me.hp > 0.0:
+		paint.draw_style_box(_flat(Color(0.70, 0.17, 0.15) if me.get("venom", 0.0) <= 0.0 else Color(0.47, 0.60, 0.17), 3, 0), Rect2(28, 26, maxf(long * clampf(me.hp / me.max_hp, 0.0, 1.0), 6.0), 12))
+	_text(paint, Vector2(34, 37), "%d" % ceili(me.hp), 12)
 	# hunger
-	var y := 62.0 + 28.0 * int((me.max_hp / 20.0 - 1) / 12)
 	paint.draw_rect(Rect2(28, y, 140, 7), Color(0, 0, 0, 0.45))
 	paint.draw_rect(Rect2(28, y, 1.4 * me.hunger, 7), Color(0.95, 0.72, 0.30) if me.hunger > 25 else Color(0.95, 0.40, 0.2))
 	# temperature and clock

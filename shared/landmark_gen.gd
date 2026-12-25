@@ -120,7 +120,7 @@ static func _vault(d: Dictionary, rng: RandomNumberGenerator) -> void:
 				continue
 			var roll := rng.randf()
 			if roll < 0.4:
-				d.mobs.append({"kind": "sentinel", "p": p, "leash": 3.2})
+				d.mobs.append({"kind": "soldier", "p": p, "leash": 3.2})
 			elif roll < 0.65:
 				_elem(d, "chest", p + Vector3(rng.randf_range(-2, 2), 0, rng.randf_range(-2, 2)), -1, d.elems.size(), plan.comp[c], {"loot": "small"})
 			else:
@@ -312,8 +312,10 @@ static func press(def: Dictionary, st: Dictionary, e: Dictionary) -> String:
 static func _ruins(d: Dictionary, rng: RandomNumberGenerator) -> void:
 	var count := rng.randi_range(4, 6)
 	var chest_house := rng.randi_range(0, count - 1)
+	var turns := []
 	for i in count:
 		var a := TAU * i / count + rng.randf_range(-0.2, 0.2)
+		turns.append(a)
 		var p := Vector3(cos(a), 0, sin(a)) * rng.randf_range(14, 17)
 		var yaw := -a + PI / 2
 		var w := rng.randf_range(5, 7.5)
@@ -337,13 +339,38 @@ static func _ruins(d: Dictionary, rng: RandomNumberGenerator) -> void:
 		if i == chest_house:
 			_elem(d, "chest", p + Vector3(0, 0.2, 0), -1, 0, 0, {"loot": "ruins"})
 		elif rng.randf() < 0.6:
-			d.mobs.append({"kind": "grub", "p": p * 0.6, "leash": 25.0})
+			d.mobs.append({"kind": "skeleton", "p": p * 0.6, "leash": 25.0})
 	# fallen colonnade in the square
 	for i in 6:
 		var a := TAU * i / 6
 		var h := rng.randf_range(1.0, 5.0)
 		_box(d, Vector3(cos(a) * 6, h * 0.5, sin(a) * 6), Vector3(0.9, h, 0.9), "stone", a)
 	_box(d, Vector3(2, 0.4, 1), Vector3(5, 0.85, 0.85), "stone", 0.7)
+	# the burial ground, in the widest gap between the houses. Last of all, so that nothing above it ever moves
+	var gap := 0.0
+	var mid := 0.0
+	for i in count:
+		var g: float = fposmod(turns[(i + 1) % count] - turns[i], TAU)
+		if g > gap: gap = g; mid = turns[i] + g * 0.5
+	d["dead"] = []
+	var b := Basis(Vector3.UP, -mid + PI / 2)  # z runs outwards
+	for row in 4:
+		for k in 3:
+			if rng.randf() < 0.12: continue
+			var p := b * Vector3((k - 1) * 1.9 + rng.randf_range(-0.2, 0.2), 0, 10.6 + row * 2.6 + rng.randf_range(-0.15, 0.15))
+			var yaw := -mid + PI / 2 + rng.randf_range(-0.14, 0.14)
+			var w := rng.randf_range(0.30, 0.40)
+			var h := rng.randf_range(0.62, 1.05)
+			var broken := rng.randf() < 0.25
+			_hull(d, p + Vector3(0, -0.15, 0), [Vector2(-w, 0), Vector2(w, 0), Vector2(w, h * 0.45), Vector2(-w, h * 0.75)] if broken else [Vector2(-w, 0), Vector2(w, 0), Vector2(w, h), Vector2(w * 0.72, h + w * 0.62), Vector2(0, h + w * 0.9), Vector2(-w * 0.72, h + w * 0.62), Vector2(-w, h)], rng.randf_range(0.13, 0.19), "grave", yaw)
+			d.boxes[-1]["tilt"] = rng.randf_range(-0.16, 0.16)
+			d.boxes[-1]["roll"] = rng.randf_range(-0.10, 0.10)
+			_box(d, p + Basis(Vector3.UP, yaw) * Vector3(0, 0.02, -1.05), Vector3(0.95, 0.16, 1.7), "grave", yaw, true, rng.randf_range(-0.03, 0.03))
+			if broken: d.dead.append(p + Basis(Vector3.UP, yaw) * Vector3(1.0, 0.02, -1.2))
+	d.mobs.append({"kind": "skeleton", "p": b * Vector3(0.95, 0, 11.9), "leash": 25.0})
+	for i in 5:
+		var a := rng.randf() * TAU
+		d.dead.append(Vector3(cos(a), 0, sin(a)) * rng.randf_range(3.0, 10.0) + Vector3(0, 0.02, 0))
 
 ## The stones of the circles as tools/megaliths.gd carves them: width, height above ground, thickness. The
 ## last four are the waystone, the stones that bear the puzzle's signs, a long kerb and the small tablets on it.
@@ -430,12 +457,16 @@ static func _camp(d: Dictionary, rng: RandomNumberGenerator) -> void:
 				_box(d, p + bs * Vector3(s * 0.75, 1.55, e * 2.2), Vector3(0.14, 3.5, 0.14), "wood", yaw)
 				d.boxes[-1]["roll"] = s * 0.52
 		_box(d, p + Vector3(0, 2.78, 0), Vector3(0.16, 0.16, 5.4), "wood", yaw)
-		d.mobs.append({"kind": "grub", "p": p * 0.55, "leash": 28.0})
-	d.mobs.append({"kind": "brute", "p": Vector3(-2, 0, 0), "leash": 28.0})
+		d.mobs.append({"kind": "skeleton", "p": p * 0.55, "leash": 28.0})
+	d.mobs.append({"kind": "cyclops" if rng.randf() < 0.5 else "giant", "p": Vector3(-2, 0, 0), "leash": 28.0})
 	_box(d, Vector3(0, 0.15, 0), Vector3(1.8, 0.3, 1.8), "dark", 0.4)
 	_box(d, Vector3(0, 0.5, 0), Vector3(0.5, 0.7, 0.5), "ember", 0.8)
 	d.lights.append(Vector3(0, 1.8, 0))
 	_elem(d, "chest", Vector3(-6, 0, -7), -1, 0, 0, {"loot": "camp", "clear": true})
+	d["dead"] = []  # what they had for supper
+	for i in 5:
+		var a := rng.randf() * TAU
+		d.dead.append(Vector3(cos(a), 0, sin(a)) * rng.randf_range(2.4, 11.0) + Vector3(0, 0.02, 0))
 
 ## A roofless abbey: a long nave of pointed windows, and a bell tower with a tall spire.
 static func _abbey(d: Dictionary, rng: RandomNumberGenerator) -> void:
@@ -515,7 +546,7 @@ static func _abbey(d: Dictionary, rng: RandomNumberGenerator) -> void:
 	_seq(d, rng, 0, Vector3(0, 0.3, -4.0), Vector3(-6.4, 0.3, -9.6), 3.4, 4, 0)
 	d.clues[0].yaw = PI / 2
 	_elem(d, "chest", Vector3(0, 0.85, -15.6), -1, 0, 1, {"loot": "abbey"})
-	d.mobs.append({"kind": "sentinel", "p": Vector3(0, 0.3, 6), "leash": 5.0})
+	d.mobs.append({"kind": "soldier", "p": Vector3(0, 0.3, 6), "leash": 5.0})
 	for z: float in [-14.0, -2.0, 8.0]:
 		d.lights.append(Vector3(0, 4.2, z))
 
@@ -574,7 +605,7 @@ static func _rampart(d: Dictionary, rng: RandomNumberGenerator) -> void:
 		else:
 			_box(d, p + Vector3(0, 0.6, 0), Vector3(2.2, 1.6, 1.4), "ashlar", rng.randf() * TAU, true, 0.3)
 	for s: float in [-1.0, 1.0]:
-		d.mobs.append({"kind": "grub", "p": b * Vector3(s * 9.0, 0, 9.0), "leash": 26.0})
+		d.mobs.append({"kind": "soldier", "p": b * Vector3(s * 9.0, 0, 9.0), "leash": 26.0})
 
 ## A mound of dark rock with a painted door in it, and lamps that never go out.
 static func _mural(d: Dictionary, rng: RandomNumberGenerator) -> void:

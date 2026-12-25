@@ -46,7 +46,7 @@ func _init() -> void:
 		"moves":
 			gap = 1.35
 			eye = [Vector3(0, 1.4, 9.5), Vector3(0, 1.15, 0), 21.0]
-			for i in 6: cast.append([i + 1, hide if i % 2 else flax, "iron_sword" if i == 5 else "", [Avatar.AIR, Avatar.CLIMB, Avatar.GLIDE, Avatar.SWIM, Avatar.IDLE, Avatar.IDLE][i], [0.0, 1.5, 9.0, 2.5, 0.0, 0.0][i], [0.8, 2.6, 0.6, 0.9, 0.7, 0.5][i], 1.3])
+			for i in 6: cast.append([i + 1, hide if i % 2 else flax, "iron_sword" if i == 5 else "", [Avatar.AIR, Avatar.CLIMB, Avatar.ROLL, Avatar.SWIM, Avatar.IDLE, Avatar.IDLE][i], [0.0, 1.5, 9.0, 2.5, 0.0, 0.0][i], [0.8, 2.6, 0.6, 0.9, 0.7, 0.5][i], 1.3])
 		"roll", "heavy":  # a dodge, and a great blow, moment by moment, from the side
 			gap = 1.5
 			eye = [Vector3(0, 1.4, 9.5), Vector3(0, 0.95, 0), 22.0]
@@ -55,21 +55,21 @@ func _init() -> void:
 			for i in 6: cast.append([1 if i < 3 else 2, flax if i < 3 else hide + ["cloak"], "", Avatar.RUN if i < 3 else Avatar.SPRINT, 5.4 if i < 3 else 8.6, PI / 2 * 0.86, 1.0 + (i % 3) * (0.09 if i < 3 else 0.08)])
 		"beasts", "herd", "strike", "foes", "blow", "mire":
 			gap = 2.1
-			eye = [Vector3(0, 1.5, 11.0), Vector3(0, 1.0, 0), {"beasts": 14.0, "foes": 16.5, "mire": 19.0}.get(view, 18.0)]
+			eye = [Vector3(0, 1.5, 11.0), Vector3(0, 1.6 if view in ["foes", "strike", "blow"] else 1.0, 0), {"beasts": 14.0, "foes": 26.0, "strike": 30.0, "blow": 30.0, "mire": 19.0}.get(view, 18.0)]
 	var zoo := []  # kind, act, speed, seconds, yaw, wind-up or follow-through
 	match view:
 		"beasts": zoo = [["wolf", 0, 0.0, 1.0, 0.9], ["deer", 0, 0.0, 1.0, 0.7], ["boar", 0, 0.0, 1.0, -0.7]]
 		"tools": pass
 		"mire": zoo = [["mirejaw", 0, 0.0, 1.0, 0.7], ["mirejaw", 1, 4.4, 1.0, 1.35], ["mirejaw", 2, 0.0, 0.7, 0.9]]
-		"foes": zoo = [["grub", 0, 0.0, 1.0, 0.35], ["brute", 0, 0.0, 1.0, 0.1], ["sentinel", 0, 0.0, 1.0, -0.3]]
+		"foes": zoo = [["skeleton", 0, 0.0, 1.0, 0.35], ["giant", 0, 0.0, 1.0, 0.2], ["cyclops", 0, 0.0, 1.0, -0.1], ["soldier", 0, 0.0, 1.0, -0.3]]
 		"herd": zoo = [["deer", 1, 2.2, 1.0, 1.45], ["deer", 1, 7.0, 1.0, 1.45], ["wolf", 1, 6.4, 1.05, 1.45], ["boar", 1, 5.0, 1.0, 1.45]]
-		"strike": zoo = [["wolf", 2, 0.0, 0.5, 1.2], ["boar", 2, 0.0, 0.5, 1.2], ["grub", 2, 0.0, 0.5, 0.7], ["brute", 2, 0.0, 0.5, 0.7], ["grub", 1, 4.6, 1.0, 1.3]]
-		"blow": zoo = [["wolf", 2, 0.0, 0.7, 1.2], ["boar", 2, 0.0, 0.7, 1.2], ["grub", 2, 0.0, 0.7, 0.9], ["brute", 2, 0.0, 1.0, 0.9], ["deer", -1, 0.0, 1.0, 1.2]]
+		"strike": zoo = [["wolf", 2, 0.0, 0.5, 1.2], ["boar", 2, 0.0, 0.5, 1.2], ["skeleton", 2, 0.0, 0.5, 0.7], ["giant", 2, 0.0, 0.5, 0.7], ["soldier", 1, 3.6, 1.0, 1.3]]
+		"blow": zoo = [["wolf", 2, 0.0, 0.7, 1.2], ["boar", 2, 0.0, 0.7, 1.2], ["skeleton", 2, 0.0, 0.7, 0.9], ["cyclops", 2, 0.0, 1.0, 0.9], ["deer", -1, 0.0, 1.0, 1.2]]
 	for i in zoo.size():
 		var c := Creature.new()
 		c.setup(zoo[i][0])
 		root.add_child(c)
-		c.position = Vector3((i - (zoo.size() - 1) * 0.5) * (2.15 if zoo.size() < 5 else 1.75) * (1.35 if view == "mire" else 1.0), 0, 0)
+		c.position = Vector3((i - (zoo.size() - 1) * 0.5) * (2.15 if zoo.size() < 5 else 1.75) * (1.35 if view in ["mire", "foes", "strike", "blow"] else 1.0), 0, 0)
 		c.rotation.y = zoo[i][4]
 		c.last_yaw = zoo[i][4]
 		c.mood = 99.0
@@ -102,7 +102,7 @@ func _init() -> void:
 		var c: Array = cast[i]
 		var at: Vector3 = who[i].position
 		for k in int(c[6] * 60):  # really travel, so springs and stride see the true speed
-			if c[3] in [Avatar.RUN, Avatar.SPRINT, Avatar.GLIDE, Avatar.SWIM]:
+			if c[3] in [Avatar.RUN, Avatar.SPRINT, Avatar.SWIM]:
 				who[i].position += who[i].basis.z * c[4] / 60.0
 			who[i].animate(1.0 / 60, c[3], c[4])
 		if view == "heavy":

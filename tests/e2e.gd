@@ -22,7 +22,7 @@ func _init() -> void:
 var sky := "0.4"
 
 func boot() -> void:
-	coord = OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", dir, "--exit-when-empty", "4", "--kit", JSON.stringify(kit), "--peaceful", "--ward-after", str(ward), "--sky", sky])
+	coord = OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", dir, "--exit-when-empty", "4", "--kit", Args.json(kit), "--peaceful", "--ward-after", str(ward), "--sky", sky])
 
 class Bot extends Node:
 	var s := Session.new()
@@ -273,7 +273,9 @@ func _build() -> void:
 	await create_timer(5.5).timeout
 	var ep: int = b.s.epoch
 	var pre: Dictionary = b.s.me.inv.duplicate()
-	OS.execute("pkill", ["-9", "-f", "--", "--region 0 0 --port [0-9]+ --coord %d " % (port + 1)])
+	var which := "--region 0 0 --port [0-9]+ --coord %d " % (port + 1)
+	if OS.get_name() == "Windows": OS.execute("powershell", ["-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'Godot*' -and $_.CommandLine -match '%s' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }" % which])
+	else: OS.execute("pkill", ["-9", "-f", "--", which])
 	check(await until(func() -> bool: return b.s.epoch > ep, 10) and await landed(b), "a crashed region restarts and takes its players back")
 	check(b.s.me.inv == pre and b.s.regions[Vector2i.ZERO].structs.size() == n0 - 2, "their items and buildings survive")
 	await landed(a)
@@ -290,7 +292,7 @@ func _build() -> void:
 	leave([a])
 
 func _quest() -> void:
-	kit = {"fiber": 8, "flax_shirt": 1, "iron_cuirass": 1, "glider": 1}
+	kit = {"fiber": 8, "flax_shirt": 1, "iron_cuirass": 1}
 	boot()
 	var a := bot("Asha")
 	await landed(a)
@@ -365,7 +367,7 @@ func _quest() -> void:
 	check(a.corrections == 0, "all of it on foot, without being put back once (%d)" % a.corrections)
 	check(not (await touch.call(chest))[0], "but only once")
 	await act(a, "eat", ["core"])
-	check(await until(func() -> bool: return a.s.me.max_hp == 120.0 and a.s.me.stam == 120.0, 2), "the core adds a heart and stamina")
+	check(await until(func() -> bool: return a.s.me.max_hp == 120.0 and a.s.me.stam == 120.0, 2), "the core adds health and stamina")
 	# death drops a pack, and it can be recovered
 	a.goal = null
 	await create_timer(0.3).timeout

@@ -261,7 +261,6 @@ func _place(x: float, y: float, z: float) -> void:
 	player.position = view.to_scene(x, y, z)
 	player.velocity = Vector3.ZERO
 	player.climbing = false
-	player.gliding = false
 	player.frozen = true
 	spawned = false
 	wait_time = 0.0
@@ -470,8 +469,8 @@ func _see(k: String, r: Vector2i, at: Vector3, yaw: float, act: int, hp: float, 
 	if act == 2 and b.get("act", 0) != 2 and kind != "":  # hear it coming
 		var far := at.distance_to(player.position)
 		if far < 30.0:
-			var deep: float = {"brute": 0.62, "boar": 0.85, "wolf": 1.15, "mirejaw": 0.55, "grub": 1.45}.get(kind, 1.0)
-			sfx.play("hum" if kind == "sentinel" else "growl", -9.0 - far * 0.6, deep * randf_range(0.94, 1.06))
+			var deep: float = {"giant": 0.62, "cyclops": 0.52, "boar": 0.85, "wolf": 1.15, "mirejaw": 0.55, "skeleton": 1.45, "soldier": 0.8}.get(kind, 1.0)
+			sfx.play("clatter" if kind in ["skeleton", "soldier"] else "growl", -9.0 - far * 0.6, deep * randf_range(0.94, 1.06))
 	b.act = act
 	b.hp = hp
 	if kind == "":
@@ -528,7 +527,6 @@ func _event(m: Array) -> void:
 			hud.temp = m[1].temp
 			hud.wet = m[1].get("wet", 0.0)
 			player.max_stamina = m[1].stam
-			player.has_glider = m[1].inv.has("glider")
 			player.avatar.hold(m[1].held)
 			player.avatar.wear(Items.mask(m[1].gear))
 			hud.refresh()
@@ -678,7 +676,7 @@ func _burst(at: Vector3, kind: String) -> void:
 ## style: 0 a light blow, 1 a great one. Struck in the air, either becomes a blow that falls with us.
 func strike(style := 0) -> void:
 	var now := Time.get_ticks_msec()
-	if now - swing_at < swing_wait or player.climbing or player.gliding or player.mode == Avatar.SWIM or player.roll > 0.05 or player.stagger > 0.1 or player.plunge:
+	if now - swing_at < swing_wait or player.climbing or player.mode == Avatar.SWIM or player.roll > 0.05 or player.stagger > 0.1 or player.plunge:
 		return
 	var rod: bool = session.me.get("held", "") == "rod"
 	if rod: style = 0

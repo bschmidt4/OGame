@@ -147,11 +147,15 @@ void fragment() {
 	} else if (part == 1) {
 		float strand = texture(paint, vec2(map.x * 5.0, map.y * 0.10)).r; // hairs run along the lock
 		float fine = texture(paint, vec2(map.x * 17.0, map.y * 0.16)).r;
-		c = tone.rgb * tone_in.r * (0.70 + 0.42 * strand + 0.30 * fine);
+		// too far to tell one hair from the next, a head of them is one soft, round thing and not a scatter of specks
+		float mass = smoothstep(0.0009, 0.0034, px);
+		c = tone.rgb * mix(tone_in.r * (0.70 + 0.42 * strand + 0.30 * fine), 0.80 + 0.14 * tone_in.r, mass * 0.85);
 		if (!FRONT_FACING) NORMAL = -NORMAL; // a lock is a round thing drawn flat: both faces look outwards
 		NORMAL = facing_of(NORMAL + BINORMAL * (fine - 0.5) * 0.9 * (1.0 - smoothstep(0.0004, 0.0014, px)));
+		NORMAL = facing_of(mix(NORMAL, VIEW * 0.55 + (VIEW_MATRIX * vec4(0.0, 0.8, 0.0, 0.0)).xyz, mass * 0.75));
+		ao = mix(ao, 0.85, mass);
 		along = TANGENT;
-		gloss = mix(0.10, 0.030, smoothstep(0.0018, 0.0060, px));
+		gloss = mix(0.10, 0.012, smoothstep(0.0012, 0.0036, px));
 	} else {
 		if (map.x >= 0.0) {
 			vec3 fine = texture(skin_n, map).rgb;

@@ -54,7 +54,7 @@ func _cliff() -> Dictionary:
 func _run() -> void:
 	port = int(Args.one(Args.parse(), "port", "20000"))
 	var data := OS.get_cache_dir().path_join("ogame-play-%d-%d" % [port, randi()])
-	OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", data, "--exit-when-empty", "3", "--peaceful", "--sky", "0.4", "--trust-clients", "--kit", '{"wood":90,"glider":1,"torch":1,"flax_shirt":1}'])
+	OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", data, "--exit-when-empty", "3", "--peaceful", "--sky", "0.4", "--trust-clients", "--kit", Args.json({"wood": 90, "torch": 1, "flax_shirt": 1})])
 	game = Game.new()
 	root.add_child(game)
 	await process_frame
@@ -94,18 +94,7 @@ func _run() -> void:
 	check(p.position.y - y0 > 7.0, "one wheel of stamina climbs %.1f m" % (p.position.y - y0))
 	var stuck := await until(func() -> bool: p.stamina = 100.0; p.spent = false; return p.position.y > cliff.top - 1.0 and p.is_on_floor(), 40)
 	check(stuck, "climbs a cliff of %.0f m and over the edge (reached %.1f)" % [cliff.top - cliff.y, p.position.y - cliff.y])
-	# turn round, run off it and glide
-	await create_timer(0.6).timeout
-	p.yaw = cliff.yaw + PI
-	p.auto = {"move": Vector2(0, -1), "sprint": true}
-	await until(func() -> bool: return p.air_time > 0.3, 6)
-	p.auto["jump"] = true
-	check(await until(func() -> bool: return p.gliding, 2), "opens the paraglider in the air")
-	a = p.position
-	await until(func() -> bool: return not p.gliding, 2.0)
-	check(Vector2(a.x - p.position.x, a.z - p.position.z).length() > 8 and a.y - p.position.y < 7, "glides %.0f m while sinking %.1f m" % [Vector2(a.x - p.position.x, a.z - p.position.z).length(), a.y - p.position.y])
-	await until(func() -> bool: return p.is_on_floor(), 25)
-	check(game.session.me.hp > 99, "and lands unhurt")
+	check(game.session.me.hp > 99, "and is unhurt")
 	p.auto = {}
 
 	# a waystone wakes under a hand, and shows it

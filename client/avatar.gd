@@ -3,14 +3,13 @@ extends Node3D
 ## A person: one skinned body, the clothes they have on, and motion worked out in code.
 ## Meshes come from tools/bake.gd, and who they are from Look.
 
-enum { IDLE, RUN, AIR, CLIMB, GLIDE, SWIM, ATTACK, SPRINT, ROLL, HEAVY, HIT }  # sent between machines: only ever add to the end
+enum { IDLE, RUN, AIR, CLIMB, _GLIDE, SWIM, ATTACK, SPRINT, ROLL, HEAVY, HIT }  # sent between machines: only ever add to the end. There is no gliding for now
 var build := 0
 var rig: Skeleton3D
 var skin: Skin
 var body: MeshInstance3D
 var layers := {}            ## mesh name -> MeshInstance3D
 var worn := -1              ## one bit per garment, in the order of Items.WORN
-var glider := Node3D.new()
 var hand := MeshInstance3D.new()
 var light: OmniLight3D
 var anim := IDLE
@@ -46,9 +45,6 @@ var self_ := PackedByteArray()  # who they are, as in Look
 func setup(id: int, look_ := PackedByteArray()) -> void:
 	hand.position = Vector3(0.026, -0.078, 0.0)
 	hand.rotation = Vector3(1.32, 0, 0)
-	glider.position.y = 2.02
-	glider.visible = false
-	add_child(glider)
 	be(look_ if Look.ok(look_) else Look.random(id))
 
 ## Becomes this person, keeping whatever they wear and hold.
@@ -99,7 +95,6 @@ func be(look_: PackedByteArray) -> void:
 	rig.add_child(grip)
 	grip.add_child(hand)
 	wear(had)
-	_make_glider()
 
 static var _mats := {}
 ## part: 0 skin, 1 hair, 2 clothes. Skin and clothes each have their fine shape in a map of their own.
@@ -170,20 +165,6 @@ func wear(mask: int) -> void:
 	body.set_instance_shader_parameter("covered", mask & (1 << Items.SCALP) - 1 | (0 if bare else 1 << Items.SCALP))
 	if layers.has("hide_boots" + tag):
 		layers["hide_boots" + tag].set_instance_shader_parameter("covered", mask & 1 << Items.WORN.find("iron_greaves"))
-
-func _make_glider() -> void:
-	var st := Meshes.begin()
-	for i in 6:
-		var a := (i - 2.5) * 0.32
-		Meshes.box(st, Transform3D(Basis(Vector3(0, 0, 1), -a), Vector3(sin(a) * 1.75, cos(a) * 1.75 - 0.75, 0)), Vector3(0.62, 0.04, 1.35), dye if i % 2 else Color(0.96, 0.90, 0.74))
-	Meshes.rod(st, Vector3(-0.62, 0.05, 0), Vector3(-0.9, 0.75, 0), 0.02, 0.02, Meshes.WOOD, 5)
-	Meshes.rod(st, Vector3(0.62, 0.05, 0), Vector3(0.9, 0.75, 0), 0.02, 0.02, Meshes.WOOD, 5)
-	Meshes.rod(st, Vector3(-0.62, 0.05, 0), Vector3(0.62, 0.05, 0), 0.025, 0.025, Meshes.WOOD, 5)
-	var m := MeshInstance3D.new()
-	m.mesh = Meshes.finish(st, Meshes.plain())
-	for c in glider.get_children():
-		c.queue_free()
-	glider.add_child(m)
 
 static var _cloak_mesh: ArrayMesh
 ## A heavy cloth hung from the shoulders, with a fur collar.
@@ -412,21 +393,6 @@ func animate(dt: float, a: int, speed: float) -> void:
 			t[Rig.HEAD] = _q(-0.35)
 			hip.z = -0.04
 			grip = 0.85
-		GLIDE:
-			free_legs = true
-			var s0 := sin(clock * 2.2)
-			for s: float in [1.0, -1.0]:
-				var side := Rig.L if s > 0 else Rig.R
-				t[side + Rig.UARM] = _q(-2.98, 0, s * 0.24)
-				t[side + Rig.FARM] = _q(-0.10)
-				t[side + Rig.CLAV] = _q(0, 0, s * 0.28)
-				t[side + Rig.THIGH] = _q(0.16 + s0 * 0.10 * s, 0, s * 0.05)
-				t[side + Rig.SHIN] = _q(0.42 + s0 * 0.10 * s)
-				t[side + Rig.FOOT] = _q(0.55)
-			t[Rig.HIPS] = _q(0.18, 0, s0 * 0.04)
-			t[Rig.HEAD] = _q(-0.12)
-			grip = 1.5
-			quick = 9.0
 		SWIM:
 			phase = fposmod(phase + dt * (0.42 + speed * 0.20), 1.0)
 			free_legs = true
@@ -460,13 +426,13 @@ func animate(dt: float, a: int, speed: float) -> void:
 				t[side + Rig.FARM] = _q(-0.24 - b * 0.02)
 				t[side + Rig.CLAV] = _q(0, 0, s * b * 0.012)
 			quick = 9.0
-	if a not in [CLIMB, GLIDE, SWIM, ROLL]:
+	if a not in [CLIMB, SWIM, ROLL]:
 		t[Rig.NECK] = t[Rig.NECK] * _q(-look.y * 0.35, look.x * 0.35)
 		t[Rig.HEAD] = t[Rig.HEAD] * _q(-look.y * 0.35, look.x * 0.45)
 		if held != "" and held != "-":  # carry it ready, not trailing on the ground
 			t[Rig.R + Rig.UARM] = t[Rig.R + Rig.UARM].slerp(_q(-0.10, 0, -0.16), 0.5)
 			t[Rig.R + Rig.FARM] = t[Rig.R + Rig.FARM].slerp(_q(-0.85), 0.6 if act == IDLE else 0.2)
-	if swing > 0.0 and a not in [CLIMB, GLIDE, ROLL, HIT]:
+	if swing > 0.0 and a not in [CLIMB, ROLL, HIT]:
 		if heavy:
 			hip += _cleave(t, 1.0 - swing)
 		else: _strike(t, 1.0 - swing)
@@ -481,7 +447,7 @@ func animate(dt: float, a: int, speed: float) -> void:
 		t[side + Rig.THUMB] = _q(0, 0, -s * g * 0.35)
 
 	# the body has weight: knees give on landing
-	if anim == AIR and act != AIR and act not in [GLIDE, CLIMB, ROLL]:
+	if anim == AIR and act != AIR and act not in [CLIMB, ROLL]:
 		sink_v -= clampf(-drop, 0.0, 16.0) * 0.17
 	drop = lerpf(drop, -vel.y if act != AIR else minf(-vel.y, 30.0), 0.5) if act == AIR else -vel.y
 	if act == AIR: drop = -vel.y
@@ -527,8 +493,7 @@ func animate(dt: float, a: int, speed: float) -> void:
 		at.y -= under
 		hips_at.y = at.y
 		rig.set_bone_pose_position(Rig.HIPS, at)
-	glider.visible = a == GLIDE
-	hand.visible = a not in [CLIMB, GLIDE, SWIM, ROLL]
+	hand.visible = a not in [CLIMB, SWIM, ROLL]
 	next_blink -= dt
 	if next_blink < 0.16:
 		body.set_blend_shape_value(Look.SHAPES.size(), 1.0 - absf(next_blink - 0.08) / 0.08 if next_blink > 0.0 else 0.0)

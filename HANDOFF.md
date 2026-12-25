@@ -52,8 +52,8 @@ game has not yet been looked at in a picture.**
 
 ## Then: the world's buildings
 
-Ruins, abbey, great wall, painted doors, vaults, enemy camps, court and lair are still plain boxes with the old
-`Meshes.masonry()`. The new materials and part-laying code were made to be reused here: `client/mason.gd`
+Ruins, abbey, great wall, painted doors, vaults and enemy camps now wear the new sheets (`Site._built`), with drawn block
+joints, but their shapes are still plain boxes. The court still has the old toon paving. The new materials and part-laying code were made to be reused here: `client/mason.gd`
 (`Mason.surface()`, blocks, boards, simpler versions for further off) and `client/shaders/surface.gdshaderinc`.
 
 - `shared/landmark_gen.gd` and `shared/arena_gen.gd` return plain boxes which the servers also use for collision.
@@ -65,6 +65,9 @@ Ruins, abbey, great wall, painted doors, vaults, enemy camps, court and lair are
 - The abbey's spire and the great wall's gate towers may stay; they are ordinary architecture.
 
 ## Known faults
+
+**Waterfalls** (`TerrainJob._sheets`, `client/shaders/fall.gdshader`): a pale flat patch shows just behind the brink.
+Not yet measured since the new foes, sheets and wider grass: the frame rate.
 
 **Grass** (`client/sward.gd`, `client/veil.gd`, `client/gpu/sward_*.glsl`)
 - Looking straight down, some of it reads as flat leafy shapes. The last change made loose blades finer; not re-judged.
@@ -97,7 +100,7 @@ lose fixed shadows when tracing. Fixes with no test yet: regrown trees, unloaded
 
 ## After that
 
-1. Deer, boar, grub, brute, sentinel, mirejaw and the bosses (warden and Rimefang) still have the older, simpler models.
+1. Deer, boar, mirejaw and the bosses (warden and Rimefang) still have the older, simpler models.
    Rebuild them from photographs as the wolf was: `tools/art/beasts.py` has only `wolf()` so far.
 2. Fix the people's faults above.
 3. Film the trailer again with the new models (`tests/trailer.gd`, then `tools/trailer.py`). This was promised.

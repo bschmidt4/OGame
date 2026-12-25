@@ -77,6 +77,7 @@ func _load() -> void:
 	if s:
 		structs = s.structs; nodes = s.nodes; sites = s.sites; found_by = s.found_by; next_id = s.next_id
 		for id: String in structs:
+			if structs[id].has("inv"): Store.sift(structs[id].inv)
 			if structs[id].t == "keg": fuses[id] = structs[id].at
 		away = Time.get_unix_time_from_system() - s.at
 	for q: int in lms:
@@ -1263,7 +1264,7 @@ func _populate(now: float) -> void:
 			for k in def.mobs.size():
 				if k not in sites[q].dead and not have.has(k):
 					var g: Dictionary = def.mobs[k]
-					_spawn(g.kind, site.x + g.p.x, site.y + g.p.y, site.z + g.p.z, {"q": q, "k": k, "leash": g.leash})
+					_spawn(g.kind, site.x + g.p.x, site.y + g.p.y, site.z + g.p.z, {"q": q, "k": k, "leash": g.leash, "indoors": site.type in ["vault", "abbey"]})
 	for id: int in mobs.keys():
 		if not _anyone_near(mobs[id].x, mobs[id].z, 190.0 if mobs[id].has("mind") else 150.0):
 			mobs.erase(id)
@@ -1381,7 +1382,7 @@ func _tick_mobs(_now: float) -> void:
 			continue
 		if m.has("q") and Vector2(x - m.hx, z - m.hz).length() > m.leash:
 			continue
-		var y: float = m.y if m.kind == "sentinel" else world.height(x, z)
+		var y: float = m.y if m.get("indoors", false) else world.height(x, z)
 		if def.has("swims"):  # rides low in the water, back and eyes showing
 			y = maxf(y, world.water(x, z) - 0.36)
 		if y < (0.2 if not def.has("swims") else -1.0) or y < world.water(x, z) - 0.8 or y < Cfg.LAVA + 0.2 and world.in_lava(x, y, z) or absf(y - m.y) > speed * TICK * 1.8 + 0.1:  # deep water or a cliff

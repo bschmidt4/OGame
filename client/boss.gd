@@ -116,7 +116,6 @@ func setup(k: String) -> void:
 	sk.scale = Vector3.ONE * size
 	if four: _stand(size)
 	mesh.set_instance_shader_parameter("tint", Vector3.ONE)
-	mesh.set_instance_shader_parameter("war", Vector4.ZERO)
 	mesh.extra_cull_margin = 6.0
 	bar.queue_free()
 	bar = Sprite3D.new()  # its strength is shown on the HUD instead

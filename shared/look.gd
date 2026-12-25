@@ -15,7 +15,7 @@ const MARK_NAMES := ["None", "Freckles", "Scar", "Cheek stripes", "Eye band", "B
 const SHAPES := ["jaw", "nose", "cheeks", "chin", "ears"]  ## also the morph targets of the meshes, in order
 ## Ten steps across the range of the Monk scale, warmed to suit the light here.
 const SKIN: Array[Color] = [Color(0.91, 0.74, 0.62), Color(0.89, 0.70, 0.565), Color(0.86, 0.645, 0.50), Color(0.81, 0.58, 0.42), Color(0.72, 0.49, 0.34), Color(0.62, 0.41, 0.28), Color(0.52, 0.335, 0.23), Color(0.425, 0.27, 0.185), Color(0.335, 0.21, 0.15), Color(0.26, 0.165, 0.125)]
-const HAIR_COLOUR: Array[Color] = [Color(0.09, 0.08, 0.09), Color(0.17, 0.11, 0.08), Color(0.30, 0.18, 0.10), Color(0.44, 0.28, 0.16), Color(0.52, 0.23, 0.11), Color(0.66, 0.33, 0.14), Color(0.74, 0.56, 0.30), Color(0.88, 0.76, 0.52), Color(0.70, 0.70, 0.74), Color(0.18, 0.40, 0.46), Color(0.44, 0.24, 0.50), Color(0.72, 0.34, 0.42)]
+const HAIR_COLOUR: Array[Color] = [Color(0.09, 0.08, 0.09), Color(0.17, 0.11, 0.08), Color(0.30, 0.18, 0.10), Color(0.44, 0.28, 0.16), Color(0.52, 0.23, 0.11), Color(0.66, 0.33, 0.14), Color(0.74, 0.56, 0.30), Color(0.88, 0.76, 0.52), Color(0.70, 0.665, 0.62), Color(0.18, 0.40, 0.46), Color(0.44, 0.24, 0.50), Color(0.72, 0.34, 0.42)]
 const EYES: Array[Color] = [Color(0.34, 0.22, 0.12), Color(0.18, 0.11, 0.07), Color(0.46, 0.34, 0.16), Color(0.26, 0.44, 0.28), Color(0.22, 0.44, 0.62), Color(0.40, 0.46, 0.52), Color(0.66, 0.46, 0.12), Color(0.42, 0.30, 0.56)]
 const DYE: Array[Color] = [Color(0.18, 0.46, 0.62), Color(0.70, 0.27, 0.20), Color(0.30, 0.48, 0.26), Color(0.50, 0.32, 0.58), Color(0.80, 0.56, 0.20), Color(0.24, 0.32, 0.54), Color(0.86, 0.82, 0.72), Color(0.17, 0.17, 0.19)]
 

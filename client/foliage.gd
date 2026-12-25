@@ -108,7 +108,15 @@ static func leaf_tex(name: String) -> ImageTexture:
 			for i in 22:
 				var u := i / 22.0
 				for s: float in [-1.0, 1.0]:
-					_leaf(buf, Vector2(10 + u * 225, 128), s * 1.05, lerpf(104, 14, u * u) * smoothstep(-0.2, 0.25, u), 9.0, 0.72 + 0.28 * u)
+					# each leaflet is cut again into lobes, longest a third of the way up the frond
+					var a := s * lerpf(1.30, 0.95, u)
+					var long := lerpf(122, 12, u * u) * smoothstep(-0.25, 0.25, u)
+					var foot := Vector2(10 + u * 232, 128)
+					_leaf(buf, foot, a, long, 2.6, 0.66 + 0.2 * u)
+					for k in int(long / 5.0):
+						var e := k * 5.0 / long
+						for z: float in [-1.0, 1.0]:
+							_leaf(buf, foot + Vector2.from_angle(a) * (k * 5.0 + 2.0), a + z * 1.0, lerpf(8.5, 3.5, e), 2.5, (0.74 + 0.26 * u) * (1.0 + 0.12 * e))
 			_leaf(buf, Vector2(0, 128), 0, 252, 4, 0.7)
 		"clover":
 			for i in 26:
@@ -399,13 +407,17 @@ static func clutter(kind: String) -> ArrayMesh:
 				for i in [0, 1, 2, 1, 3, 2, 2, 3, 4]:
 					st.set_color(Color.WHITE); st.set_uv(Vector2([-1.0, 1.0, -1.0, 1.0, 0.0][i], pts[i].y / 1.7)); st.set_normal(side); st.add_vertex(pts[i])
 				if stalk:
-					for f in 3:
-						var fa := f * PI / 3.0
-						var x := Vector3(cos(fa), 0, sin(fa))
-						var c := o + lean * 0.86 + up * h * 0.84
-						for q: Array in [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]:
-							var p: Vector3 = c + x * q[0] * 0.035 + up * q[1] * 0.15
-							st.set_color(Color(0.42, 0.24, 0.36)); st.set_uv(Vector2(0.0, p.y / 1.7)); st.set_normal(x); st.add_vertex(p)
+					# a velvet head, turned like a spindle, and the dry spike of last summer's flower above it
+					var head := [[-0.120, 0.004], [-0.108, 0.016], [-0.05, 0.0195], [0.05, 0.0190], [0.098, 0.015], [0.112, 0.004], [0.225, 0.0015]]
+					var c := o + lean * 0.86 + up * h * 0.84
+					for k in head.size() - 1:
+						for f in 7:
+							for q: Array in [[k, f], [k + 1, f], [k + 1, f + 1], [k, f], [k + 1, f + 1], [k, f + 1]]:
+								var fa: float = q[1] * TAU / 7.0
+								var out := Vector3(cos(fa), 0, sin(fa))
+								var p: Vector3 = c + out * head[q[0]][1] + (up + lean * 0.5) * head[q[0]][0]
+								st.set_color(Color(1.02, 0.80, 0.80) if k == 5 else Color(0.66, 0.40, 0.42) * (0.86 + 0.14 * (f % 2)))
+								st.set_uv(Vector2(0.0, p.y / 1.7)); st.set_normal(up.cross(out)); st.add_vertex(p)
 			mat = ShaderMaterial.new()
 			mat.shader = preload("res://client/shaders/grass.gdshader")
 			mat.set_shader_parameter("paint", Meshes.paint())
@@ -482,17 +494,24 @@ static func clutter(kind: String) -> ArrayMesh:
 			mat.shader = preload("res://client/shaders/grass.gdshader")
 			mat.set_shader_parameter("paint", Meshes.paint())
 		"fern":
-			for i in 8:
-				var a := i * TAU / 8 + 0.3 * (i % 2)
+			for i in 13:  # fronds arching out of one crown, the young ones upright within; each folded along its rib
+				var a := i * 2.4
+				var young := i / 12.0
 				var d := Vector3(cos(a), 0, sin(a))
-				var across := Vector3(-sin(a), 0, cos(a)) * 0.17
-				var l := 0.8 + 0.2 * (i % 3)
-				var q := [Vector3.ZERO, d * l * 0.45 + up * 0.44, d * l + up * 0.26]
-				for k in 2:
-					var p: Array = [q[k] - across, q[k + 1] - across, q[k + 1] + across, q[k] + across]
-					var uv := [Vector2(k * 0.5, 1), Vector2(k * 0.5 + 0.5, 1), Vector2(k * 0.5 + 0.5, 0), Vector2(k * 0.5, 0)]
-					for j in [0, 1, 2, 0, 2, 3]:
-						st.set_color(Color(1, 1, 1, 0.6 + 0.4 * uv[j].x)); st.set_uv(uv[j]); st.set_normal((up + d * 0.4).normalized()); st.add_vertex(p[j])
+				var across := Vector3(-d.z, 0, d.x)
+				var l := lerpf(0.98, 0.50, young) * (0.92 + 0.08 * (i % 3))
+				var high := lerpf(0.42, 0.62, young)
+				var at := func(t: float) -> Vector3: return d * l * (t - 0.12 * t * t * young) + up * high * (sin(t * 2.25) * 1.05 - 0.42 * t * t * (1.0 - young))
+				for k in 6:
+					for s: float in [-1.0, 1.0]:
+						for j: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 0), Vector2i(1, 1), Vector2i(0, 1)]:
+							var t := (k + j.x) / 6.0
+							var rib: Vector3 = at.call(t)
+							var lift: Vector3 = across.cross((at.call(t + 0.02) as Vector3) - rib).normalized()
+							if lift.y < 0.0: lift = -lift
+							var wing := (across * s - lift * 0.42).normalized()  # the leaflets droop to either side
+							st.set_color(Color(1, 1, 1, (0.35 + 0.65 * t) * (1.0 - 0.25 * (1 - j.y)))); st.set_uv(Vector2(t, 0.5 + s * 0.5 * j.y))
+							st.set_normal((lift + across * s * 0.45 + up * 0.3).normalized()); st.add_vertex(rib + wing * 0.19 * l * j.y)
 			mat = leaves(kind, 0.0, 0.7)
 	_cache[kind] = Meshes.finish(st, mat)
 	return _cache[kind]

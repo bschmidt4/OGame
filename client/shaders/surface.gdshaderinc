@@ -17,6 +17,8 @@ uniform float rim = 0.2;
 uniform float glow = 0.0;
 uniform int layer = -1;        // for meshes with positions, normals and plain colours only: which sheet covers them,
 uniform float scale = 1.0;     // how many metres one tile is,
+uniform vec2 course = vec2(0.0); // the size of cut blocks to lay it in; 0: one unbroken face
+uniform bool on_end = false;   // the grain runs up and down
 uniform bool local_space = true; // and whether it goes with the mesh or stays put in the world
 #ifdef GROUNDED
 instance uniform float ground = -100.0; // height of the earth here, in the mesh's own space
@@ -63,6 +65,8 @@ void fragment() {
 	int s = int(clamp(sheet, 0.0, 15.0) + 0.5);
 	vec3 up = facing_of((MODEL_MATRIX * vec4(n, 0.0)).xyz);
 	vec2 gx = dFdx(uv), gy = dFdy(uv);
+	float lay_joint = 0.0, lay_tone = 1.0;
+	vec2 lay_slope = vec2(0.0);
 	if (layer >= 0) { // work out by itself how to lie on this face: square to the nearest of sixteen ways round and eight up
 		vec3 p = local_space ? own : wpos;
 		vec3 m = local_space ? n : up;
@@ -74,6 +78,27 @@ void fragment() {
 		uv = (p * lie).xy / scale;
 		gx = (dFdx(p) * lie).xy / scale;
 		gy = (dFdy(p) * lie).xy / scale;
+		if (on_end) {
+			x = vec3(sin(turn) * sin(tilt), -cos(tilt), cos(turn) * sin(tilt));
+			uv = uv.yx; gx = gx.yx; gy = gy.yx;
+		}
+		if (course.x > 0.0) { // each block is cut from another part of the sheet, with a mortar joint worn back round it
+			vec2 b = uv * scale / course;
+			float row = floor(b.y);
+			float shift = fract(sin(row * 12.9898) * 43758.5453);
+			b.x = b.x * mix(0.8, 1.25, fract(shift * 7.0)) + shift;
+			vec2 id = vec2(floor(b.x), row);
+			vec2 off = fract(sin(vec2(dot(id, vec2(127.1, 311.7)), dot(id, vec2(269.5, 183.3)))) * 43758.5);
+			vec2 in_ = (fract(b) - 0.5) * course;
+			vec2 rim_ = course * 0.5 - abs(in_) - 0.012 * (texture(paint, uv * scale * 0.9).r - 0.2) * 2.0;
+			vec2 far_ = fwidth(uv * scale);
+			float show = 1.0 - smoothstep(0.10, 0.45, max(far_.x, far_.y));
+			float gap = 1.0 - smoothstep(0.006, 0.020 + max(far_.x, far_.y), min(rim_.x, rim_.y));
+			lay_joint = gap * show;
+			lay_tone = mix(1.0, 0.80 + 0.36 * off.x, show);
+			lay_slope = -sign(in_) * -(1.0 - smoothstep(0.015, 0.060, rim_)) * 0.75 * show;
+			uv += off;
+		}
 		if (!local_space) x = (inverse(MODEL_MATRIX) * vec4(x, 0.0)).xyz;
 		s = layer;
 		out_there = 1.0;
@@ -86,7 +111,9 @@ void fragment() {
 	vec3 d = textureGrad(detail_sheets, vec3(uv, float(s)), gx, gy).rgb;
 	vec3 c = c4.rgb;
 	float high = c4.a;
-	vec2 slope = d.rg * 2.0 - 1.0;
+	vec2 slope = d.rg * 2.0 - 1.0 + lay_slope;
+	c *= lay_tone * mix(1.0, 0.60, lay_joint);
+	high = mix(high, 0.28, lay_joint);
 
 	// what differs from place to place, wider than any texture. 8 and 32 m divide the 1024 m origin shift
 	vec2 q = abs(up.y) > 0.7 ? wpos.xz : vec2(abs(up.x) > abs(up.z) * 1.07 ? wpos.z : wpos.x, wpos.y);

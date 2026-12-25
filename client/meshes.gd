@@ -182,6 +182,37 @@ static func boxes(list: Array, mat: Material) -> ArrayMesh:
 
 # ---------------------------------------------------------------- plants and rocks
 
+## A cactus limb along `pts`: pleated, dark down in the folds, with a tuft of spines every hand's breadth up each rib.
+static func _column(st: SurfaceTool, pts: Array, radii: Array, ribs: int) -> void:
+	var rings := []
+	var x := Vector3.RIGHT
+	for k in pts.size():
+		var y: Vector3 = ((pts[mini(k + 1, pts.size() - 1)] as Vector3) - pts[maxi(k - 1, 0)]).normalized()
+		x = (Vector3.BACK.cross(y)).normalized()
+		var z := x.cross(y)
+		var ring := []
+		for i in ribs * 4 + 1:
+			var a := i * TAU / (ribs * 4)
+			var fold: float = [1.0, 0.93, 0.76, 0.93][i % 4]
+			var out := x * cos(a) + z * sin(a)
+			var lean: Vector3 = (x * -sin(a) + z * cos(a)) * [0.0, 0.8, 0.0, -0.8][i % 4]
+			ring.append([pts[k] + out * radii[k] * fold, (out + lean + y * (0.8 if k > pts.size() - 3 else 0.0)).normalized(), Color(0.33, 0.44, 0.27).lerp(Color(0.52, 0.60, 0.38), smoothstep(0.76, 1.0, fold)), out])
+		rings.append(ring)
+	for k in rings.size() - 1:
+		for i in ribs * 4:
+			for q: Array in [rings[k][i], rings[k + 1][i + 1], rings[k + 1][i], rings[k][i], rings[k][i + 1], rings[k + 1][i + 1]]:
+				st.set_color(q[2]); st.set_normal(q[1]); st.add_vertex(q[0])
+		var n := maxi(1, int((pts[k] as Vector3).distance_to(pts[k + 1]) / 0.11))
+		for i in range(0, ribs * 4, 4):
+			for t in n:
+				var p: Vector3 = (rings[k][i][0] as Vector3).lerp(rings[k + 1][i][0], (t + 0.5) / n)
+				var out: Vector3 = rings[k][i][3]
+				for s in 3:
+					var d := (out + Vector3(sin(s * 2.1 + i), cos(s * 2.1 + i + t), sin(s * 2.1 + t)) * 0.75).normalized()
+					var w: Vector3 = d.cross(Vector3.UP).normalized() * 0.0035
+					for q: Vector3 in [p - w, p + d * 0.055, p + w, p - w, p + w, p + d * 0.055]:
+						st.set_color(Color(0.90, 0.84, 0.66)); st.set_normal(out); st.add_vertex(q)
+
 static func node_mesh(kind: String) -> ArrayMesh:
 	if _cache.has(kind):
 		return _cache[kind]
@@ -189,14 +220,15 @@ static func node_mesh(kind: String) -> ArrayMesh:
 	var mat := plain()
 	match kind:
 		"cactus":
-			var g := Color(0.42, 0.62, 0.36)
-			rod(st, Vector3(0, -0.4, 0), Vector3(0, 3.0, 0), 0.36, 0.32, g, 9)
-			blob(st, Vector3(0, 3.0, 0), Vector3.ONE * 0.33, g, 0.02, 1)
-			for s: float in [-1.0, 1.0]:
-				var y := 1.5 + s * 0.3
-				rod(st, Vector3(0, y, 0), Vector3(0.85 * s, y + 0.1, 0), 0.2, 0.2, g, 7)
-				rod(st, Vector3(0.85 * s, y, 0), Vector3(0.9 * s, y + 1.1, 0), 0.21, 0.18, g, 7)
-				blob(st, Vector3(0.9 * s, y + 1.15, 0), Vector3.ONE * 0.18, Color(0.95, 0.5, 0.6), 0.02, 1)
+			_column(st, [Vector3(0, -0.4, 0), Vector3(0, 0.5, 0), Vector3(0.01, 1.6, 0), Vector3(0.03, 2.6, 0.01), Vector3(0.03, 3.0, 0.01), Vector3(0.03, 3.18, 0.01), Vector3(0.03, 3.25, 0.01)], [0.27, 0.31, 0.35, 0.32, 0.26, 0.14, 0.01], 13)
+			_column(st, [Vector3(0.18, 1.18, 0), Vector3(0.50, 1.20, 0.02), Vector3(0.72, 1.32, 0.03), Vector3(0.80, 1.58, 0.03), Vector3(0.82, 2.15, 0.03), Vector3(0.81, 2.52, 0.03), Vector3(0.81, 2.66, 0.03), Vector3(0.81, 2.71, 0.03)], [0.13, 0.15, 0.17, 0.18, 0.19, 0.16, 0.09, 0.01], 9)
+			_column(st, [Vector3(-0.16, 1.62, 0.02), Vector3(-0.44, 1.66, 0.08), Vector3(-0.60, 1.80, 0.11), Vector3(-0.65, 2.05, 0.12), Vector3(-0.66, 2.34, 0.12), Vector3(-0.66, 2.46, 0.12), Vector3(-0.66, 2.50, 0.12)], [0.11, 0.13, 0.145, 0.155, 0.13, 0.07, 0.01], 8)
+			for i in 9:  # white flowers open round the crown
+				var a := i * 2.4
+				var c := Vector3(0.03, 3.14, 0.01) if i < 5 else Vector3(0.81, 2.63, 0.03)
+				var r := 0.15 if i < 5 else 0.09
+				rod(st, c + Vector3(cos(a), 0, sin(a)) * r, c + Vector3(cos(a) * 1.35, 0.6, sin(a) * 1.35) * r, 0.018, 0.045, Color(0.93, 0.90, 0.78), 6)
+			mat = toon("cactus", {"rim": 0.12, "paint_amount": 0.45, "paint_scale": 0.5, "local_space": true})
 		"mushroom":
 			for m: Array in [[Vector3.ZERO, 1.0], [Vector3(0.35, 0, 0.2), 0.65], [Vector3(-0.2, 0, 0.35), 0.5]]:
 				rod(st, m[0], m[0] + Vector3(0, 0.35, 0) * m[1], 0.09 * m[1], 0.07 * m[1], Color(0.95, 0.9, 0.8), 6)
@@ -232,6 +264,46 @@ const WOOD := Color(0.62, 0.44, 0.28)
 const WOOD2 := Color(0.52, 0.36, 0.23)
 
 ## The solid boxes of a player-built piece: [pos, size, yaw?, tilt?]. Pieces makes what is seen of it.
+## What is left of somebody: a skull, a cage of ribs half sunk in the earth, and long bones scattered round it.
+static func bones(v: int) -> ArrayMesh:
+	var key := "bones%d" % v
+	if _cache.has(key): return _cache[key]
+	var st := begin()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = v * 71 + 5
+	var tan_ := func() -> Color: return Color(0.80, 0.74, 0.60) * rng.randf_range(0.80, 1.0)
+	var head := Vector3(rng.randf_range(-0.2, 0.2), 0.10, -0.55)
+	var c: Color = tan_.call()
+	blob(st, head, Vector3(0.082, 0.085, 0.105), c, 0.02, 3)
+	blob(st, head + Vector3(0, -0.045, 0.075), Vector3(0.055, 0.045, 0.050), c * 0.95, 0.03, 2)  # the face
+	for s: float in [-1.0, 1.0]:
+		blob(st, head + Vector3(0.032 * s, -0.012, 0.094), Vector3(0.021, 0.019, 0.022), Color(0.07, 0.05, 0.04), 0.0, 2)
+	blob(st, head + Vector3(0, -0.040, 0.121), Vector3(0.009, 0.013, 0.008), Color(0.09, 0.06, 0.05), 0.0, 1)
+	if v != 1:  # lying on its back: the spine in the grass, ribs standing out of it
+		for i in 9: blob(st, Vector3(0.01 * sin(i), 0.02, -0.34 + i * 0.075), Vector3(0.022, 0.024, 0.030), tan_.call(), 0.05, 1)
+		for i in 8:
+			var r := 0.145 - 0.010 * absf(i - 4.0)
+			for s: float in [-1.0, 1.0]:
+				if rng.randf() < 0.18: continue
+				var from := Vector3(0, 0.02, -0.32 + i * 0.052)
+				var gone := rng.randi_range(5, 7)
+				for k in gone:
+					var a := (k + 1) * 0.40
+					var to := Vector3(s * r * sin(a), 0.02 + r * 0.78 * (1.0 - cos(a)), from.z + 0.006)
+					rod(st, from, to, 0.0085, 0.0080, c, 5, false)
+					from = to
+		blob(st, Vector3(0, 0.035, 0.36), Vector3(0.12, 0.05, 0.06), tan_.call(), 0.25, 2)
+	for i in 7:  # the long bones, knobbed at both ends
+		var a := rng.randf() * TAU
+		var at := Vector3(cos(a), 0, sin(a)) * rng.randf_range(0.30, 0.85) + Vector3(0, 0.022, 0)
+		var d := Vector3(cos(a * 3.0), rng.randf_range(-0.04, 0.08), sin(a * 3.0)) * rng.randf_range(0.11, 0.20)
+		var col: Color = tan_.call()
+		rod(st, at - d, at + d, 0.013, 0.012, col, 6)
+		for s: float in [-1.0, 1.0]:
+			for q: float in [-1.0, 1.0]: blob(st, at + d * s + d.cross(Vector3.UP).normalized() * 0.012 * q, Vector3.ONE * 0.019, col, 0.05, 1)
+	_cache[key] = finish(st, toon("bone_old", {"paint_amount": 0.7, "paint_scale": 1.4, "local_space": true, "rim": 0.2, "moss": 0.35, "moss_at": 0.62}))
+	return _cache[key]
+
 static func struct_boxes(t: String) -> Array:
 	match t:
 		"foundation": return [[Vector3(0, -0.1, 0), Vector3(4, 0.2, 4)], [Vector3(0, -1.8, 0), Vector3(3.9, 3.2, 3.9)]]

@@ -57,6 +57,22 @@ func _add(n: String, count: int, life: float, size: float, speed: float, gravity
 	add_child(p)
 	kinds[n] = [p, m]
 
+static var _curtain: ShaderMaterial
+
+## The water of a fall, as TerrainJob._sheets laid it out.
+static func curtain(arrays: Array) -> MeshInstance3D:
+	if _curtain == null:
+		_curtain = ShaderMaterial.new()
+		_curtain.shader = preload("res://client/shaders/fall.gdshader")
+		_curtain.set_shader_parameter("paint", Meshes.paint())
+	var m := MeshInstance3D.new()
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	m.mesh = mesh
+	m.material_override = _curtain
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return m
+
 ## The mist a waterfall throws up at its foot.
 ## A flash, a ball of fire, splinters, and smoke that hangs about.
 static var _puffs := {}

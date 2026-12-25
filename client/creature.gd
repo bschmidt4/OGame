@@ -5,7 +5,7 @@ extends Node3D
 ## trunk rides on whichever legs bear it, the head is held steady while the body moves, and tail,
 ## ears and neck trail behind on springs. Every blow has a clear wind-up, and a flinch follows one that lands.
 
-const HIGH := {"deer": 2.55, "boar": 1.45, "wolf": 1.45, "mirejaw": 1.0, "grub": 1.95, "brute": 2.95, "sentinel": 2.95, "warden": 5.6, "rimefang": 3.6}
+const HIGH := {"deer": 2.55, "boar": 1.45, "wolf": 1.45, "mirejaw": 1.0, "skeleton": 2.05, "soldier": 2.4, "giant": 3.95, "cyclops": 3.9, "warden": 5.6, "rimefang": 3.6}
 
 var kind := ""
 var four := false
@@ -77,10 +77,7 @@ func setup(k: String) -> void:
 	mesh.skeleton = NodePath("..")
 	var v := randf_range(0.86, 1.14)
 	mesh.set_instance_shader_parameter("tint", Vector3(v, v * randf_range(0.95, 1.03), v * randf_range(0.90, 1.05)))
-	if not four:
-		var o: Vector3 = BeastRig.TWO[k].arm
-		mesh.set_instance_shader_parameter("war", Vector4(o.y, o.x, 1.72 if k == "brute" else 1.0, BeastRig.TWO[k].head.y))
-	sk.scale = Vector3.ONE * randf_range(0.94, 1.06)
+	sk.scale = Vector3.ONE * randf_range(0.94, 1.06) * (1.0 if four else BeastRig.SIZE.get(k, 1.0))
 	if four: _stand(sk.scale.x)
 	bar.texture = _bar_tex()
 	bar.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -643,7 +640,6 @@ func _leg(l: Leg, i: int, q: Quaternion, o: Vector3, t: Vector3, ahead: float, f
 
 func _two(dt: float) -> void:
 	var d: Dictionary = BeastRig.TWO[kind]
-	var stone := kind == "sentinel"
 	var tall: float = d.th + d.sh
 	var going := smoothstep(0.0, 0.5, pace)
 	var v := pace / sqrt(9.8 * tall)
@@ -654,7 +650,7 @@ func _two(dt: float) -> void:
 	var c := cos(w)
 	var hop := absf(sin(w)) * going
 	var run := smoothstep(0.5, 1.4, v)
-	var b := sin(clock * (1.1 if stone else 2.3))
+	var b := sin(clock * 2.3)
 	var smash := sin(minf((1.0 - blow) * 3.2, 1.0) * PI * 0.5) * smoothstep(0.0, 0.45, blow) if blow > 0.0 else 0.0
 	var y := -0.035 * tall - hop * 0.05 * tall - wind * 0.05 * tall - smash * 0.16 * tall
 	var z := -wind * 0.12 * tall + smash * 0.30 * tall - hurt * 0.12
@@ -667,26 +663,19 @@ func _two(dt: float) -> void:
 	_rot(Rig.CHEST, fwd * 0.4 - b * 0.02, 0.18 * c * going - wind * 0.25 + smash * 0.25)
 	_rot(Rig.NECK, -fwd * 0.4, wind * 0.35 - smash * 0.3)
 	_rot(Rig.HEAD, -fwd * 0.5 + b * 0.015, wind * 0.35 - smash * 0.3 + sin(clock * 0.7) * 0.35 * (1.0 - going) * (1.0 - wind), sin(clock * 0.9) * 0.05 + fidget * 0.12)
-	if not stone:
-		_rot(BeastRig.JAW, wind * 0.42 + smash * 0.35 + maxf(b, 0.0) * 0.03 + fidget * 0.15)
-		for i in 2:
-			var s := 1.0 if i == 0 else -1.0
-			var flap := sin(w * 2.0 + 0.6) * 0.16 * going + maxf(sin(clock * 1.7 + i) - 0.95, 0.0) * 6.0
-			_rot(BeastRig.TAIL1 + i, 0, (0.10 + wind * 0.5) * s, (flap - run * 0.15 - wind * 0.25) * s)
+	_rot(BeastRig.JAW, wind * 0.42 + smash * 0.35 + maxf(b, 0.0) * 0.03 + fidget * 0.15)
 	for i in 2:
 		var side := Rig.L if i == 0 else Rig.R
 		var s := 1.0 if i == 0 else -1.0
 		var f := -c * s * going
-		var hang := 0.16 if stone else 0.24
-		var arm := Quaternion.from_euler(Vector3(-f * (0.55 + 0.35 * run) - 0.08, 0, s * (hang + b * 0.015)))
+		var arm := Quaternion.from_euler(Vector3(-f * (0.55 + 0.35 * run) - 0.08, 0, s * (0.24 + b * 0.015)))
 		var fore := Quaternion.from_euler(Vector3(-0.40 - 0.55 * run - f * 0.2, 0, 0))
-		if i == 1 or stone:  # the club goes up and over; a guardian brings down both fists
+		if i == 1:  # the weapon goes up and over
 			var up_ := Quaternion.from_euler(Vector3(-2.75, 0.15 * s, s * 0.35))
 			var down := Quaternion.from_euler(Vector3(-0.55, -0.15 * s, -s * 0.10))
 			arm = arm.slerp(up_, smoothstep(0.0, 0.55, wind)).slerp(down, smash)
 			fore = fore.slerp(Quaternion.from_euler(Vector3(-1.05, 0, 0)), smoothstep(0.0, 0.55, wind)).slerp(Quaternion.from_euler(Vector3(-0.12, 0, 0)), smash)
-			if i == 1 and not stone:
-				arm = arm.slerp(Quaternion.from_euler(Vector3(0.10, 0, -0.30)), 0.0 if wind + smash > 0.0 else 0.35)
+			arm = arm.slerp(Quaternion.from_euler(Vector3(0.10, 0, -0.30)), 0.0 if wind + smash > 0.0 else 0.35)
 		else:
 			arm = arm.slerp(Quaternion.from_euler(Vector3(-0.95, 0, s * 0.55)), maxf(wind, smash))
 			fore = fore.slerp(Quaternion.from_euler(Vector3(-0.9, 0, 0)), maxf(wind, smash))
@@ -709,7 +698,7 @@ func _two(dt: float) -> void:
 			up = sin(k * PI) * tall * lerpf(0.16, 0.34, run) + (1.0 - k) * 0.05 * tall
 			tilt = lerpf(0.5, -0.2, k) + sin(k * PI) * 0.3
 		var foot := at[side + Rig.FOOT].origin
-		foot += Vector3(-0.10 * tall * s * going, up * going, zed * going + (0.10 * s * tall * (1.0 - going)) * (1.0 if not stone else 0.3) + (0.22 * tall * smash if i == 0 else 0.0))
+		foot += Vector3(-0.10 * tall * s * going, up * going, zed * going + (0.10 * s * tall * (1.0 - going)) + (0.22 * tall * smash if i == 0 else 0.0))
 		_shin(side, foot, tilt * going, s)
 
 func _shin(side: int, foot: Vector3, tilt: float, s: float) -> void:

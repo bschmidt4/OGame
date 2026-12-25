@@ -27,7 +27,12 @@ func _ready() -> void:
 	bank["growl"] = _make(0.55, func(t: float) -> float:
 		var throat := fposmod(t * (74.0 + 26.0 * t), 1.0) * 2.0 - 1.0  # a rough buzz, fluttering
 		return (throat * 0.55 + randf_range(-1, 1) * 0.22) * (0.65 + 0.35 * sin(TAU * 27.0 * t)) * sin(PI * pow(t / 0.55, 0.6)) * 0.8)
-	bank["hum"] = _make(0.8, func(t: float) -> float: return (sin(TAU * (110.0 + 170.0 * t) * t) + 0.4 * sin(TAU * (331.0 + 510.0 * t) * t)) * sin(PI * t / 0.8) * 0.45)
+	bank["clatter"] = _make(0.6, func(t: float) -> float:  # dry bones, or old bronze, coming together
+		var o := 0.0
+		for i in 7:
+			var s := t - i * 0.075 - 0.02 * sin(i * 5.0)
+			if s > 0.0: o += (sin(TAU * (610.0 + 170.0 * (i * 3 % 5)) * s) * 0.5 + randf_range(-1, 1) * 0.45) * exp(-s * 75.0)
+		return o * 0.8)
 	bank["fall"] = _make(0.5, func(t: float) -> float: return sin(TAU * (150.0 - 150.0 * t) * t) * exp(-t * 9.0) * 0.7 + randf_range(-1, 1) * 0.25 * exp(-t * 14.0))
 	bank["creak"] = _make(0.5, func(t: float) -> float: return (fposmod(t * (62.0 + 40.0 * sin(t * 9.0)), 1.0) * 2.0 - 1.0) * 0.22 * sin(PI * t / 0.5) + sin(TAU * 95.0 * t) * exp(-absf(t - 0.42) * 60.0) * 0.5)
 	var low := [0.0]

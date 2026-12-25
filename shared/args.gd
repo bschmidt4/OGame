@@ -12,5 +12,10 @@ static func parse() -> Dictionary:
 			out[key].append(s)
 	return out
 
+## JSON for the command line of another process. Windows drops the quotes unless each is escaped.
+static func json(v: Variant) -> String:
+	var s := JSON.stringify(v)
+	return s.replace("\"", "\\\"") if OS.get_name() == "Windows" else s
+
 static func one(a: Dictionary, key: String, fallback: String) -> String:
 	return a[key][0] if a.has(key) and a[key].size() > 0 else fallback

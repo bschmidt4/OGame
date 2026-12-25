@@ -107,7 +107,6 @@ func _film(n: String, dir: String, every: int) -> void:
 	p.avatar.wear(Items.mask(shot.who) if shot.who is Dictionary else 0)
 	p.avatar.hold(shot.held)
 	p.auto = {}
-	p.has_glider = true
 	p.max_stamina = 400.0
 	p.stamina = 400.0
 	p.position = view.to_scene(place[0], maxf(w.height(place[0], place[1]), -1.0) + 0.15 + shot.get("lift", 0.0), place[1])
@@ -382,7 +381,7 @@ func _arena(type: String) -> Array:
 
 ## Hand over hand up the great wall, with the world a long way down.
 func at_climb() -> Array:
-	shot.merge({"len": 60, "pre": 40, "hour": 0.36, "cover": 0.35, "who": LINEN, "fov": 60.0}, true)
+	shot.merge({"len": 90, "pre": 40, "hour": 0.36, "cover": 0.35, "who": LINEN, "fov": 60.0}, true)
 	var lm := near("rampart")
 	var rng := RandomNumberGenerator.new()
 	rng.seed = lm.seed
@@ -400,21 +399,6 @@ func do_climb() -> void:
 		var me := p.position + Vector3.UP
 		aim(me + b * Vector3(lerpf(2.9, 3.6, k), lerpf(0.2, 1.7, k), lerpf(1.9, 2.7, k)), me + b * Vector3(-1.6, lerpf(0.5, -0.5, k), 0.2))
 
-func at_glide() -> Array:
-	shot.merge({"len": 90, "pre": 40, "hour": 0.33, "cover": 0.45, "who": LINEN, "lift": 34.0, "fov": 60.0}, true)
-	var s := _brink()
-	return [s[0] - sin(s[2]) * 16.0, s[1] - cos(s[2]) * 16.0, s[2]]
-
-func do_glide() -> void:
-	p.auto = {"move": Vector2(0, -1)}
-	var f := Vector3(-sin(p.yaw), 0, -cos(p.yaw))
-	var r := Vector3(-f.z, 0, f.x)
-	p.velocity = f * 8.0
-	acting = func(_t: float, _d: float) -> void: if not p.gliding and p.air_time > 0.3: p.auto["jump"] = true
-	shot["lens"] = func(k: float, _t: float) -> void:
-		var me := p.position + Vector3.UP * 1.4
-		aim(me - f * lerpf(3.4, 6.0, k) + r * lerpf(-3.4, 1.4, smoothstep(0.0, 1.0, k)) + Vector3.UP * lerpf(-0.5, 1.9, k), me + f * 9.0 - Vector3.UP * lerpf(-0.3, 1.2, k))
-
 ## Running through a land; `off` is where the camera is: right, up, ahead of the runner.
 func _run_by(from: Vector3, to: Vector3, look_: Vector3, fast := false) -> void:
 	p.auto = {"move": Vector2(0, -1), "sprint": fast}
@@ -429,7 +413,7 @@ func _in(n: String, more: Dictionary, back := 0.0) -> Array:
 	var s := _land(n)
 	return [s[0] + sin(s[2]) * back, s[1] + cos(s[2]) * back, s[2]]
 
-func at_blossom() -> Array: return _in("blossom", {"len": 45, "hour": 0.34, "who": LINEN, "fov": 50.0}, 8.0)
+func at_blossom() -> Array: return _in("blossom", {"len": 105, "hour": 0.34, "who": LINEN, "fov": 50.0}, 8.0)
 func do_blossom() -> void: _run_by(Vector3(-2.6, 0.8, -3.2), Vector3(-1.0, 2.6, -5.6), Vector3(0.4, 1.5, 12))
 func at_desert() -> Array: return _in("desert", {"len": 45, "hour": 0.36, "who": LINEN, "fov": 50.0}, 6.0)
 func do_desert() -> void: _run_by(Vector3(2.6, 0.9, -4.6), Vector3(1.6, 2.0, -5.8), Vector3(-0.4, 1.7, 12), true)

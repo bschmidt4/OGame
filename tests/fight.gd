@@ -85,7 +85,7 @@ func _run() -> void:
 	var port := int(Args.one(a, "port", "26000"))
 	var kind := "warden" if who == "court" else "rimefang"
 	var data := OS.get_cache_dir().path_join("ogame-fight-%d-%d" % [port, randi()])
-	OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", data, "--exit-when-empty", "3", "--sky", "0.4", "--trust-clients", "--kit", '{"sun_blade":1,"stew":30,"hide_coat":1}'])
+	OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", data, "--exit-when-empty", "3", "--sky", "0.4", "--trust-clients", "--kit", Args.json({"sun_blade": 1, "stew": 30, "hide_coat": 1})])
 	game = Game.new()
 	root.add_child(game)
 	await process_frame

@@ -32,18 +32,22 @@ const FOUR := {
 }
 ## Upright: heights and depths of the joints, then arm and leg lengths.
 const TWO := {
-	"grub": {"hip": Vector3(0, 0.56, 0), "spine": Vector3(0, 0.68, 0), "chest": Vector3(0, 0.86, 0), "neck": Vector3(0, 1.02, 0.03), "head": Vector3(0, 1.09, 0.06), "jaw": Vector3(0, 1.10, 0.13), "ear": Vector3(0.19, 1.27, 0.03),
-		"arm": Vector3(0.200, 0.965, 0.0), "ua": 0.25, "fa": 0.25, "leg": Vector3(0.110, 0.52, 0.0), "th": 0.215, "sh": 0.215},
-	"brute": {"hip": Vector3(0, 0.98, 0), "spine": Vector3(0, 1.18, 0), "chest": Vector3(0, 1.52, 0.02), "neck": Vector3(0, 1.88, 0.14), "head": Vector3(0, 1.94, 0.22), "jaw": Vector3(0, 1.92, 0.30), "ear": Vector3(0.20, 2.08, 0.18),
-		"arm": Vector3(0.440, 1.76, 0.02), "ua": 0.48, "fa": 0.50, "leg": Vector3(0.200, 0.92, 0.0), "th": 0.40, "sh": 0.40},
-	"sentinel": {"hip": Vector3(0, 0.98, 0), "spine": Vector3(0, 1.16, 0), "chest": Vector3(0, 1.45, 0), "neck": Vector3(0, 1.94, 0.02), "head": Vector3(0, 2.02, 0.04), "jaw": Vector3(0, 2.02, 0.10), "ear": Vector3(0.2, 2.2, 0),
-		"arm": Vector3(0.500, 1.80, 0.0), "ua": 0.44, "fa": 0.46, "leg": Vector3(0.210, 0.90, 0.0), "th": 0.39, "sh": 0.40},
+	# a person's own bones
+	"skeleton": {"hip": Vector3(0, 0.93, 0), "spine": Vector3(0, 1.03, -0.005), "chest": Vector3(0, 1.17, -0.012), "neck": Vector3(0, 1.445, -0.020), "head": Vector3(0, 1.545, -0.008), "jaw": Vector3(0, 1.605, 0.010), "ear": Vector3(0.08, 1.64, 0),
+		"arm": Vector3(0.172, 1.398, -0.012), "ua": 0.29, "fa": 0.26, "leg": Vector3(0.088, 0.905, 0.0), "th": 0.415, "sh": 0.405},
+	"soldier": {"hip": Vector3(0, 0.94, 0), "spine": Vector3(0, 1.045, -0.005), "chest": Vector3(0, 1.19, -0.012), "neck": Vector3(0, 1.465, -0.020), "head": Vector3(0, 1.565, -0.008), "jaw": Vector3(0, 1.605, 0.030), "ear": Vector3(0.08, 1.66, 0),
+		"arm": Vector3(0.180, 1.415, -0.012), "ua": 0.285, "fa": 0.255, "leg": Vector3(0.090, 0.915, 0.0), "th": 0.415, "sh": 0.415},
+	# a person's proportions made heavy: broad, long in the arm, short in the leg, small in the head
+	"giant": {"hip": Vector3(0, 0.88, 0), "spine": Vector3(0, 0.995, -0.005), "chest": Vector3(0, 1.165, -0.012), "neck": Vector3(0, 1.480, 0.000), "head": Vector3(0, 1.555, 0.022), "jaw": Vector3(0, 1.600, 0.055), "ear": Vector3(0.08, 1.65, 0),
+		"arm": Vector3(0.250, 1.425, -0.012), "ua": 0.315, "fa": 0.290, "leg": Vector3(0.118, 0.850, 0.0), "th": 0.380, "sh": 0.385},
+	"cyclops": {"hip": Vector3(0, 0.86, 0), "spine": Vector3(0, 0.975, -0.005), "chest": Vector3(0, 1.150, -0.012), "neck": Vector3(0, 1.470, 0.020), "head": Vector3(0, 1.535, 0.050), "jaw": Vector3(0, 1.580, 0.080), "ear": Vector3(0.08, 1.63, 0),
+		"arm": Vector3(0.262, 1.415, -0.008), "ua": 0.325, "fa": 0.300, "leg": Vector3(0.125, 0.830, 0.0), "th": 0.370, "sh": 0.375},
 	# a knight: TAIL1 and TAIL2 are his cloak, NECK2 the cloth before his legs, and 31 the sword
 	"warden": {"hip": Vector3(0, 1.10, 0), "spine": Vector3(0, 1.24, 0), "chest": Vector3(0, 1.46, 0), "neck": Vector3(0, 1.86, 0.01), "head": Vector3(0, 1.95, 0.03), "jaw": Vector3(0, 1.98, 0.06), "ear": Vector3(0, 1.72, -0.20),
 		"arm": Vector3(0.300, 1.74, 0.0), "ua": 0.40, "fa": 0.38, "leg": Vector3(0.130, 1.04, 0.0), "th": 0.46, "sh": 0.47},
 }
 ## How much larger than sculpted a body is in the world.
-const SIZE := {"warden": 2.0, "rimefang": 2.7}
+const SIZE := {"warden": 2.0, "rimefang": 2.7, "giant": 1.95, "cyclops": 2.0, "soldier": 1.08}
 
 static func parent(kind: String, b: int) -> int:
 	if TWO.has(kind):

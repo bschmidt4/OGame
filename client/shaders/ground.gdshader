@@ -49,6 +49,13 @@ void fragment() {
 	float ash = 1.0 - smoothstep(0.0, 0.24, abs(kind - 0.75));
 	float sand = smoothstep(0.80, 0.98, kind);
 
+	// sand is one pale thing from dune to dune: finer mottling than turf, and grit underfoot
+	float close_by = 1.0 - smoothstep(4.0, 30.0, dist);
+	float grit2 = texture(paint, wpos.xz * 1.5).r * 0.5 + texture(paint, wpos.zx * 6.0).r * 0.5;
+	vec3 dune = lin(tone_in.rgb) * mix(vec3(1.0, 0.90, 0.80), vec3(1.06, 1.0, 0.94), smoothstep(0.35, 0.65, p1 * 0.6 + p2 * 0.4));
+	dune *= 1.0 + (p2 - 0.5) * 0.14 + (p3 - 0.5) * 0.16 * near + (grit2 - 0.5) * 0.75 * close_by;
+	turf = mix(turf, dune, sand);
+
 	// Rock is chiselled blocks at three sizes, seen from the side that faces us most squarely.
 	vec3 b = pow(abs(n), vec3(7.0));
 	b /= b.x + b.y + b.z;
@@ -56,7 +63,7 @@ void fragment() {
 	vec2 uz = vec2(wpos.x, -wpos.y);
 	vec2 uy = wpos.xz;
 	float far = smoothstep(40.0, 420.0, dist);
-	float close = 1.0 - smoothstep(5.0, 34.0, dist);
+	float close = 1.0 - smoothstep(12.0, 80.0, dist);
 	vec4 r0 = texture(rock_tex, ux / 64.0) * b.x + texture(rock_tex, uy / 64.0) * b.y + texture(rock_tex, uz / 64.0) * b.z;
 	vec4 r1 = texture(rock_tex, ux / 16.0) * b.x + texture(rock_tex, uy / 16.0) * b.y + texture(rock_tex, uz / 16.0) * b.z;
 	vec4 r2 = close > 0.0 ? texture(rock_tex, ux / 4.0) * b.x + texture(rock_tex, uy / 4.0) * b.y + texture(rock_tex, uz / 4.0) * b.z : vec4(0.5);
@@ -80,6 +87,9 @@ void fragment() {
 	// flat-lying strata, each bed its own shade
 	vec3 red = mix(vec3(0.34, 0.125, 0.065), vec3(0.68, 0.35, 0.19), smoothstep(0.34, 0.62, band));
 	red = mix(red, vec3(0.64, 0.43, 0.28), smoothstep(0.58, 0.76, band) * 0.6) * (0.55 + 0.70 * tone);
+	// thin beds within the thick ones, some standing proud with shade beneath them
+	float beds = texture(paint, vec2(p1 * 0.22 + 0.3, wpos.y / 9.0 + (p2 - 0.5) * 0.03)).r * 0.6 + texture(paint, vec2(p2 * 0.10 + 0.7, wpos.y / 3.1)).r * 0.4 * (1.0 - far);
+	red *= mix(1.0, mix(0.62, 1.16, smoothstep(0.38, 0.56, beds)), (1.0 - b.y) * (1.0 - far * 0.6) * (1.0 - bareness * 0.6));
 	red = mix(red, vec3(0.60, 0.42, 0.25) * (0.7 + 0.45 * tone), bareness * 0.7);
 	vec3 rock = kind < 0.25 ? mix(ice, teal, kind * 4.0) : kind < 0.5 ? mix(teal, grey, kind * 4.0 - 1.0) : kind < 0.75 ? mix(grey, burnt, kind * 4.0 - 2.0) : mix(burnt, red, kind * 4.0 - 3.0);
 

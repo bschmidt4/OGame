@@ -311,6 +311,7 @@ func _finish_tile(k: Vector3i, d: Dictionary) -> void:
 		t["water"] = wi
 		for f: Array in d.falls:
 			n.add_child(Air.spray(f[0], f[1], f[2]))
+			n.add_child(Air.curtain(f[3]))
 	if d.has("faces"):
 		var body := StaticBody3D.new()
 		body.collision_layer = 1

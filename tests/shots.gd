@@ -44,7 +44,7 @@ func _run() -> void:
 	out = Args.one(a, "out", "/tmp")
 	port = int(Args.one(a, "port", "19500"))
 	var data := OS.get_cache_dir().path_join("ogame-shots-%d" % port)
-	coord = OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", data, "--exit-when-empty", "3", "--peaceful", "--trust-clients", "--kit", Args.one(a, "kit", '{"wood":400,"stone":400,"fiber":60,"hide":20,"iron_sword":1,"axe":1,"iron":20,"shard":8,"core":1,"meat":4,"mushroom":6,"hide_jerkin":1,"hide_trousers":1,"hide_boots":1,"cloak":1,"iron_helm":1,"rod":1}')])
+	coord = OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--", "--coordinator", "--port", str(port), "--data", data, "--exit-when-empty", "3", "--peaceful", "--trust-clients", "--kit", Args.json(JSON.parse_string(Args.one(a, "kit", '{"wood":400,"stone":400,"fiber":60,"hide":20,"iron_sword":1,"axe":1,"iron":20,"shard":8,"core":1,"meat":4,"mushroom":6,"hide_jerkin":1,"hide_trousers":1,"hide_boots":1,"cloak":1,"iron_helm":1,"rod":1}')))])
 	game = Game.new()
 	RenderingServer.render_loop_enabled = false  # a software renderer cannot load and draw at once
 	root.add_child(game)
@@ -97,7 +97,7 @@ func _wild() -> void:
 	var fwd := Vector3(-sin(0.6), 0, -cos(0.6))
 	var side := Vector3(-fwd.z, 0, fwd.x)
 	var all := []
-	for q: Array in [["deer", 9.0, -3.6, 7.0, 1], ["deer", 11.5, -6.0, 7.0, 1], ["boar", 5.5, 2.6, 0.0, 2], ["wolf", 7.0, 4.6, 6.4, 1], ["grub", 6.0, -1.2, 4.6, 1], ["brute", 9.5, 1.4, 0.0, 2]]:
+	for q: Array in [["deer", 9.0, -3.6, 7.0, 1], ["deer", 11.5, -6.0, 7.0, 1], ["boar", 5.5, 2.6, 0.0, 2], ["wolf", 7.0, 4.6, 6.4, 1], ["skeleton", 6.0, -1.2, 4.6, 1], ["giant", 9.5, 1.4, 0.0, 2]]:
 		var c := Creature.new()
 		c.setup(q[0])
 		game.view.content.add_child(c)
@@ -170,12 +170,6 @@ func _vista() -> void:
 	face(at[2] + PI, -0.22, 5.0)
 	await wait(0.6)
 	await shot("vista")
-	game.player.position.y += 25
-	game.player.gliding = true
-	game.player.auto = {"move": Vector2(0, -1)}
-	await wait(1.2)
-	await shot("glide")
-	game.player.auto = {}
 
 func _vault() -> void:
 	var l := _lm("vault")

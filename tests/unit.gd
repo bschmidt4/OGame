@@ -450,9 +450,9 @@ func _fights() -> void:
 	var y: float = srv.world.height(x, z)
 	var me := {"pid": 7, "peer": 0, "x": x, "y": y, "z": z + 1.8}
 	srv.guests[7] = me
-	srv._spawn("grub", x, y, z)
+	srv._spawn("skeleton", x, y, z)
 	var m: Dictionary = srv.mobs.values()[0]
-	var def: Dictionary = Items.MOBS.grub
+	var def: Dictionary = Items.MOBS.skeleton
 	m.yaw = 0.0  # it appears facing anywhere; here, always towards us
 	var run := func(secs: float, until: int) -> int:
 		for i in int(secs / tick):
@@ -473,7 +473,7 @@ func _fights() -> void:
 	srv._hit_mob(me, {"id": m.id, "dmg": 28, "tool": ""})
 	check(srv.mobs.is_empty(), "and it falls")
 	me.z += 9.0
-	for i in 4: srv._spawn("grub", x, y, z)
+	for i in 4: srv._spawn("skeleton", x, y, z)
 	run.call(6.0, 99)
 	var least := 99.0
 	for a: Dictionary in srv.mobs.values():
@@ -499,11 +499,11 @@ func _saves() -> void:
 	var w := WorldGen.new()
 	var bare := Vector2i.ZERO
 	while w.way_slot(bare) < 4 and not w.circle(bare, w.way_slot(bare)).is_empty(): bare.x += 1
-	var old := {"hp": 71.0, "inv": {"core": 2}, "towers": [[0, 0], [bare.x, bare.y]], "seen": [[0, 0], [1, 0]], "bed": [1.0, 2.0, 3.0]}
+	var old := {"hp": 71.0, "inv": {"core": 2, "glider": 1}, "towers": [[0, 0], [bare.x, bare.y]], "seen": [[0, 0], [1, 0]], "bed": [1.0, 2.0, 3.0]}
 	Store.save(f, {"state": old})
 	var back: Dictionary = Store.load_file(f).state
 	Store.renew(back, w)
-	check(back.ways == [[0, 0, 2]] and not back.has("towers") and back.hp == 71.0 and back.inv == {"core": 2} and back.bed == old.bed, "a character saved with towers keeps its journeys, as waystones, and all else")
+	check(back.ways == [[0, 0, 2]] and not back.has("towers") and back.hp == 71.0 and back.inv == {"core": 2} and back.bed == old.bed, "a character saved with towers and a glider keeps its journeys, as waystones, and all else that still exists")
 	check([-1, -1] in back.seen and [1, 1] in back.seen and back.seen.count([1, 0]) == 1, "and the land its towers had shown")
 	var again := back.duplicate(true)
 	Store.renew(again, w)

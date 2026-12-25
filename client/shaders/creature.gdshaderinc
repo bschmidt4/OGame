@@ -7,7 +7,6 @@ uniform sampler2D paint : repeat_enable, filter_linear_mipmap;
 instance uniform float flash = 0.0;  // struck just now
 instance uniform float fury = 0.0;   // about to strike
 instance uniform float fade = 0.0;   // falling apart after death
-instance uniform vec4 war = vec4(0.0); // paint: shoulder height, shoulder width, size, chin height
 instance uniform vec3 tint = vec3(1.0);
 instance uniform float heat = 0.0;   // a great foe in its second phase: what burns inside shows through
 
@@ -95,19 +94,11 @@ void fragment() {
 	} else if (kind < 2.5) { // hide
 		float pores = texture(paint, bp.xy * 7.0 + bp.z * 5.0).r;
 		c *= tint * (0.70 + 0.50 * worn + (pores - 0.5) * 0.45 * near);
-		vec3 q = vec3(abs(bp.x), bp.y, bp.z) / max(war.z, 0.1);
-		float edge = (worn - 0.5) * 0.022 + (pores - 0.5) * 0.014;
-		float down = war.x / max(war.z, 0.1) - q.y;
-		float band = 1.0 - smoothstep(0.0085, 0.0115, abs(fract((down + edge) / 0.052) - 0.5) * 0.052);
-		band *= step(war.y / max(war.z, 0.1) + 0.005, q.x) * step(0.045, down) * step(down, 0.20);
-		float face = q.y - war.w / max(war.z, 0.1);
-		float tear = (1.0 - smoothstep(0.009, 0.013, abs(q.x - 0.098 + edge))) * step(0.05, face + edge) * step(face, 0.145) * step(0.09, q.z);
-		c = mix(c, vec3(0.74, 0.66, 0.50) * (0.7 + 0.5 * worn), max(band, tear) * step(0.5, war.z) * smoothstep(0.28, 0.40, pores + 0.12) * 0.92);
 		gloss = 0.05;
 	} else if (kind < 3.5) { // horn: grown in rings
 		float ring = sin((bp.y * 1.3 + bp.x * 0.4 + bp.z * 0.5) * 420.0);
-		c *= 0.86 + 0.20 * worn + ring * 0.07 * near;
-		gloss = 0.40;
+		c *= 0.86 + 0.20 * worn + ring * 0.07 * near * step(2.9, kind);
+		gloss = kind < 2.9 ? 0.14 : 0.40; // 2.8 is dry bone
 		power = 34.0;
 	} else if (kind < 4.5) { // eye
 		float r = length(UV);
@@ -116,6 +107,7 @@ void fragment() {
 		iris = mix(iris, c * 0.18, smoothstep(0.82, 0.94, r));
 		c = mix(vec3(0.008), iris, smoothstep(0.30, 0.36, r));
 		c = mix(c, vec3(0.03, 0.022, 0.02), smoothstep(0.92, 0.99, r));
+		if (bp.z > 0.5) c = mix(c, vec3(0.50, 0.45, 0.38) * (0.75 + 0.35 * ray), smoothstep(0.96, 1.10, r)); // the white, in those that show it
 		c *= mix(1.0, 0.30, smoothstep(0.12, 0.52, UV.y)); // the shadow of the lid
 		c += (1.0 - smoothstep(0.06, 0.12, length(UV - vec2(0.20, 0.24)))) * 0.95;
 		EMISSION = lin(tone_in.rgb) * fury * 1.6 * (1.0 - smoothstep(0.70, 0.85, r)) * smoothstep(0.28, 0.36, r);

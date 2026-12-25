@@ -34,6 +34,7 @@ void fragment() {
 	vec2 flow = tone_in.rg * 2.0 - 1.0;
 	float churn = tone_in.b;
 	vec3 lie = facing_of(wnrm);
+	if (churn > 0.4 && dot(lie, (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz) < 0.0) discard; // from below a brink, only the fall itself shows
 	float drop = smoothstep(0.12, 0.55, 1.0 - lie.y);
 	float speed = 1.1 + 2.6 * churn;
 
@@ -59,7 +60,7 @@ void fragment() {
 	body = mix(body, body * vec3(0.75, 0.95, 1.35) + vec3(0.02, 0.05, 0.10), cold);
 	float murk = 1.0 - exp(-thick2 * 0.42);
 
-	float fres = min(0.03 + 0.97 * pow(1.0 - clamp(dot(n, view), 0.0, 1.0), 5.0), 0.72) * (1.0 - drop);
+	float fres = min(0.03 + 0.97 * pow(1.0 - clamp(dot(n, view), 0.0, 1.0), 5.0), 0.72) * (1.0 - drop) * (1.0 - 0.8 * smoothstep(0.3, 0.9, churn)); // broken water mirrors little
 	vec3 r = reflect(-view, n);
 	vec3 sky = mix(horizon, zenith, 1.0 - pow(1.0 - clamp(r.y, 0.0, 1.0), 3.0));
 	if (rays_on > 0.5) {
@@ -74,6 +75,7 @@ void fragment() {
 	float side_x = texture(paint, vec2(wpos.x / 8.0, wpos.y / 40.0 + TIME * 0.34)).r * 0.6 + texture(paint, vec2(wpos.x / 2.0, wpos.y / 18.0 + TIME * 0.62)).r * 0.4;
 	float side_z = texture(paint, vec2(wpos.z / 8.0, wpos.y / 40.0 + TIME * 0.34)).r * 0.6 + texture(paint, vec2(wpos.z / 2.0, wpos.y / 18.0 + TIME * 0.62)).r * 0.4;
 	float cords = mix(side_x, side_z, smoothstep(0.35, 0.65, abs(lie.x) / (abs(lie.x) + abs(lie.z) + 0.001)));
+	// the steep part is only what clings to the rock: the water itself is in the air before it (fall.gdshader)
 	float white = mix(max(shore, torn), smoothstep(0.32, 0.60, cords) * 0.85 + 0.10, drop);
 	vec3 foam = mix(vec3(0.58, 0.78, 0.84), vec3(0.95, 0.98, 0.98), smoothstep(0.38, 0.60, mix(lace, cords, drop)));
 	// a shelf of ice grows from the banks in cold country

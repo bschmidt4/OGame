@@ -14,7 +14,7 @@ opt = lambda k: sys.argv[sys.argv.index(k) + 1] if k in sys.argv else None
 
 # shot, beats, first frame of it used; None is black
 CUT = [("wake", 4, 0), ("loom", 3, 0), (None, 1, 0),
-    ("dawn", 8, 0), ("fall", 4, 0), ("climb", 4, 0), ("glide", 6, 0), ("blossom", 3, 0), ("snow", 2, 6), ("desert", 3, 0), ("gloam", 3, 0), ("ash", 3, 0),
+    ("dawn", 8, 0), ("fall", 4, 0), ("climb", 6, 0), ("blossom", 7, 0), ("snow", 2, 6), ("desert", 3, 0), ("gloam", 3, 0), ("ash", 3, 0),
     ("home", 5, 0), ("herd", 2, 8), ("wolf", 3, 0), ("nave", 2, 8), ("storm", 2, 14), ("keg", 2, 6), ("gate", 4, 0),
     ("howl", 4, 0), ("pounce", 4, 0), ("leap", 4, 0), ("roll", 8, 0), ("breath", 3, 0), ("quake", 3, 0), ("nova", 4, 0), ("crit", 4, 0), (None, 2, 0),
     ("fell", 5, 0), ("title", 10, 0)]
@@ -100,7 +100,7 @@ def sound():
         if shot and os.path.exists(j):
             for f, k, db, pitch in json.load(open(j)):
                 if first - 2 <= f < first + beats * BEAT and os.path.exists(f"{sounds}/snd_{k}.wav"): add(k, max(0, at + f - first), db - 5.0, pitch)
-        air = {"dawn": ("wind", -19), "glide": ("wind", -8), "climb": ("wind", -13), "snow": ("wind", -9), "desert": ("wind", -14), "fall": ("brook", -9), "fen": ("brook", -20), "storm": ("drops", -7), "title": ("wind", -17), "gate": ("wind", -15)}.get(shot)
+        air = {"dawn": ("wind", -19), "climb": ("wind", -13), "snow": ("wind", -9), "desert": ("wind", -14), "fall": ("brook", -9), "fen": ("brook", -20), "storm": ("drops", -7), "title": ("wind", -17), "gate": ("wind", -15)}.get(shot)
         if air: add(air[0], at, air[1], .8 if air[0] == "brook" else 1.0, 0, beats * BEAT / FPS)
         if shot in ("dawn", "blossom", "snow", "desert", "gloam", "ash", "nave"):  # feet
             step = 6.6 if shot != "desert" else 5.4

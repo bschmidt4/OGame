@@ -28,7 +28,7 @@ Port 7701 is for the servers only and listens on localhost.
 | | |
 |---|---|
 | WASD, mouse | move, look |
-| Shift / Space | sprint / jump. With a paraglider, Space in the air opens it |
+| Shift / Space | sprint / jump |
 | walk into a wall | climb it: Space leaps, C lets go |
 | C or Ctrl | roll: nothing can hurt you for most of it |
 | Left mouse | strike, chop, mine; hold to keep going |
@@ -74,12 +74,12 @@ Port 7701 is for the servers only and listens on localhost.
 - **Poison**: a mirejaw's bite keeps hurting and stops wounds mending. A tonic of bitterroot, which
   grows where mirejaws live, cures it and keeps it off for four minutes.
 - **Creatures**: deer, boar and wolves roam the land; mirejaws lie in fen pools with only their eyes
-  showing; Grubkin hold the camps and stone sentinels the
-  vaults. Every blow is announced by a pose, a sound and lit eyes, and is aimed when it starts, so
+  showing; skeletons haunt the burial grounds of old ruins
+  and sit at the fires of giants and cyclopes; the dead soldiers of a forgotten legion still guard the vaults. Every blow is announced by a pose, a sound and lit eyes, and is aimed when it starts, so
   step aside or back. A solid hit breaks a wind-up, though not twice in a row.
 - **Clothes** go on five parts of the body: flax by hand, hide and iron at a workbench. Each adds
   warmth, and armour that takes up to half off a blow. Everyone sees what you wear.
-- **Death** leaves everything you had where you fell, clothes and paraglider included. Go back for
+- **Death** leaves everything you had where you fell, clothes included. Go back for
   the pack before someone else finds it.
 - **Bases**: snap-together pieces that need support, doors only your alliance can open, storage, beds
   and claim totems. Wood can be strengthened with stone (3x) and then iron (8x), and mended once
@@ -290,7 +290,7 @@ works on a slow machine too. `tools/trailer.py` cuts them to a score that `tools
 and puts back the sounds the game played (needs Python with numpy and pillow, and ffmpeg):
 
 ```bash
-godot --path . --audio-driver Dummy --fixed-fps 24 --resolution 1280x720 -s tests/trailer.gd -- --out /tmp/film --quality 1 --msaa 1 --shots wake,loom,dawn,fall,climb,glide,blossom,snow,desert,gloam,ash,home,herd,wolf,nave,storm,keg,gate,howl,pounce,leap,roll,breath,quake,nova,crit,fell,title
+godot --path . --audio-driver Dummy --fixed-fps 24 --resolution 1280x720 -s tests/trailer.gd -- --out /tmp/film --quality 1 --msaa 1 --shots wake,loom,dawn,fall,climb,blossom,snow,desert,gloam,ash,home,herd,wolf,nave,storm,keg,gate,howl,pounce,leap,roll,breath,quake,nova,crit,fell,title
 ```
 
 ```bash

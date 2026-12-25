@@ -5,8 +5,8 @@ extends Node3D
 const MATS := {
 	"stone": Color(0.56, 0.55, 0.49), "dark": Color(0.38, 0.38, 0.38), "gold": Color(0.80, 0.64, 0.36),
 	"wood": Color(0.55, 0.40, 0.27), "cloth": Color(0.72, 0.36, 0.28), "glow": Color(0.36, 0.86, 1.0), "ember": Color(1.0, 0.52, 0.16),
-	"ashlar": Color(0.47, 0.47, 0.42), "slate": Color(0.25, 0.27, 0.32), "bronze": Color(0.44, 0.30, 0.19), "metal": Color(0.22, 0.42, 0.50),
-	"hide": Color(0.70, 0.58, 0.42), "rock": Color.WHITE, "bone": Color(0.80, 0.755, 0.64), "ice": Color(0.55, 0.80, 0.95),
+	"ashlar": Color(0.47, 0.47, 0.42), "slate": Color(0.37, 0.37, 0.385), "bronze": Color(0.44, 0.30, 0.19), "metal": Color(0.22, 0.42, 0.50),
+	"hide": Color(0.70, 0.58, 0.42), "rock": Color.WHITE, "bone": Color(0.80, 0.755, 0.64), "ice": Color(0.55, 0.80, 0.95), "grave": Color(0.50, 0.50, 0.46),
 }
 const ORANGE := Color(1.0, 0.58, 0.20)
 
@@ -28,7 +28,7 @@ func setup(r: Vector2i, l: Dictionary) -> void:
 	def = LandmarkGen.build(l)
 	state = LandmarkGen.init_state(def)
 	var st := {}  # material -> SurfaceTool
-	for k: String in ["solid", "bright", "timber", "rock", "ivy", "bone", "ice"]:
+	for k: String in ["solid", "bright", "timber", "rock", "ivy", "bone", "ice", "paved", "slates", "hides", "bronze", "graves", "posts"]:
 		st[k] = Meshes.begin()
 	var used := {}
 	var rng := RandomNumberGenerator.new()
@@ -59,7 +59,12 @@ func setup(r: Vector2i, l: Dictionary) -> void:
 			c = Color(l.turf, l.rock)
 		elif b.mat in ["bone", "ice"]:
 			into = b.mat
-		if into in ["solid", "timber", "bone"]:
+		elif lm.type != "court":  # what each is made of
+			into = {"dark": "paved", "slate": "slates", "bronze": "bronze", "metal": "bronze", "gold": "bronze", "grave": "graves"}.get(b.mat, into)
+		if b.mat in ["hide", "cloth"]: into = "hides"
+		elif into == "timber" and b.s.y > maxf(b.s.x, b.s.z): into = "posts"
+		if into in ["hides", "posts", "timber"]: c = Color(0.56, 0.55, 0.53).lerp(c, 0.10 if b.mat != "cloth" else 0.8)  # the sheets are brown already
+		if into not in ["bright", "rock", "ice", "ivy"]:
 			c = c * (0.93 + 0.14 * fposmod(i * 0.618, 1.0))
 		used[into] = true
 		var cs := CollisionShape3D.new()
@@ -88,7 +93,7 @@ func setup(r: Vector2i, l: Dictionary) -> void:
 			vines += 1
 			_ivy(st.ivy, rng, t, b.s)
 			used["ivy"] = true
-	var mats := {"solid": Meshes.masonry() if lm.type != "court" else Meshes.toon("paving", {"moss": 0.75, "moss_at": 0.70, "weather": 0.85, "course": Vector2(1.5, 0.8), "paint_amount": 0.34, "paint_scale": 0.16, "local_space": true, "rim": 0.2}), "bright": Meshes.glowing(), "timber": Meshes.timber(), "rock": Foliage.ground(0.6), "bone": Meshes.toon("bone", {"paint_amount": 0.55, "paint_scale": 0.35, "paint_stretch": Vector3(1.0, 0.35, 1.0), "moss": 0.45, "local_space": true, "rim": 0.35}), "ice": Meshes.toon("ice", {"paint_amount": 0.35, "paint_scale": 0.4, "local_space": true, "glow": 0.18, "rim": 0.8}), "ivy": Foliage.leaves("ivy", 0.0)}
+	var mats := {"solid": _built("walls", Mason.STONE, 2.8, 0.42) if lm.type != "court" else Meshes.toon("paving", {"moss": 0.75, "moss_at": 0.70, "weather": 0.85, "course": Vector2(1.5, 0.8), "paint_amount": 0.34, "paint_scale": 0.16, "local_space": true, "rim": 0.2}), "bright": Meshes.glowing(), "timber": _built("poles", Mason.BEAM, 1.4, 0.15), "posts": _built("posts", Mason.BEAM, 1.4, 0.15, true), "graves": _built("carvings", Mason.ROUGH, 1.5, 0.45), "hides": _built("hides", Mason.HIDE, 1.6, 0.0), "paved": _built("floors", Mason.PAVING, 2.6, 0.40), "slates": _built("roofs", Mason.SLATES, 3.0, 0.45), "bronze": _built("bronzes", Mason.IRON, 1.6, 0.2), "rock": Foliage.ground(0.6), "bone": Meshes.toon("bone", {"paint_amount": 0.55, "paint_scale": 0.35, "paint_stretch": Vector3(1.0, 0.35, 1.0), "moss": 0.45, "local_space": true, "rim": 0.35}), "ice": Meshes.toon("ice", {"paint_amount": 0.35, "paint_scale": 0.4, "local_space": true, "glow": 0.18, "rim": 0.8}), "ivy": Foliage.leaves("ivy", 0.0)}
 	for k: String in used:
 		var mi := MeshInstance3D.new()
 		mi.mesh = Meshes.finish(st[k], mats[k])
@@ -138,9 +143,24 @@ func setup(r: Vector2i, l: Dictionary) -> void:
 			add_child(_glow_box(p + Vector3(0, 0.6, 0), Vector3(0.5, 0.35, 0.5), ORANGE, PI / 4))
 	if def.has("mist"):
 		_mist(def.mist)
+	if def.has("dead"): _remains(rng, def.dead)
 	if lm.type == "camp":
 		add_child(fire(Vector3(0, 0.7, 0), 0.8))
 	refresh(false)
+
+## A sheet of real stone, timber or slate over plain shapes. The colours of MATS are near half grey once lifted, as the sheets want.
+static func _built(name: String, layer: int, scale_: float, moss: float, on_end := false) -> ShaderMaterial:
+	return Mason.surface(name, {"layer": layer, "scale": scale_, "moss": moss, "course": Vector2(0.95, 0.46) if layer == Mason.STONE else Vector2.ZERO, "weather": 0.7, "tint": Color(1.75, 1.75, 1.75), "on_end": on_end, "rusty": 0.1, "depth": 1.25})
+
+## Those who never left: bones lying about old ruins, in the graves' grass and round a giant's fire.
+func _remains(rng: RandomNumberGenerator, spots: Array) -> void:
+	for p: Vector3 in spots:
+		var m := MeshInstance3D.new()
+		m.mesh = Meshes.bones(rng.randi() % 3)
+		m.position = p
+		m.rotation.y = rng.randf() * TAU
+		m.visibility_range_end = 70.0
+		add_child(m)
 
 var veil: MeshInstance3D
 
@@ -338,7 +358,7 @@ func _element(e: Dictionary) -> Dictionary:
 
 func _mesh(list: Array) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
-	m.mesh = Meshes.boxes(list, Meshes.carved())
+	m.mesh = Meshes.boxes(list, _built("altars", Mason.ROUGH, 1.5, 0.15))
 	return m
 
 func _clue(c: Dictionary) -> void:

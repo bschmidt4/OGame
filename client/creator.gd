@@ -7,7 +7,7 @@ signal done(look: PackedByteArray)
 const PAGES := {"Body": ["build", "tall", "frame", "skin"], "Face": ["eyes", "jaw", "cheeks", "nose", "chin", "ears"], "Hair": ["hair", "hair_colour", "beard"], "Marks": ["marks", "dye"]}
 const TITLES := {"build": "Build", "tall": "Height", "frame": "Frame", "skin": "Skin", "hair": "Style", "hair_colour": "Colour", "eyes": "Eyes", "beard": "Beard", "jaw": "Jaw", "nose": "Nose", "cheeks": "Cheeks", "chin": "Chin", "ears": "Ears", "marks": "Marks", "dye": "Your colour"}
 const ENDS := {"tall": ["shorter", "taller"], "frame": ["slighter", "sturdier"], "jaw": ["narrow", "broad"], "nose": ["small", "large"], "cheeks": ["hollow", "full"], "chin": ["short", "long"], "ears": ["round", "pointed"]}
-const NOTES := {"dye": "Worn on your paraglider, your cloak and any face paint."}
+const NOTES := {"dye": "Worn on your cloak and any face paint."}
 
 var look: PackedByteArray
 var stage := Stage.new()

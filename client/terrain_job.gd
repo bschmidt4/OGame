@@ -41,7 +41,7 @@ static func tile(w: WorldGen, x0: float, z0: float, size: int) -> Dictionary:
 	for j in N - 1:
 		for i in N - 1:
 			var a := j * N + i
-			if (i + j) & 1:
+			if absf(v[a + 1].y - v[a + N].y) < absf(v[a].y - v[a + N + 1].y):  # fold along the crest, or it turns to teeth
 				idx.append_array([a, a + 1, a + N, a + 1, a + N + 1, a + N])
 			else:
 				idx.append_array([a, a + 1, a + N + 1, a, a + N + 1, a + N])
@@ -130,6 +130,8 @@ static func _water(wet: Array, cl: PackedVector2Array, step: float, segs: Packed
 			var k := (j + 1) * (N + 2) + i + 1
 			if minf(minf(e[k], e[k + 1]), minf(e[k + N + 2], e[k + N + 3])) > edge:
 				continue
+			if segs and wet[4][k] > 0.45 and maxf(maxf(lv[k], lv[k + 1]), maxf(lv[k + N + 2], lv[k + N + 3])) - minf(minf(lv[k], lv[k + 1]), minf(lv[k + N + 2], lv[k + N + 3])) > step * 0.6:
+				continue  # a fall: bare rock, and _sheets in front of it
 			var q := [0, 0, 0, 0]
 			for c in 4:
 				var ci := i + (c & 1)
@@ -139,7 +141,7 @@ static func _water(wet: Array, cl: PackedVector2Array, step: float, segs: Packed
 					var kk := (cj + 1) * (N + 2) + ci + 1
 					at[o] = v.size()
 					v.append(Vector3(ci * step, lv[kk], cj * step))
-					nm.append(Vector3(lv[kk - 1] - lv[kk + 1], 2.0 * step, lv[kk - N - 2] - lv[kk + N + 2]).normalized())
+					nm.append(Vector3(lv[kk - 1] - lv[kk + 1], 2.0 * step + (8.0 * step * wet[4][kk] if segs else 0.0), lv[kk - N - 2] - lv[kk + N + 2]).normalized())
 					col.append(Color(wet[2][kk] * 0.5 + 0.5, wet[3][kk] * 0.5 + 0.5, wet[4][kk], WorldGen.snowiness(_lerp_grid(cl, ci / float(N - 1), cj / float(N - 1)), lv[kk])))
 				q[c] = at[o]
 			idx.append_array([q[0], q[1], q[2], q[1], q[3], q[2]])
@@ -148,8 +150,65 @@ static func _water(wet: Array, cl: PackedVector2Array, step: float, segs: Packed
 	var falls := []
 	for k in range(0, segs.size(), Rivers.S):
 		if segs[k + 8] >= 1.0 and segs[k + 9] >= 1.0 and segs[k + 2] >= x0 and segs[k + 2] < x0 + size and segs[k + 3] >= z0 and segs[k + 3] < z0 + size:
-			falls.append([Vector3(segs[k + 2] - x0, segs[k + 5], segs[k + 3] - z0), segs[k + 7], segs[k + 4] - segs[k + 5]])
+			falls.append([Vector3(segs[k + 2] - x0, segs[k + 5], segs[k + 3] - z0), segs[k + 7], segs[k + 4] - segs[k + 5], _sheets(segs, k, x0, z0)])
 	return {"water": [v, nm, col, idx], "falls": falls}
+
+## The water of the fall that is segment k: three torn sheets one over another. Each leaves the brink in the arc
+## that thrown water takes, until it meets the rock and runs down over that.
+static func _sheets(segs: PackedFloat64Array, k: int, x0: float, z0: float) -> Array:
+	const SIDE := 48
+	const DOWN := 26
+	var brink := Vector2(segs[k], segs[k + 1])
+	var along := (Vector2(segs[k + 2], segs[k + 3]) - brink).normalized()
+	var across := Vector2(-along.y, along.x)
+	var from := brink + along * 6.0 - Vector2.ONE * SIDE * 0.5
+	var g := Rivers.grid(segs, from.x, from.y, 1.0, SIDE + 1)
+	var look := func(a: PackedFloat32Array, p: Vector2) -> float:
+		var q := (p - from).clampf(0.0, SIDE - 0.001)
+		var o := int(q.y) * (SIDE + 1) + int(q.x)
+		return lerpf(lerpf(a[o], a[o + 1], q.x - int(q.x)), lerpf(a[o + SIDE + 1], a[o + SIDE + 2], q.x - int(q.x)), q.y - int(q.y))
+	var foot: float = segs[k + 5]
+	var reach := 3.0  # where the middle of it is down
+	while reach < 16.0 and look.call(g[1], brink + along * reach) > foot + 0.25: reach += 0.5
+	var half: float = maxf(segs[k + 6], segs[k + 7]) * 1.1
+	var wide := clampi(int(half * 3.0), 12, 60)
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
+	var col := PackedColorArray()
+	var idx := PackedInt32Array()
+	for sheet in 3:
+		var o := v.size()
+		for i in wide + 1:
+			var u := i / float(wide) * 2.0 - 1.0
+			var ragged := sin(u * 9.0 + sheet * 2.0 + brink.x) * 0.5 + sin(u * 23.0 + sheet * 5.0) * 0.3
+			var fast := 0.75 / (1.0 + sheet * 0.35 + ragged * 0.4)
+			var run := 0.0
+			var top := 0.0
+			var was := Vector2.ZERO
+			for j in DOWN + 1:
+				var t := j / float(DOWN)
+				var s := lerpf(-2.5, reach + 0.6, t)
+				var p := brink + along * s + across * u * half
+				var rock: float = look.call(g[1], p) - 0.75 + 0.30 * sheet + 0.25 * ragged
+				if j == 0: top = rock + 0.55
+				var y := maxf(rock, minf(top, top - fast * maxf(s, 0.0) * maxf(s, 0.0))) if t < 0.97 else foot - 0.4
+				if j > 0: run += Vector2(s - was.x, y - was.y).length() / (1.0 + 1.6 * sqrt(maxf(top - y, 0.0)))
+				var steep := clampf((was.y - y) / maxf(s - was.x, 0.01), 0.0, 4.0) if j > 0 else 0.0
+				was = Vector2(s, y)
+				v.append(Vector3(p.x - x0, y, p.y - z0))
+				n.append((Vector3(along.x, 0, along.y) * steep + Vector3(across.x, 0, across.y) * ragged * 0.6 + Vector3.UP).normalized())
+				uv.append(Vector2(u * half, run))
+				uv2.append(Vector2(u, clampf((top - y) / maxf(top - foot, 0.5), 0.0, 1.0)))
+				col.append(Color(sheet * 0.5, smoothstep(0.6, -0.8, look.call(g[0], p)), smoothstep(0.0, 0.12, t) * smoothstep(1.0, 0.94, t)))
+				if i < wide and j < DOWN:
+					var a := o + i * (DOWN + 1) + j
+					idx.append_array([a, a + 1, a + DOWN + 1, a + 1, a + DOWN + 2, a + DOWN + 1])
+	var out := []
+	out.resize(Mesh.ARRAY_MAX)
+	out[Mesh.ARRAY_VERTEX] = v; out[Mesh.ARRAY_NORMAL] = n; out[Mesh.ARRAY_TEX_UV] = uv; out[Mesh.ARRAY_TEX_UV2] = uv2; out[Mesh.ARRAY_COLOR] = col; out[Mesh.ARRAY_INDEX] = idx
+	return out
 
 ## Worn, sandy patches: 0..1 over a grid.
 static func _dirt(w: WorldGen, x0: float, z0: float, step: float, n: int) -> PackedFloat32Array:
@@ -257,7 +316,7 @@ static func _on(g: PackedFloat32Array, gx: float, gz: float) -> float:
 	var fx := gx - i
 	var fz := gz - j
 	var o := j * G + i
-	if (i + j) & 1:
+	if absf(g[o + 1] - g[o + G]) < absf(g[o] - g[o + G + 1]):
 		return g[o] + (g[o + 1] - g[o]) * fx + (g[o + G] - g[o]) * fz if fx + fz < 1.0 else g[o + G + 1] + (g[o + G] - g[o + G + 1]) * (1.0 - fx) + (g[o + 1] - g[o + G + 1]) * (1.0 - fz)
 	return g[o] + (g[o + 1] - g[o]) * fx + (g[o + G + 1] - g[o + 1]) * fz if fx > fz else g[o] + (g[o + G + 1] - g[o + G]) * fx + (g[o + G] - g[o]) * fz
 

@@ -1,6 +1,7 @@
 extends SceneTree
 ## Postcards of the world without a server: quick to run while working on how it looks.
 ## godot --path . -s tests/look.gd -- --out DIR --scenes meadow,desert,ash,gloam,snow,autumn,forest,abbey,rampart,mural --time 0.4
+## What players build: base, and door0 door1 door2, room0 room1 room2 for wood, stone and iron from close by and inside.
 
 var w := WorldGen.new()
 var view := WorldView.new()
@@ -121,7 +122,7 @@ func _bout(n: String, out: String) -> void:
 	for c: Node in root.get_children():
 		if c is BossFx: c.free()
 
-## [x, z, yaw, pitch, distance, camera height above the figure]
+## [x, z, yaw, pitch, distance, height of the floor if it is not the ground]
 func _land(n: String) -> Array:
 	if n == "meadow": return [256.0, 256.0, 0.85, -0.10, 6.0]
 	if n == "brink": return _brink()
@@ -133,7 +134,7 @@ func _land(n: String) -> Array:
 			var z: float = v[1] - sin(v[2]) * s
 			if w.height(x, z) > w.height(v[0], v[1]) + 14.0: return [x, z, v[2] + 0.5, -0.24, 7.0]
 		return [v[0], v[1], v[2] + PI, -0.12, 6.0]
-	if n in ["base", "door"]: return _base(n == "door")
+	if n == "base" or n.left(4) in ["door", "room"]: return _base(n)
 	if n in ["fall", "stream", "lake", "mouth"]: return _river(n)
 	if n in ["ash", "shore"]: return _bank(n == "ash")
 	var best := []
@@ -166,8 +167,14 @@ func _land(n: String) -> Array:
 				best = [x, z, yaw, -0.10 if n != "steps" else -0.22, 6.0 if n != "steps" else 9.0]
 	return best
 
-## Three small houses, one of each material, with a keg against the last.
-func _base(close: bool) -> Array:
+func _clear(r: Rect2) -> bool:
+	for z in range(floori(r.position.y / 64), floori(r.end.y / 64) + 1):
+		for x in range(floori(r.position.x / 64), floori(r.end.x / 64) + 1):
+			if w.nodes(x, z).any(func(e: Dictionary) -> bool: return r.has_point(Vector2(e.x, e.z))): return false
+	return true
+
+## Three small furnished houses, one of each material, with a keg against the last.
+func _base(n: String) -> Array:
 	var gx := 0
 	var gz := 0
 	var flat := 1e9
@@ -179,7 +186,7 @@ func _base(close: bool) -> Array:
 				var h := w.height((i + k.x) * 4.0, (j + k.y) * 4.0)
 				lo = minf(lo, h); hi = maxf(hi, h)
 			var off := w.landmarks(Vector2i.ZERO).any(func(l: Dictionary) -> bool: return Vector2(i * 4.0 + 16 - l.x, j * 4.0 - l.z).length() < l.r + 24)
-			if hi - lo < flat and lo > 2.0 and not off:
+			if hi - lo < flat and lo > 2.0 and not off and _clear(Rect2(i * 4.0 - 4.0, j * 4.0 - 4.0, 44.0, 20.0)):
 				flat = hi - lo; gx = i; gz = j
 	var y := ceili(w.height(gx * 4.0 + 16, gz * 4.0 + 4) * 2.0) + 2
 	var put := func(t: String, x: int, z: int, e: int, up: int, mat: int, more := {}) -> void:
@@ -199,7 +206,13 @@ func _base(close: bool) -> Array:
 		put.call("wall", x + 2, 0, 1, 0, m)
 		put.call("foundation", x, 1, 0, 0, m)
 	view._struct_set(Vector2i.ZERO, "d:1", {"t": "keg", "x": gx * 4.0 + 27.2, "h": y * 0.5, "z": gz * 4.0 + 4.6, "yaw": 0.0})
-	if close: return [gx * 4.0 + 26.0, gz * 4.0 + 10.5, 0.0, -0.06, 2.6]
+	for m in 3:
+		for i in 4:
+			var what: Array = [["bed", 0.85, 1.45, 0.0], ["chest", 2.2, 0.60, 0.0], ["furnace", 4.0, 0.95, 0.0], ["workbench", 6.0, 0.65, 0.0]][i]
+			view._struct_set(Vector2i.ZERO, "d:%d" % (2 + m * 4 + i), {"t": what[0], "x": (gx + m * 3) * 4.0 + what[1], "h": y * 0.5, "z": gz * 4.0 + what[2], "yaw": what[3]})
+	var x := (gx + int(n.right(1)) * 3) * 4.0
+	if n.left(4) == "door": return [x + 2.6, gz * 4.0 + 6.4, 0.35, -0.04, 3.4, y * 0.5]
+	if n.left(4) == "room": return [x + 4.4, gz * 4.0 + 2.7, 1.25, -0.02, 2.9, y * 0.5]
 	return [gx * 4.0 + 16.0, gz * 4.0 + 17.0, 0.12, -0.10, 6.0]
 
 ## The foot of a high wall.
@@ -321,12 +334,12 @@ func _shoot(n: String, p: Array, out: String, stage := Callable()) -> void:
 	for i in 9000:
 		view.update(p[0], p[1], 0.3)
 		# work is planned in batches, so one quiet moment does not mean everything is here
-		calm = calm + 1 if view.jobs.is_empty() and view.grass_jobs.is_empty() and view.done.is_empty() else 0
+		calm = calm + 1 if view.jobs.is_empty() and view.grass_jobs.is_empty() and view.done.is_empty() and Pieces.orders.is_empty() else 0
 		if calm > 5: break
 		OS.delay_msec(2)
 		await process_frame
 	RenderingServer.render_loop_enabled = true
-	var y := maxf(w.height(p[0], p[1]), -0.5)
+	var y: float = maxf(w.height(p[0], p[1]), -0.5) if p.size() < 6 else p[5]
 	var c := w.climate(p[0], p[1])
 	if n == "nave": y += 0.3
 	who.position = view.to_scene(p[0], y, p[1])

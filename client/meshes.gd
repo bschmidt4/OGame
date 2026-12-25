@@ -230,41 +230,31 @@ static func node_mesh(kind: String) -> ArrayMesh:
 
 const WOOD := Color(0.62, 0.44, 0.28)
 const WOOD2 := Color(0.52, 0.36, 0.23)
-const STONE := Color(0.66, 0.64, 0.60)
-const STONE2 := Color(0.56, 0.55, 0.53)
 
-## Boxes of a player-built piece: [pos, size, color, yaw?, tilt?]. Also used as its collider.
-static func struct_boxes(t: String, mat := 0) -> Array:
-	var a := STONE if mat else WOOD
-	var b := STONE2 if mat else WOOD2
+## The solid boxes of a player-built piece: [pos, size, yaw?, tilt?]. Pieces makes what is seen of it.
+static func struct_boxes(t: String) -> Array:
 	match t:
-		"foundation": return [[Vector3(0, -0.1, 0), Vector3(4, 0.2, 4), a], [Vector3(0, -1.8, 0), Vector3(3.9, 3.2, 3.9), b]]
-		"floor": return [[Vector3(0, -0.08, 0), Vector3(4, 0.16, 4), a], [Vector3(-1, -0.2, 0), Vector3(0.18, 0.14, 4), b], [Vector3(1, -0.2, 0), Vector3(0.18, 0.14, 4), b]]
-		"wall": return [[Vector3(0, 1.5, 0), Vector3(4, 3, 0.18), a], [Vector3(-1.9, 1.5, 0), Vector3(0.22, 3, 0.3), b], [Vector3(1.9, 1.5, 0), Vector3(0.22, 3, 0.3), b], [Vector3(0, 2.88, 0), Vector3(4, 0.2, 0.3), b]]
-		"doorway": return [[Vector3(-1.35, 1.5, 0), Vector3(1.3, 3, 0.18), a], [Vector3(1.35, 1.5, 0), Vector3(1.3, 3, 0.18), a], [Vector3(0, 2.7, 0), Vector3(1.4, 0.6, 0.18), a], [Vector3(-0.7, 1.2, 0), Vector3(0.14, 2.4, 0.3), b], [Vector3(0.7, 1.2, 0), Vector3(0.14, 2.4, 0.3), b]]
-		"window": return [[Vector3(0, 0.5, 0), Vector3(4, 1, 0.18), a], [Vector3(0, 2.6, 0), Vector3(4, 0.8, 0.18), a], [Vector3(-1.4, 1.6, 0), Vector3(1.2, 1.2, 0.18), a], [Vector3(1.4, 1.6, 0), Vector3(1.2, 1.2, 0.18), a], [Vector3(0, 1.0, 0), Vector3(1.8, 0.12, 0.36), b]]
-		"stairs":
-			var out := []
-			for i in 8:
-				out.append([Vector3(0, 0.1875 + i * 0.375, -1.75 + i * 0.5), Vector3(2.4, 0.375, 0.52), a if i % 2 else b])
-			return out
-		"roof": return [[Vector3(0, 0.75, -1.0), Vector3(4.3, 0.16, 2.75), Color(0.50, 0.40, 0.26) if not mat else Color(0.38, 0.46, 0.55), 0.0, -0.62], [Vector3(0, 0.75, 1.0), Vector3(4.3, 0.16, 2.75), Color(0.55, 0.44, 0.28) if not mat else Color(0.42, 0.50, 0.58), 0.0, 0.62], [Vector3(0, 1.58, 0), Vector3(4.4, 0.2, 0.3), b]]
-		"door": return [[Vector3(0, 1.19, 0), Vector3(1.36, 2.36, 0.12), a]]
-		"keg": return [[Vector3(0, 0.42, 0), Vector3(0.6, 0.84, 0.6), WOOD]]
-		"campfire": return [[Vector3(0, 0.12, 0), Vector3(1.1, 0.18, 0.18), WOOD2, 0.4], [Vector3(0, 0.2, 0), Vector3(1.1, 0.18, 0.18), WOOD, 1.6], [Vector3(0.55, 0.1, 0), Vector3(0.3, 0.25, 0.3), STONE], [Vector3(-0.55, 0.1, 0), Vector3(0.3, 0.25, 0.3), STONE2], [Vector3(0, 0.1, 0.55), Vector3(0.3, 0.25, 0.3), STONE2], [Vector3(0, 0.1, -0.55), Vector3(0.3, 0.25, 0.3), STONE]]
-		"workbench": return [[Vector3(0, 0.95, 0), Vector3(2.0, 0.14, 0.95), WOOD], [Vector3(-0.85, 0.45, 0), Vector3(0.16, 0.9, 0.8), WOOD2], [Vector3(0.85, 0.45, 0), Vector3(0.16, 0.9, 0.8), WOOD2], [Vector3(0.4, 1.1, 0), Vector3(0.5, 0.14, 0.12), STONE, 0.5], [Vector3(0, 1.4, -0.42), Vector3(2.0, 0.9, 0.08), WOOD2]]
-		"furnace": return [[Vector3(0, 0.6, 0), Vector3(1.4, 1.2, 1.4), STONE2], [Vector3(0, 1.5, 0), Vector3(1.0, 0.7, 1.0), STONE], [Vector3(0, 2.1, 0), Vector3(0.5, 0.7, 0.5), STONE2]]
-		"chest": return [[Vector3(0, 0.3, 0), Vector3(1.1, 0.6, 0.7), WOOD], [Vector3(0, 0.68, 0), Vector3(1.16, 0.2, 0.76), WOOD2], [Vector3(0, 0.55, 0.37), Vector3(0.18, 0.24, 0.06), Color(0.9, 0.74, 0.35)]]
-		"bed": return [[Vector3(0, 0.1, 0), Vector3(1.0, 0.18, 2.0), Color(0.36, 0.52, 0.60)], [Vector3(0, 0.24, -0.75), Vector3(0.8, 0.16, 0.4), Color(0.92, 0.88, 0.78)]]
-		"totem": return [[Vector3(0, 1.3, 0), Vector3(0.5, 2.6, 0.5), WOOD2], [Vector3(0, 2.3, 0.1), Vector3(0.8, 0.7, 0.6), WOOD], [Vector3(0, 2.8, 0), Vector3(1.4, 0.2, 0.3), Color(0.85, 0.36, 0.28)], [Vector3(0, 0.15, 0), Vector3(1.1, 0.3, 1.1), STONE2]]
-		"pack": return [[Vector3(0, 0.3, 0), Vector3(0.6, 0.6, 0.45), Color(0.66, 0.46, 0.28)], [Vector3(0, 0.62, 0), Vector3(0.66, 0.16, 0.5), Color(0.80, 0.36, 0.28)]]
-	return [[Vector3(0, 0.5, 0), Vector3.ONE, WOOD]]
+		"foundation": return [[Vector3(0, -0.1, 0), Vector3(4, 0.2, 4)], [Vector3(0, -1.8, 0), Vector3(3.9, 3.2, 3.9)]]
+		"floor": return [[Vector3(0, -0.08, 0), Vector3(4, 0.16, 4)], [Vector3(-1, -0.2, 0), Vector3(0.18, 0.14, 4)], [Vector3(1, -0.2, 0), Vector3(0.18, 0.14, 4)]]
+		"wall": return [[Vector3(0, 1.5, 0), Vector3(4, 3, 0.18)], [Vector3(-1.9, 1.5, 0), Vector3(0.22, 3, 0.3)], [Vector3(1.9, 1.5, 0), Vector3(0.22, 3, 0.3)], [Vector3(0, 2.88, 0), Vector3(4, 0.2, 0.3)]]
+		"doorway": return [[Vector3(-1.35, 1.5, 0), Vector3(1.3, 3, 0.18)], [Vector3(1.35, 1.5, 0), Vector3(1.3, 3, 0.18)], [Vector3(0, 2.7, 0), Vector3(1.4, 0.6, 0.18)], [Vector3(-0.7, 1.2, 0), Vector3(0.14, 2.4, 0.3)], [Vector3(0.7, 1.2, 0), Vector3(0.14, 2.4, 0.3)]]
+		"window": return [[Vector3(0, 0.5, 0), Vector3(4, 1, 0.18)], [Vector3(0, 2.6, 0), Vector3(4, 0.8, 0.18)], [Vector3(-1.4, 1.6, 0), Vector3(1.2, 1.2, 0.18)], [Vector3(1.4, 1.6, 0), Vector3(1.2, 1.2, 0.18)], [Vector3(0, 1.0, 0), Vector3(1.8, 0.12, 0.36)]]
+		"roof": return [[Vector3(0, 0.75, -1.0), Vector3(4.3, 0.16, 2.75), 0.0, -0.62], [Vector3(0, 0.75, 1.0), Vector3(4.3, 0.16, 2.75), 0.0, 0.62], [Vector3(0, 1.58, 0), Vector3(4.4, 0.2, 0.3)]]
+		"door": return [[Vector3(0, 1.19, 0), Vector3(1.36, 2.36, 0.12)]]
+		"keg": return [[Vector3(0, 0.42, 0), Vector3(0.6, 0.84, 0.6)]]
+		"workbench": return [[Vector3(0, 0.95, 0), Vector3(2.0, 0.14, 0.95)], [Vector3(-0.85, 0.45, 0), Vector3(0.16, 0.9, 0.8)], [Vector3(0.85, 0.45, 0), Vector3(0.16, 0.9, 0.8)], [Vector3(0.4, 1.1, 0), Vector3(0.5, 0.14, 0.12), 0.5], [Vector3(0, 1.4, -0.42), Vector3(2.0, 0.9, 0.08)]]
+		"furnace": return [[Vector3(0, 0.6, 0), Vector3(1.4, 1.2, 1.4)], [Vector3(0, 1.5, 0), Vector3(1.0, 0.7, 1.0)], [Vector3(0, 2.1, 0), Vector3(0.5, 0.7, 0.5)]]
+		"chest": return [[Vector3(0, 0.3, 0), Vector3(1.1, 0.6, 0.7)], [Vector3(0, 0.68, 0), Vector3(1.16, 0.2, 0.76)], [Vector3(0, 0.55, 0.37), Vector3(0.18, 0.24, 0.06)]]
+		"totem": return [[Vector3(0, 1.3, 0), Vector3(0.5, 2.6, 0.5)], [Vector3(0, 2.3, 0.1), Vector3(0.8, 0.7, 0.6)], [Vector3(0, 2.8, 0), Vector3(1.4, 0.2, 0.3)], [Vector3(0, 0.15, 0), Vector3(1.1, 0.3, 1.1)]]
+	return []  # stairs are a ramp; nobody trips over a fire, a bed or a pack
 
-static func struct_mesh(t: String, mat := 0, look := 0) -> ArrayMesh:
-	var k := "%s/%d/%d" % [t, mat, look]
-	if not _cache.has(k):
-		_cache[k] = Pieces.mesh(t, mat, look) if Pieces.has(t) else boxes(struct_boxes(t, mat), masonry() if mat or t == "furnace" else timber())
+static func struct_mesh(t: String, mat := 0, look := 0, fits := 0) -> ArrayMesh:
+	var k := struct_key(t, mat, look, fits)
+	if not _cache.has(k): _cache[k] = Pieces.mesh(t, mat, look, fits)
 	return _cache[k]
+
+static func struct_key(t: String, mat: int, look: int, fits: int) -> String:
+	return "%s/%d/%d/%d" % [t, mat, look, fits]
 
 ## A worn wooden handle with a leather grip.
 static func _haft(st: SurfaceTool, top: float) -> void:

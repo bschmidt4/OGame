@@ -24,6 +24,9 @@ var grass_density := 1.0
 var node_at := {}    # node key -> {tile, kind, index, t}
 var sites := {}      # Vector3i(rx, rz, q) -> Site
 var structs := {}    # "rx,rz/id" -> node
+var built := {}      # region -> {id -> piece}
+var posts := {}      # "rx,rz/x,z,y" -> what stands at a corner of the grid: [node, what Pieces.corner said]
+var unsettled := {}  # [region, x, z, y] of pieces that came or went: their neighbours may have to fit differently
 var content := Node3D.new()
 var water := MeshInstance3D.new()
 var planned := [INF, INF]  # where landmarks were last checked
@@ -103,7 +106,7 @@ func set_rays(r: Rays) -> void:
 	for k: Vector3i in tiles:
 		if rays: _ray_tile(k)
 		else: _ray_cast(k)
-	for s: Node3D in sites.values() + structs.values():
+	for s: Node3D in sites.values() + structs.values() + posts.values().map(func(p: Array) -> Node3D: return p[0]):
 		if rays: _ray_in(s)
 		else: _ray_out(s)
 
@@ -528,11 +531,14 @@ func _region_opened(r: Vector2i) -> void:
 
 func _region_closed(r: Vector2i) -> void:
 	var pre := "%d,%d/" % [r.x, r.y]
+	built.erase(r)
 	for k: String in structs.keys():
 		if k.begins_with(pre):
 			_ray_out(structs[k])
 			structs[k].queue_free()
 			structs.erase(k)
+	for k: String in posts.keys():
+		if k.begins_with(pre): _post_gone(k)
 
 func _struct_gone(r: Vector2i, id: String) -> void:
 	var k := "%d,%d/%s" % [r.x, r.y, id]
@@ -540,6 +546,66 @@ func _struct_gone(r: Vector2i, id: String) -> void:
 		_ray_out(structs[k])
 		structs[k].queue_free()
 		structs.erase(k)
+		var s: Dictionary = built[r][id]
+		built[r].erase(id)
+		_unsettle(r, s)
+
+func _post_gone(k: String) -> void:
+	_ray_out(posts[k][0])
+	posts[k][0].queue_free()
+	posts.erase(k)
+
+func _unsettle(r: Vector2i, s: Dictionary) -> void:
+	if not s.has("gx"): return
+	if unsettled.is_empty(): _settle.call_deferred()
+	unsettled[[r, s.gx, s.gz, s.y]] = true
+
+## Once everything that arrived together is there: each piece near a change gets the mesh that fits its neighbours,
+## and each corner the post that belongs there.
+func _settle() -> void:
+	var ids := {}
+	var corners := {}
+	for u: Array in unsettled:
+		for x in range(u[1] - 1, u[1] + 2):
+			for z in range(u[2] - 1, u[2] + 2):
+				for t: String in ["wall", "floor", "stairs", "door"]:
+					for e in 2 if t in Building.EDGES else 1:
+						for y: int in [u[3] - Building.UP * 2, u[3] - Building.UP, u[3]]: ids[[u[0], Building.key(t, x, z, e, y)]] = true
+		for x in 2:
+			for z in 2: corners[[u[0], u[1] + x, u[2] + z, u[3]]] = true
+	unsettled.clear()
+	for i: Array in ids:
+		var all: Dictionary = built.get(i[0], {})
+		if not all.has(i[1]): continue
+		var s: Dictionary = all[i[1]]
+		_dress(structs["%d,%d/%s" % [i[0].x, i[0].y, i[1]]], s.t, s.get("mat", 0), posmod(s.gx * 5 + s.gz * 3 + s.y, Pieces.LOOKS), Pieces.fit(all, s))
+	for c: Array in corners:
+		var k := "%d,%d/%d,%d,%d" % [c[0].x, c[0].y, c[1], c[2], c[3]]
+		var what := Pieces.corner(built.get(c[0], {}), c[1], c[2], c[3])
+		if posts.has(k):
+			if posts[k][1] == what: continue
+			_post_gone(k)
+		if what.is_empty(): continue
+		var n := Node3D.new()
+		n.add_child(MeshInstance3D.new())
+		n.position = to_scene(c[1] * Cfg.CELL, c[3] * 0.5, c[2] * Cfg.CELL)
+		content.add_child(n)
+		posts[k] = [n, what]
+		_dress(n, "post", what[0], posmod(c[1] + c[2] * 3 + c[3], Pieces.LOOKS), what[1])
+
+## Gives a piece its mesh, when it is made: that happens on another thread, a frame or two from now.
+func _dress(n: Node3D, t: String, mat: int, look: int, fits: int) -> void:
+	var k := Meshes.struct_key(t, mat, look, fits)
+	if n.get_meta("dress", "") == k: return
+	n.set_meta("dress", k)
+	var id := n.get_instance_id()  # it may be gone by then
+	Pieces.order(t, mat, look, fits, func(mesh: ArrayMesh) -> void:
+		var it := instance_from_id(id) as Node3D
+		if it == null or it.get_meta("dress") != k: return
+		mesh.set_meta("lasting", true)
+		_ray_out(it)
+		(it.get_child(0) as MeshInstance3D).mesh = mesh
+		if rays: _ray_in(it))
 
 static func struct_yaw(s: Dictionary) -> float:
 	if s.has("yaw"):
@@ -561,20 +627,17 @@ func _struct_set(r: Vector2i, id: String, s: Dictionary) -> void:
 	body.collision_layer = 1
 	body.collision_mask = 0
 	var mi := MeshInstance3D.new()
-	mi.mesh = Meshes.struct_mesh(s.t, s.get("mat", 0), posmod(s.gx * 5 + s.gz * 3 + s.y, Pieces.LOOKS) if s.has("gx") else 0)
 	body.add_child(mi)
+	if s.t == "foundation":  # damp climbs from the earth it stands in
+		mi.set_instance_shader_parameter("ground", gen.height((s.gx + 0.5) * Cfg.CELL, (s.gz + 0.5) * Cfg.CELL) - s.y * 0.5)
 	for b: Array in Meshes.struct_boxes(s.t):
-		if s.t in ["campfire", "bed", "pack"]:
-			break
 		var cs := CollisionShape3D.new()
 		var sh := BoxShape3D.new()
 		sh.size = b[1]
 		cs.shape = sh
-		cs.transform = Transform3D(Basis(Vector3.UP, b[3] if b.size() > 3 else 0.0) * Basis(Vector3.RIGHT, b[4] if b.size() > 4 else 0.0), b[0])
+		cs.transform = Transform3D(Basis(Vector3.UP, b[2] if b.size() > 2 else 0.0) * Basis(Vector3.RIGHT, b[3] if b.size() > 3 else 0.0), b[0])
 		body.add_child(cs)
 	if s.t == "stairs":  # a smooth ramp underfoot
-		for c in body.get_children().slice(1):
-			c.queue_free()
 		var cs := CollisionShape3D.new()
 		var sh := ConvexPolygonShape3D.new()
 		sh.points = PackedVector3Array([Vector3(-1.2, 0, -2), Vector3(1.2, 0, -2), Vector3(-1.2, 0, 2), Vector3(1.2, 0, 2), Vector3(-1.2, 3, 2), Vector3(1.2, 3, 2)])
@@ -597,8 +660,9 @@ func _struct_set(r: Vector2i, id: String, s: Dictionary) -> void:
 	if s.has("gx"): body.set_meta("mat", s.get("mat", 0))
 	content.add_child(body)
 	structs["%d,%d/%s" % [r.x, r.y, id]] = body
-	mi.mesh.set_meta("lasting", true)
-	if rays: _ray_in(body)
+	built.get_or_add(r, {})[id] = s
+	if s.has("gx"): _unsettle(r, s)
+	else: _dress(body, s.t, 0, 0, 0)
 
 ## A shard glowing in the lid, faster and brighter as it goes.
 static func _fuse() -> Node3D:
@@ -620,5 +684,6 @@ static func _fuse() -> Node3D:
 	return n
 
 func _exit_tree() -> void:
+	Pieces.finish()
 	for id: int in jobs.values() + grass_jobs.values():
 		WorkerThreadPool.wait_for_task_completion(id)

@@ -357,7 +357,7 @@ static func grass(w: WorldGen, x0: float, z0: float) -> Dictionary:
 			kind = "bloom"
 			col = Color(0.42, 0.56, 1.0) if v < 0.72 else Color(1.0, 0.98, 0.94)
 		if kind == "plume" and drift > -0.35: continue
-		if kind == "fallen": h += 0.26 * grown[o]  # caught in the blades
+		if kind == "fallen": h += 0.18 * grown[o]  # caught in the blades
 		_plant(out[kind], u * PATCH, h - 0.03, t * PATCH, turn, s, col)
 	return out
 

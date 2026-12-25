@@ -74,7 +74,7 @@ void vertex() {
 	vec3 right = INV_VIEW_MATRIX[0].xyz;
 	right *= sign(dot(right, side) + 1e-4);
 	side = normalize(mix(side, right, clamp(abs(dot(side, to_eye)) * 0.75 + far * 0.6, 0.0, 1.0)));
-	float wide = spread * (0.029 + 0.018 * luck.x);
+	float wide = spread * (0.029 + 0.018 * luck.x) * (loose > 0.0 ? 0.65 : 1.0);
 	wide = max(wide, d * 0.55 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y)); // no thinner than half a pixel
 	wide *= mix(1.0 - t * t * 0.85, 1.0 - t * 0.75, far) * step(t, 0.999) * min(grow * 3.0, 1.0);
 	VERTEX = root + at + side * UV.x * wide;

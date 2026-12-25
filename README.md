@@ -144,7 +144,7 @@ Everything is modelled, painted and shaded in code.
   and not hidden behind a hill, a wall or other grass, going by a pyramid of the last frame's depths
   (`client/veil.gd`). Near your feet about 900 blades stand on a square metre. Further off three
   of every four sink away each time the distance doubles, and the rest widen to cover as much. Past the last of them
-  the ground takes over their colour and sheen. The picture quality sets how thick and how far: 109 m on low,
+  the ground takes over their colour and sheen. The picture quality sets how thick and how far: 120 m on low,
   165 m on high. Where there are no compute shaders, thinner patches are laid out once instead.
 - **Light**: `client/daylight.gd` tints sky, haze and ambient light for the hour and the land
   you stand in. `client/air.gd` adds pollen, snow, blown sand, embers, fireflies and mist.

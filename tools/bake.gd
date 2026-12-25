@@ -151,7 +151,7 @@ func _refit(kind: String, q: Dictionary) -> Dictionary:
 	to.resize(v.size())
 	to.fill(-1)
 	for i in v.size():
-		if uv2[i].y < -0.5 or int(uv2[i].y + 0.5) & q.get("under", 0): continue  # eyes and lashes, for it has its own, and skin nobody sees
+		if uv2[i].y < -0.5 or int(uv2[i].y + 0.5) & q.get("under", 0) and v[i].y > q.get("hem", -INF): continue  # eyes and lashes, for it has its own, and skin nobody sees
 		if q.has("without") and q.without.call(v[i]): continue
 		var p := v[i]
 		var nm := n[i]

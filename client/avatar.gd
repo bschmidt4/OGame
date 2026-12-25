@@ -1,9 +1,10 @@
 class_name Avatar
 extends Node3D
-## A person: one skinned body, the clothes they have on, and motion worked out in code.
+## A person: one skinned body, the clothes they have on, and how they move. The motion is played from client/people/moves.res
+## (tools/moves.gd), and code adds what no recording can know: the ground, speed, turns, where to look, wind.
 ## Meshes come from tools/bake.gd, and who they are from Look.
 
-enum { IDLE, RUN, AIR, CLIMB, _GLIDE, SWIM, ATTACK, SPRINT, ROLL, HEAVY, HIT }  # sent between machines: only ever add to the end. There is no gliding for now
+enum { IDLE, RUN, AIR, CLIMB, _GLIDE, SWIM, ATTACK, SPRINT, ROLL, HEAVY, HIT, DEAD }  # sent between machines: only ever add to the end. There is no gliding for now
 var build := 0
 var rig: Skeleton3D
 var skin: Skin
@@ -25,12 +26,26 @@ var hitch := 0.0            ## knocked off balance
 var look := Vector2.ZERO    ## where the head turns: yaw, pitch
 var ground := Callable()    ## optional: height of the floor under a point beside us, or NAN
 
-var phase := 0.0
+var guarding := false          ## facing a foe: stands on guard
+var over := 0.0             ## how far over a ledge, 0 when not pulling up onto one
+
+var phase := 0.0            # through a stride, a climbing reach or a stroke
 var clock := 0.0
 var pose: Array[Quaternion] = []
-var hips_at := Vector3.ZERO
-var feet := [Vector3.ZERO, Vector3.ZERO]
-var foot_pitch := [0.0, 0.0]
+var base: Array[Quaternion] = []   # what was last played, before anything is laid on top
+var base_hip := Vector3.ZERO
+var from: Array[Quaternion] = []   # and what it was when the present motion began: one melts into the other
+var from_hip := Vector3.ZERO
+var move := ""              # the present motion
+var since := 0.0            # seconds into it
+var fade := 0.0             # seconds the melting takes
+var blows := 0              # swings so far, so that one follows another from the other side
+var land := 0.0             # seconds left of getting up from a landing
+var hard := false           # it was a long way down
+var fidget := 9.0           # seconds until we grow restless
+var bank := Vector2.ZERO    # leaning into a turn, and into speeding up or slowing down
+var was_yaw := 0.0
+var was_vel := Vector3.ZERO
 var floor_y := [0.0, 0.0]
 var sink := 0.0             # knees giving on landing
 var sink_v := 0.0
@@ -240,6 +255,7 @@ func hold(item: String) -> void:
 	if item == held:
 		return
 	held = item
+	hand.rotation.x = 1.80 if Items.DEF.get(item, {}).has("chop") else 1.32  # an axe bites edge first
 	hand.mesh = Meshes.item_mesh(item) if item != "" else null
 	if light:
 		light.queue_free()
@@ -254,12 +270,105 @@ func hold(item: String) -> void:
 
 func attack(big := false) -> void:
 	swing = 1.0
+	blows += 1
 	heavy = big
 
 # ---------------------------------------------------------------- motion
 
 static func _q(x: float, y := 0.0, z := 0.0) -> Quaternion:
 	return Quaternion.from_euler(Vector3(x, y, z))
+
+## Recorded motions, by name.
+static var _moves: AnimationLibrary
+static var _tracks := {}  # name -> [animation, track of each bone, track of the hips' place, whether it goes round]
+const ROUND_AND_ROUND := ["climb_wall", "freefall", "idle_subtle", "Sword_Idle"]
+
+## Puts a motion at a moment into a pose, and returns where the hips are.
+static func play(n: String, t: float, into: Array[Quaternion]) -> Vector3:
+	if not _tracks.has(n):
+		if _moves == null: _moves = load("res://client/people/moves.res")
+		var fresh := _moves.get_animation(n)
+		var by := PackedInt32Array()
+		by.resize(Rig.HAIR1)
+		var place := 0
+		for k in fresh.get_track_count():
+			if fresh.track_get_type(k) == Animation.TYPE_ROTATION_3D: by[int(String(fresh.track_get_path(k)).get_slice(":b", 1))] = k
+			else: place = k
+		_tracks[n] = [fresh, by, place, n.ends_with("_Loop") or n in ROUND_AND_ROUND]
+	var q: Array = _tracks[n]
+	var m: Animation = q[0]
+	t = fposmod(t, m.length) if q[3] else clampf(t, 0.0, m.length)
+	for b in Rig.HAIR1: into[b] = m.rotation_track_interpolate(q[1][b], t)
+	return m.position_track_interpolate(q[2], t)
+
+static func _blank() -> Array[Quaternion]:
+	var t: Array[Quaternion] = []
+	t.resize(Rig.COUNT)
+	t.fill(Quaternion.IDENTITY)
+	return t
+
+## Two motions at once, k of the second. Returns the hips.
+static func _both(a: String, ta: float, b: String, tb: float, k: float, into: Array[Quaternion]) -> Vector3:
+	if k <= 0.001: return play(a, ta, into)
+	if k >= 0.999: return play(b, tb, into)
+	var other := _blank()
+	var h := play(a, ta, into)
+	var h2 := play(b, tb, other)
+	for i in Rig.HAIR1: into[i] = into[i].slerp(other[i], k)
+	return h.lerp(h2, k)
+
+## [motion, how fast the ground goes by in it, metres of ground in one round]. All begin as the left foot comes down.
+const GAITS := [["Walk_Loop", 1.07, 1.43], ["Jog_Fwd_Loop", 5.5, 5.15], ["Sprint_Loop", 8.5, 5.65]]
+
+func _stride(dt: float, speed: float, into: Array[Quaternion]) -> Vector3:
+	var i := 0 if speed < GAITS[1][1] else 1
+	var a: Array = GAITS[i]
+	var b: Array = GAITS[i + 1]
+	var k := clampf((speed - a[1]) / (b[1] - a[1]), 0.0, 1.0)
+	var back := cos(way) < -0.2  # going backwards is the same steps the other way round
+	phase = fposmod(phase + speed * dt / lerpf(a[2], b[2], k) * (-1.0 if back else 1.0), 1.0)
+	var h := _both(a[0], phase * _span(a[0]), b[0], phase * _span(b[0]), k, into)
+	var turn := wrapf(way + PI, -PI, PI) if back else way
+	if absf(turn) > 0.01:  # hips and legs go where we are going, the chest keeps facing where we look
+		into[Rig.HIPS] = _q(0, turn) * into[Rig.HIPS]
+		into[Rig.SPINE] = _q(0, -turn * 0.45) * into[Rig.SPINE]
+		into[Rig.CHEST] = _q(0, -turn * 0.40) * into[Rig.CHEST]
+		into[Rig.HEAD] = _q(0, -turn * 0.15) * into[Rig.HEAD]
+		h = Vector3(h.x, h.y, 0).lerp(h, cos(turn))
+	return h
+
+static func _span(n: String) -> float:
+	if not _tracks.has(n): play(n, 0.0, _blank())
+	return (_tracks[n][0] as Animation).length
+
+## [motion, where in it a blow begins, how much faster it goes]: each lands 0.14 s after the button, or 0.42 s if great.
+const SWORD := [["Sword_Regular_A", 0.08, 1.2], ["Sword_Regular_B", 0.10, 1.2]]
+const FIST := [["Punch_Jab", 0.02, 1.0], ["Punch_Cross", 0.05, 1.2]]
+const AXE := [["TreeChopping_Loop", 0.78, 2.4]]
+const PICK := [["mining", 0.19, 2.4]]
+const SPEAR := [["spear_thrust", 0.22, 2.2]]
+const CAST := [["OverhandThrow", 0.17, 1.5]]
+
+func _blow(into: Array[Quaternion]) -> Vector3:
+	var it: Dictionary = Items.DEF.get(held, {})
+	var spear := "spear" in held
+	if heavy:
+		var t := (1.0 - swing) / 1.25
+		if spear: return play("spear_thrust", 0.07 + t * 1.1, into)
+		if held in ["", "-"] or it.has("chop") or it.has("mine"): return play("two_handed_overhead_slam", 0.09 + t * 1.5, into)
+		return play("Sword_Attack", t + maxf(t - 0.52, 0.0) * 1.3, into)
+	var set_: Array = FIST if held in ["", "-"] else SPEAR if spear else CAST if held == "rod" else AXE if it.has("chop") else PICK if it.has("mine") else SWORD
+	var m: Array = set_[(blows - 1) % set_.size()]
+	return play(m[0], m[1] + (1.0 - swing) / 2.7 * m[2], into)
+
+## Begins another motion, melting into it over so many seconds.
+func _begin(n: String, secs: float) -> void:
+	if n == move: return
+	from = base.duplicate()
+	from_hip = base_hip
+	fade = secs if move != "" else 0.0
+	move = n
+	since = 0.0
 
 func animate(dt: float, a: int, speed: float) -> void:
 	if a in [ATTACK, HEAVY] and swing <= 0.0:
@@ -276,213 +385,147 @@ func animate(dt: float, a: int, speed: float) -> void:
 	var side_on := global_basis.inverse() * vel if is_inside_tree() else Vector3.ZERO
 	var off := atan2(side_on.x, side_on.z) if Vector2(side_on.x, side_on.z).length() > 1.2 and a in [RUN, ATTACK, HEAVY, IDLE] else 0.0
 	way = lerp_angle(way, off if absf(off) > 0.45 else 0.0, 1.0 - exp(-dt * 12.0))
-	var t: Array[Quaternion] = []
-	t.resize(Rig.COUNT)
-	t.fill(Quaternion.IDENTITY)
 	var act := a
 	if a in [ATTACK, HEAVY]: act = RUN if speed > 0.6 else IDLE
+	if anim == AIR and act not in [AIR, CLIMB, ROLL, SWIM]:  # down again
+		hard = drop > 13.0
+		land = 0.85 if hard else 0.36
+		sink_v -= clampf(drop, 0.0, 20.0) * (0.10 if act in [RUN, SPRINT] else 0.03)
+	if act != IDLE: land = 0.0
+	land = maxf(land - dt, 0.0)
+	if act == AIR: drop = lerpf(drop, -vel.y, 1.0 - exp(-dt * 40.0))
+	else: drop = 0.0
+	var hitting := swing > 0.0 and act not in [CLIMB, ROLL, HIT, SWIM, DEAD]
+	fidget = fidget - dt if act == IDLE and not hitting and not guarding else 9.0
+	if fidget < -_span("idle_shakeoff"): fidget = randf_range(11.0, 24.0)
+
+	# which motion, and how quickly the last one gives way to it
+	var n: String = ["idle", "go", "air", "climb", "", "swim", "", "go", "roll", "", "hit", "dead"][act]
+	var quick: float = {"idle": 0.20, "go": 0.13, "air": 0.10, "climb": 0.14, "swim": 0.30, "roll": 0.05, "hit": 0.05, "dead": 0.15}[n]
+	if act == CLIMB and over > 0.0: n = "over"
+	elif n == "idle":
+		if land > 0.0:
+			n = "land"
+			quick = 0.06
+		elif guarding and held not in ["", "-"]: n = "guard"
+		elif fidget < 0.0:
+			n = "restless"
+			quick = 0.35
+	var stepping := hitting and act in [RUN, SPRINT, AIR]  # a blow on the move is struck from the waist up
+	if hitting:
+		n = "blow %d %s" % [blows, "on the move" if stepping else ""]
+		quick = 0.07
+	elif move.begins_with("blow") and n in ["idle", "guard"]: quick = 0.28
+	_begin(n, quick)
+	since += dt
+
+	var t := _blank()
 	var hip := Vector3(0, Rig.HIP_Y, 0)
-	var plant := [Vector3(0.105, 0.085, 0.0), Vector3(-0.105, 0.085, -0.03)]  # ankles
-	var pitch := [0.0, 0.0]
-	var free_legs := false  # posed by angle instead of planted
-	var grip := 0.45        # how far the fingers curl
-	var quick := 18.0
+	var free_legs := act in [AIR, ROLL, CLIMB, SWIM, DEAD]
+	var lift := 0.0  # stands this much taller than recorded
 	match act:
-		RUN, SPRINT:
-			var v := clampf(speed / 8.6, 0.0, 1.15)
-			var cycle := lerpf(1.25, 4.1, pow(v, 0.8))     # metres covered by two steps
-			var travel := lerpf(0.66, 0.90, v)             # metres a foot stays down
-			var duty := minf(travel / cycle, 0.62)
-			phase = fposmod(phase + speed * dt / cycle, 1.0)
-			for i in 2:
-				var u := fposmod(phase + 0.5 * i, 1.0)
-				var s := 1.0 if i == 0 else -1.0
-				var z: float
-				var y := 0.085
-				if u < duty:  # on the ground the foot moves exactly as fast as the land
-					var k := u / duty
-					z = lerpf(0.42, -0.58, k) * travel
-					var heel := smoothstep(0.50, 1.0, k)
-					y += heel * lerpf(0.055, 0.115, v)
-					pitch[i] = heel * lerpf(0.5, 0.95, v) - (1.0 - smoothstep(0.0, 0.18, k)) * 0.22
-				else:
-					var k := (u - duty) / (1.0 - duty)
-					z = lerpf(-0.58, 0.42, smoothstep(-0.05, 0.92, k)) * travel + sin(k * PI) * 0.05
-					y += lerpf(lerpf(0.055, 0.115, v), 0.0, k) + sin(pow(k, 0.72) * PI) * lerpf(0.07, 0.40, v)
-					pitch[i] = lerpf(lerpf(0.5, 0.95, v), -0.22, smoothstep(0.0, 0.85, k)) + sin(k * PI) * 0.35 * v
-				plant[i] = Vector3(lerpf(lerpf(0.085, 0.045, v), 0.11, absf(sin(way))) * s + sin(way) * z * 0.75, y, cos(way) * z * (1.0 if cos(way) > 0.0 else 0.8))
-				pitch[i] *= cos(way)
-			var w := phase * TAU
-			hip.y += -lerpf(0.022, 0.070, v) - lerpf(0.012, 0.040, v) * cos(2.0 * (w - duty * PI))
-			hip.x = -sin(w - duty * PI + PI * 0.5) * -0.014
-			hip.z = lerpf(0.0, 0.07, v)
-			var c := cos(w)
-			var lean := lerpf(0.04, 0.30, v * v) * cos(way)
-			t[Rig.HIPS] = _q(lean * 0.45, -0.16 * c * (0.5 + v * 0.5) + 0.35 * sin(way) * signf(cos(way) + 0.2), 0.03 * sin(w) - 0.05 * sin(way))
-			t[Rig.SPINE] = _q(lean * 0.35, 0.12 * c - 0.30 * sin(way) * signf(cos(way) + 0.2), -0.02 * sin(w))
-			t[Rig.CHEST] = _q(lean * 0.25, (0.14 + 0.16 * v) * c)
-			t[Rig.HEAD] = _q(-lean * 0.75, -0.10 * c)
-			var arc := lerpf(0.32, 0.92, v)
-			for i in 2:
-				var side := Rig.L if i == 0 else Rig.R
-				var s := 1.0 if i == 0 else -1.0
-				var f := -c * s  # +1 when this arm is forward
-				t[side + Rig.UARM] = _q(-f * arc + 0.18 * v, -0.30 * s * v * maxf(f, 0.0), s * (0.13 + 0.05 * v))
-				t[side + Rig.FARM] = _q(-(lerpf(0.30, 1.45, v) + f * 0.32 * v), 0, 0)
-				t[side + Rig.CLAV] = _q(0, -f * 0.12 * v * s)
-			grip = lerpf(0.5, 1.15, v)
-			quick = 26.0
-		AIR:
-			var up := clampf(-drop * 0.10, -1.0, 1.0)  # +1 rising, -1 falling
-			free_legs = true
-			t[Rig.HIPS] = _q(0.10)
-			t[Rig.SPINE] = _q(0.08 + 0.10 * up)
-			t[Rig.HEAD] = _q(-0.12)
-			t[Rig.L + Rig.THIGH] = _q(-0.75 - 0.25 * up, 0, 0.06); t[Rig.L + Rig.SHIN] = _q(1.15 + 0.2 * up)
-			t[Rig.R + Rig.THIGH] = _q(-0.10 + 0.25 * up, 0, -0.06); t[Rig.R + Rig.SHIN] = _q(0.75)
-			t[Rig.L + Rig.FOOT] = _q(0.45); t[Rig.R + Rig.FOOT] = _q(0.55)
-			for s: float in [1.0, -1.0]:
-				var side := Rig.L if s > 0 else Rig.R
-				t[side + Rig.UARM] = _q(-0.55 - 0.35 * up * s, 0, s * lerpf(1.05, 0.45, up * 0.5 + 0.5) + sin(clock * 11.0 + s) * 0.05)
-				t[side + Rig.FARM] = _q(-0.75)
-			grip = 0.2
-			quick = 12.0
-		ROLL:  # over one shoulder and up again
-			free_legs = true
-			var tuck := smoothstep(0.02, 0.24, tumble) * (1.0 - smoothstep(0.62, 0.96, tumble))
-			hip.y = lerpf(Rig.HIP_Y - 0.10, 0.40, tuck)
-			hip.z = 0.05 * tuck
-			t[Rig.SPINE] = _q(0.55 * tuck); t[Rig.CHEST] = _q(0.45 * tuck)
-			t[Rig.NECK] = _q(0.35 * tuck); t[Rig.HEAD] = _q(0.50 * tuck)
-			for i in 2:
-				var side := Rig.L if i == 0 else Rig.R
-				var s := 1.0 if i == 0 else -1.0
-				t[side + Rig.THIGH] = _q(-0.35 - 1.75 * tuck, 0, s * 0.10)
-				t[side + Rig.SHIN] = _q(0.55 + 1.65 * tuck)
-				t[side + Rig.FOOT] = _q(0.30 * tuck)
-				t[side + Rig.UARM] = _q(-0.55 - 0.65 * tuck, 0, s * (0.25 + 0.15 * tuck))
-				t[side + Rig.FARM] = _q(-0.6 - 1.0 * tuck)
-			grip = 0.9
-			quick = 26.0
+		RUN, SPRINT: hip = _stride(dt, speed, t)
+		AIR:  # the moment in the leap follows from how fast we rise or fall, so any height comes out right
+			var k := clampf((8.2 + drop) / 16.4, 0.0, 1.0)
+			hip = _both("jump_2", lerpf(0.05, 0.97, k), "freefall", clock, smoothstep(9.5, 15.0, drop), t)
+			var fast := smoothstep(2.5, 5.0, Vector2(vel.x, vel.z).length()) * (1.0 - smoothstep(0.55, 1.0, k))
+			if fast > 0.0:  # a running leap keeps its stride open
+				var open := _blank()
+				var h := play("Jog_Fwd_Loop", (0.40 if phase < 0.5 else 0.90) * _span("Jog_Fwd_Loop"), open)
+				for b in Rig.HAIR1: t[b] = t[b].slerp(open[b], fast * 0.85)
+				hip = hip.lerp(h, fast * 0.85)
+		ROLL:
+			hip = _tuck(t)
 		HIT:
-			hip += Vector3(0, -0.13 * hitch, -0.10 * hitch)
-			plant = [Vector3(0.15, 0.085, 0.16), Vector3(-0.13, 0.085, -0.30)]
-			t[Rig.HIPS] = _q(-0.16 * hitch, 0.25 * hitch)
-			t[Rig.SPINE] = _q(0.42 * hitch, 0.15 * hitch); t[Rig.CHEST] = _q(0.28 * hitch)
-			t[Rig.HEAD] = _q(0.30 * hitch, -0.2 * hitch)
-			for s: float in [1.0, -1.0]:
-				var side := Rig.L if s > 0 else Rig.R
-				t[side + Rig.UARM] = _q(-0.45 * hitch, 0, s * (0.15 + 0.55 * hitch))
-				t[side + Rig.FARM] = _q(-0.5 - 0.7 * hitch)
-			quick = 30.0
+			hip = play("Hit_Chest", (1.0 - hitch) * 0.33, t) + Vector3(0, -0.07, -0.08) * hitch
+			t[Rig.HIPS] = _q(-0.14 * hitch, 0.22 * hitch) * t[Rig.HIPS]
+			t[Rig.SPINE] = t[Rig.SPINE] * _q(0.22 * hitch)
 		CLIMB:
-			phase = fposmod(phase + speed * dt * 0.62, 1.0)
-			free_legs = true
-			for i in 2:
-				var side := Rig.L if i == 0 else Rig.R
-				var s := 1.0 if i == 0 else -1.0
-				var k := sin(phase * TAU + PI * i)
-				t[side + Rig.UARM] = _q(-2.45 - k * 0.42, 0, s * 0.30)
-				t[side + Rig.FARM] = _q(-0.62 + k * 0.50)
-				t[side + Rig.CLAV] = _q(0, 0, s * (0.16 + k * 0.10))
-				t[side + Rig.THIGH] = _q(-1.05 + k * 0.42, 0, s * 0.42)
-				t[side + Rig.SHIN] = _q(1.45 - k * 0.45)
-				t[side + Rig.FOOT] = _q(-0.10)
-			t[Rig.HIPS] = _q(0.06, 0, sin(phase * TAU) * 0.07)
-			t[Rig.SPINE] = _q(0.05, 0, -sin(phase * TAU) * 0.10)
-			t[Rig.HEAD] = _q(-0.35)
-			hip.z = -0.04
-			grip = 0.85
+			if over > 0.0: hip = play("ClimbUp_1m", over * _span("ClimbUp_1m"), t)
+			else:
+				phase = fposmod(phase + speed * dt / 2.2 * (-1.0 if side_on.y < -0.3 else 1.0), 1.0)
+				hip = play("climb_wall", phase * _span("climb_wall"), t)
 		SWIM:
-			phase = fposmod(phase + dt * (0.42 + speed * 0.20), 1.0)
-			free_legs = true
-			var go := clampf(speed / 2.5, 0.0, 1.0)
-			var k := phase * TAU
-			var pull := 0.5 - 0.5 * cos(k)
-			for s: float in [1.0, -1.0]:
-				var side := Rig.L if s > 0 else Rig.R
-				t[side + Rig.UARM] = _q(lerpf(-1.15, lerpf(-2.7, -1.3, pull), go), 0, s * lerpf(0.55 + 0.25 * sin(k), lerpf(0.10, 1.05, pull), go))
-				t[side + Rig.FARM] = _q(lerpf(-0.7, lerpf(-0.12, -0.95, pull), go))
-				var kick := sin(k * 2.0 + (0.0 if s > 0 else PI))
-				t[side + Rig.THIGH] = _q(-0.10 + kick * 0.34, 0, s * 0.08)
-				t[side + Rig.SHIN] = _q(0.38 - kick * 0.26)
-				t[side + Rig.FOOT] = _q(0.75)
-			t[Rig.HIPS] = _q(lerpf(0.30, 1.02, go))
-			t[Rig.SPINE] = _q(-0.10); t[Rig.CHEST] = _q(-0.12)
-			t[Rig.NECK] = _q(lerpf(-0.10, -0.42, go)); t[Rig.HEAD] = _q(lerpf(-0.05, -0.38, go))
-			grip = 0.12
-			quick = 8.0
+			var go := smoothstep(0.3, 1.8, speed)
+			phase = fposmod(phase + dt * lerpf(0.30, 0.45 + speed * 0.09, go), 1.0)
+			hip = _both("Swim_Idle_Loop", phase * _span("Swim_Idle_Loop"), "Swim_Fwd_Loop", phase * _span("Swim_Fwd_Loop"), go, t) + Vector3(0, 1.32, 0)  # it was recorded with the water at 0
+		DEAD: hip = play("Death01", since * 1.15, t)
 		_:
-			var b := sin(clock * 1.7)          # breath
-			var shift := sin(clock * 0.37)     # weight from leg to leg
-			hip += Vector3(shift * 0.016, -0.002 - absf(shift) * 0.003, 0)
-			t[Rig.HIPS] = _q(0.0, shift * 0.03, -shift * 0.035)
-			t[Rig.SPINE] = _q(0.025 + b * 0.008, 0, shift * 0.03)
-			t[Rig.CHEST] = _q(-0.02 - b * 0.018, 0, shift * 0.012)
-			t[Rig.HEAD] = _q(b * 0.010, sin(clock * 0.23) * 0.10)
-			for s: float in [1.0, -1.0]:
-				var side := Rig.L if s > 0 else Rig.R
-				t[side + Rig.UARM] = _q(0.04 + b * 0.012, -0.10 * s, s * (0.125 + b * 0.008))
-				t[side + Rig.FARM] = _q(-0.24 - b * 0.02)
-				t[side + Rig.CLAV] = _q(0, 0, s * b * 0.012)
-			quick = 9.0
-	if a not in [CLIMB, SWIM, ROLL]:
-		t[Rig.NECK] = t[Rig.NECK] * _q(-look.y * 0.35, look.x * 0.35)
-		t[Rig.HEAD] = t[Rig.HEAD] * _q(-look.y * 0.35, look.x * 0.45)
-		if held != "" and held != "-":  # carry it ready, not trailing on the ground
-			t[Rig.R + Rig.UARM] = t[Rig.R + Rig.UARM].slerp(_q(-0.10, 0, -0.16), 0.5)
-			t[Rig.R + Rig.FARM] = t[Rig.R + Rig.FARM].slerp(_q(-0.85), 0.6 if act == IDLE else 0.2)
-	if swing > 0.0 and a not in [CLIMB, ROLL, HIT]:
-		if heavy:
-			hip += _cleave(t, 1.0 - swing)
-		else: _strike(t, 1.0 - swing)
-		quick = 34.0
-	for i in 2:  # hands
-		var side := Rig.L if i == 0 else Rig.R
-		var s := 1.0 if i == 0 else -1.0
-		var g := grip
-		if i == 1 and (held not in ["", "-"] or swing > 0.0) and a not in [SWIM]: g = 1.5
-		t[side + Rig.FING] = _q(0, 0, -s * g * 0.85)
-		t[side + Rig.TIP] = _q(0, 0, -s * g * 0.95)
-		t[side + Rig.THUMB] = _q(0, 0, -s * g * 0.35)
+			if n == "land": hip = play("Jump_Land", 0.04 + since * 1.35, t) if hard else play("jump_2", 1.02 + since * 1.5, t)
+			elif n == "guard": hip = play("Sword_Idle", clock, t)
+			else:
+				hip = play("idle_shakeoff", -fidget, t) if n == "restless" else play("idle_subtle", clock * 0.8, t)
+				lift = 0.022
+				var shift := sin(clock * 0.37)  # weight from leg to leg
+				hip.x += shift * 0.014
+				t[Rig.HIPS] = _q(0, shift * 0.03, -shift * 0.03) * t[Rig.HIPS]
+				t[Rig.SPINE] = t[Rig.SPINE] * _q(0, 0, shift * 0.03)
+	if hitting:
+		var q := _blank()
+		var h := _blow(q)
+		if stepping:
+			var waist := t[Rig.HIPS].slerp(q[Rig.HIPS], 0.6)
+			t[Rig.SPINE] = t[Rig.HIPS].inverse() * waist * q[Rig.SPINE]
+			for b in range(Rig.CHEST, Rig.HAIR1):
+				if (b - Rig.L) % 11 < Rig.THIGH or b < Rig.L: t[b] = q[b]
+		else:
+			t = q
+			hip = h
 
-	# the body has weight: knees give on landing
-	if anim == AIR and act != AIR and act not in [CLIMB, ROLL]:
-		sink_v -= clampf(-drop, 0.0, 16.0) * 0.17
-	drop = lerpf(drop, -vel.y if act != AIR else minf(-vel.y, 30.0), 0.5) if act == AIR else -vel.y
-	if act == AIR: drop = -vel.y
+	var k_ := smoothstep(0.0, 1.0, clampf(since / fade, 0.0, 1.0)) if fade > 0.0 else 1.0
+	if k_ < 1.0:
+		for b in Rig.HAIR1: t[b] = from[b].slerp(t[b], k_)
+		hip = from_hip.lerp(hip, k_)
+	base = t.duplicate()
+	base_hip = hip
+	pose = t
+
+	# on top of it: weight, balance, and where we look
 	sink_v += (-sink * 190.0 - sink_v * 19.0) * dt
-	sink = clampf(sink + sink_v * dt, -0.34, 0.05)
+	sink = clampf(sink + sink_v * dt, -0.30, 0.04)
 	anim = act
-	hip.y += sink
-	t[Rig.SPINE] = t[Rig.SPINE] * _q(-sink * 1.2)
+	var yaw_ := global_rotation.y if is_inside_tree() else 0.0
+	var want := Vector2.ZERO
+	if act in [RUN, SPRINT] and dt > 0.0:
+		var gain := (vel - was_vel) / dt
+		want = Vector2(clampf(wrapf(yaw_ - was_yaw, -PI, PI) / dt * speed * 0.012, -0.20, 0.20), clampf(gain.dot(Vector3(sin(yaw_), 0, cos(yaw_))) * 0.004, -0.13, 0.13))
+	was_yaw = yaw_
+	was_vel = vel
+	bank = bank.lerp(want, 1.0 - exp(-dt * 7.0))
+	if not free_legs:
+		pose[Rig.SPINE] = pose[Rig.SPINE] * _q(-sink * 1.2)
+	if a not in [CLIMB, SWIM, ROLL, DEAD]:
+		pose[Rig.NECK] = pose[Rig.NECK] * _q(-look.y * 0.35, look.x * 0.35)
+		pose[Rig.HEAD] = pose[Rig.HEAD] * _q(-look.y * 0.35, look.x * 0.45)
+	if held not in ["", "-"] and act not in [SWIM, CLIMB]:
+		if not hitting and n != "guard":  # carry it ready, not trailing on the ground
+			var ease_ := k_ if move.begins_with("idle") or move == "go" else 1.0
+			pose[Rig.R + Rig.UARM] = pose[Rig.R + Rig.UARM].slerp(_q(-0.10, 0, -0.16), 0.5 * ease_)
+			pose[Rig.R + Rig.FARM] = pose[Rig.R + Rig.FARM].slerp(_q(-0.85), (0.6 if act == IDLE else 0.25) * ease_)
+		pose[Rig.R + Rig.FING] = _q(0, 0, 1.28); pose[Rig.R + Rig.TIP] = _q(0, 0, 1.42); pose[Rig.R + Rig.THUMB] = _q(0, 0, 0.52)
 
-	var w := 1.0 - exp(-dt * quick)
-	hips_at = hips_at.lerp(hip, w) if hips_at != Vector3.ZERO else hip
-	for b in Rig.COUNT:
-		if b < Rig.HAIR1:
-			pose[b] = pose[b].slerp(t[b], w)
-	if a == ROLL:  # the whole body goes round
-		var turn := smoothstep(0.0, 1.0, clampf(tumble * 1.08, 0.0, 1.0))
-		pose[Rig.HIPS] = _q(TAU * turn) * _q(0, 0, 0.30 * sin(PI * turn))
 	# feet find the floor: up on a step, down a slope
 	var low := 0.0
+	var ankles := [Vector3.ZERO, Vector3.ZERO]
 	for i in 2:
 		var g := 0.0
-		if not free_legs and ground.is_valid():
-			var p: Vector3 = Basis(Vector3.UP, global_rotation.y) * Vector3(plant[i].x, 0, plant[i].z)
-			var y: float = ground.call(p)
-			if not is_nan(y): g = clampf(y, -0.34, 0.34)
+		if not free_legs:
+			ankles[i] = _ankle(i, hip)
+			if ground.is_valid():
+				var y: float = ground.call(Basis(Vector3.UP, yaw_) * Vector3(ankles[i].x, 0, ankles[i].z))
+				if not is_nan(y): g = clampf(y, -0.34, 0.34)
 		floor_y[i] = lerpf(floor_y[i], g, 1.0 - exp(-dt * 16.0))
 		low = minf(low, floor_y[i])
-		feet[i] = (feet[i] as Vector3).lerp(plant[i], w)
-		foot_pitch[i] = lerpf(foot_pitch[i], pitch[i], w)
-	var at := hips_at + Vector3(0, low, 0)
+	var at := hip
 	if not free_legs:
+		at.y += low + sink + lift
+		if bank.length() > 0.002:  # the whole body tips about the feet
+			var tip := _q(bank.y, 0, -bank.x)
+			at = tip * at
+			pose[Rig.HIPS] = tip * pose[Rig.HIPS]
+			for i in 2: ankles[i] = (tip * ankles[i]).lerp(ankles[i], 0.6)
 		for i in 2:
-			_reach(i, at, feet[i] + Vector3(0, floor_y[i], 0), foot_pitch[i])
-	else:
-		for i in 2: feet[i] = Vector3(feet[i].x, 0.085, 0)
+			_plant(i, at, ankles[i] + Vector3(0, floor_y[i], 0))
 	_hang(dt, vel)
 	rig.set_bone_pose_position(Rig.HIPS, at)
 	for b in Rig.COUNT:
@@ -491,7 +534,7 @@ func animate(dt: float, a: int, speed: float) -> void:
 		var under := INF
 		for part: Array in ROUND: under = minf(under, rig.get_bone_global_pose(part[0]).origin.y - part[1])
 		at.y -= under
-		hips_at.y = at.y
+		base_hip.y = at.y
 		rig.set_bone_pose_position(Rig.HIPS, at)
 	hand.visible = a not in [CLIMB, SWIM, ROLL]
 	next_blink -= dt
@@ -499,58 +542,49 @@ func animate(dt: float, a: int, speed: float) -> void:
 		body.set_blend_shape_value(Look.SHAPES.size(), 1.0 - absf(next_blink - 0.08) / 0.08 if next_blink > 0.0 else 0.0)
 		if next_blink <= 0.0: next_blink = randf_range(1.6, 5.5)
 
-## Bends hip and knee so the ankle lands on a point, and keeps the sole at its own angle.
-func _reach(i: int, hip: Vector3, ankle: Vector3, tilt: float) -> void:
+## A dodge, over one shoulder and up again. Returns the hips.
+func _tuck(t: Array[Quaternion]) -> Vector3:
+	var tuck := smoothstep(0.02, 0.24, tumble) * (1.0 - smoothstep(0.62, 0.96, tumble))
+	t[Rig.SPINE] = _q(0.55 * tuck); t[Rig.CHEST] = _q(0.45 * tuck)
+	t[Rig.NECK] = _q(0.35 * tuck); t[Rig.HEAD] = _q(0.50 * tuck)
+	for i in 2:
+		var side := Rig.L if i == 0 else Rig.R
+		var s := 1.0 if i == 0 else -1.0
+		t[side + Rig.THIGH] = _q(-0.35 - 1.75 * tuck, 0, s * 0.10)
+		t[side + Rig.SHIN] = _q(0.55 + 1.65 * tuck)
+		t[side + Rig.FOOT] = _q(0.30 * tuck)
+		t[side + Rig.UARM] = _q(-0.55 - 0.65 * tuck, 0, s * (0.25 + 0.15 * tuck))
+		t[side + Rig.FARM] = _q(-0.6 - 1.0 * tuck)
+		t[side + Rig.FING] = _q(0, 0, -s * 0.77); t[side + Rig.TIP] = _q(0, 0, -s * 0.86)
+	var turn := smoothstep(0.0, 1.0, clampf(tumble * 1.08, 0.0, 1.0))
+	t[Rig.HIPS] = _q(TAU * turn) * _q(0, 0, 0.30 * sin(PI * turn))
+	return Vector3(0, lerpf(Rig.HIP_Y - 0.10, 0.40, tuck), 0.05 * tuck)
+
+func _ankle(i: int, hip: Vector3) -> Vector3:
 	var side := Rig.L if i == 0 else Rig.R
-	var s := 1.0 if i == 0 else -1.0
+	var thigh := pose[Rig.HIPS] * pose[side + Rig.THIGH]
+	return hip + pose[Rig.HIPS] * Vector3(0.088 if i == 0 else -0.088, -0.02, 0) - thigh * Vector3(0, Rig.THIGH_LEN, 0) - thigh * pose[side + Rig.SHIN] * Vector3(0, Rig.SHIN_LEN, 0)
+
+## Bends hip and knee so that the ankle comes to a point, the knee still facing its own way and the foot as it was.
+func _plant(i: int, hip: Vector3, ankle: Vector3) -> void:
+	if _ankle(i, hip).distance_squared_to(ankle) < 0.000004: return
+	var side := Rig.L if i == 0 else Rig.R
 	var qh := pose[Rig.HIPS]
-	var v := qh.inverse() * (ankle - hip) - Vector3(0.088 * s, -0.02, 0)
+	var thigh := qh * pose[side + Rig.THIGH]
+	var foot := thigh * pose[side + Rig.SHIN] * pose[side + Rig.FOOT]
+	var to := ankle - hip - qh * Vector3(0.088 if i == 0 else -0.088, -0.02, 0)
 	const A := Rig.THIGH_LEN
 	const B := Rig.SHIN_LEN
-	var d := clampf(v.length(), 0.22, A + B - 0.003)
+	var d := clampf(to.length(), 0.22, A + B - 0.002)
+	var down := to.normalized()
+	var hinge := thigh * Vector3.RIGHT
+	hinge = (hinge - down * hinge.dot(down)).normalized()
 	var fold := PI - acos(clampf((A * A + B * B - d * d) / (2.0 * A * B), -1.0, 1.0))
 	var fore := acos(clampf((A * A + d * d - B * B) / (2.0 * A * d), -1.0, 1.0))
-	var thigh := Quaternion(Vector3.RIGHT, atan2(-v.z, -v.y)) * Quaternion(Vector3.BACK, atan2(v.x, Vector2(v.y, v.z).length())) * Quaternion(Vector3.RIGHT, -fore)
-	var out := Quaternion(Vector3.UP, 0.12 * s)  # toes turn out a little
-	pose[side + Rig.THIGH] = thigh
+	thigh = Quaternion(Basis(hinge, -down, hinge.cross(-down))) * Quaternion(Vector3.RIGHT, -fore)
+	pose[side + Rig.THIGH] = qh.inverse() * thigh
 	pose[side + Rig.SHIN] = Quaternion(Vector3.RIGHT, fold)
-	pose[side + Rig.FOOT] = (qh * thigh * pose[side + Rig.SHIN]).inverse() * out * Quaternion(Vector3.RIGHT, tilt)
-	pose[side + Rig.TOE] = Quaternion(Vector3.RIGHT, -maxf(tilt, 0.0) * 0.75)
-
-## A swing with whatever is held, or a punch: wind up, strike, settle.
-func _strike(t: Array[Quaternion], k: float) -> void:
-	var wind := smoothstep(0.0, 0.22, k) * (1.0 - smoothstep(0.24, 0.42, k))
-	var hit := smoothstep(0.24, 0.42, k) * (1.0 - smoothstep(0.62, 1.0, k))
-	var on := maxf(wind, hit)
-	var arm := Rig.R + Rig.UARM
-	var fore := Rig.R + Rig.FARM
-	t[Rig.SPINE] = t[Rig.SPINE] * _q(hit * 0.16 - wind * 0.06, hit * 0.34 - wind * 0.30)
-	t[Rig.CHEST] = t[Rig.CHEST] * _q(hit * 0.10, hit * 0.42 - wind * 0.36)
-	t[Rig.HEAD] = t[Rig.HEAD] * _q(0, -hit * 0.55 + wind * 0.50)
-	if held in ["", "-"]:
-		t[arm] = t[arm].slerp(_q(0.55, 0, -0.35).slerp(_q(-1.50, 0.10, 0.10), hit), on)
-		t[fore] = t[fore].slerp(_q(-2.0).slerp(_q(-0.12), hit), on)
-	else:
-		t[arm] = t[arm].slerp(_q(-2.35, 0.25, -0.55).slerp(_q(-0.72, 0.55, 0.30), hit), on)
-		t[fore] = t[fore].slerp(_q(-1.35).slerp(_q(-0.22), hit), on)
-	t[Rig.L + Rig.UARM] = t[Rig.L + Rig.UARM].slerp(_q(-0.75 + hit * 1.1, 0, 0.35), on * 0.8)
-	t[Rig.L + Rig.FARM] = t[Rig.L + Rig.FARM].slerp(_q(-1.35), on * 0.8)
-
-## A great blow with both hands: over the shoulder, held there, then down through it.
-func _cleave(t: Array[Quaternion], k: float) -> Vector3:
-	var wind := smoothstep(0.0, 0.26, k) * (1.0 - smoothstep(0.38, 0.48, k))
-	var hit := smoothstep(0.38, 0.48, k) * (1.0 - smoothstep(0.70, 1.0, k))
-	var on := maxf(wind, hit)
-	var bare := held in ["", "-"]
-	t[Rig.HIPS] = t[Rig.HIPS] * _q(hit * 0.22 - wind * 0.08, hit * 0.20 - wind * 0.28)
-	t[Rig.SPINE] = t[Rig.SPINE] * _q(hit * 0.34 - wind * 0.20, hit * 0.26 - wind * 0.30)
-	t[Rig.CHEST] = t[Rig.CHEST] * _q(hit * 0.26 - wind * 0.16, hit * 0.30 - wind * 0.36)
-	t[Rig.HEAD] = t[Rig.HEAD] * _q(-hit * 0.45 + wind * 0.25, -hit * 0.40 + wind * 0.65)
-	t[Rig.R + Rig.UARM] = t[Rig.R + Rig.UARM].slerp((_q(0.70, 0, -0.45) if bare else _q(-2.85, 0.10, -0.40)).slerp(_q(-1.05, 0.40, 0.25), hit / maxf(on, 0.01)), on)
-	t[Rig.R + Rig.FARM] = t[Rig.R + Rig.FARM].slerp(_q(-1.75).slerp(_q(-0.10), hit / maxf(on, 0.01)), on)
-	t[Rig.L + Rig.UARM] = t[Rig.L + Rig.UARM].slerp(_q(-2.60, 0.45, -0.10).slerp(_q(-1.15, -0.55, -0.20), hit / maxf(on, 0.01)), on * (0.5 if bare else 1.0))
-	t[Rig.L + Rig.FARM] = t[Rig.L + Rig.FARM].slerp(_q(-1.70).slerp(_q(-0.45), hit / maxf(on, 0.01)), on)
-	return Vector3(0, -0.02 * wind - 0.15 * hit, -0.07 * wind + 0.13 * hit)
+	pose[side + Rig.FOOT] = (thigh * pose[side + Rig.SHIN]).inverse() * foot
 
 ## Hair and cloak swing behind on a damped spring, pushed by the air.
 func _hang(dt: float, vel: Vector3) -> void:

@@ -75,6 +75,7 @@ func _physics_process(dt: float) -> bool:
 	if p and p.auto != null:
 		p.water = w.rivers.at(w, view.ox + p.position.x, view.oz + p.position.z)
 		p.step(dt)
+		p.act(dt)
 	_fight(dt)
 	for b: Dictionary in beasts:
 		if is_instance_valid(b.node): (b.move as Callable).call(b.node, t, dt)

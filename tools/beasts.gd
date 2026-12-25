@@ -666,7 +666,7 @@ static func _giant(kind: String) -> Dictionary:
 		return fleece * 0.35 if mantle.call(p) > 0.0 else c
 	var mop := func(p: Vector3, _nm: Vector3, c0: Color, _g: Color, _k: float) -> Color: return (brown * (0.75 + 0.55 * c0.r + 0.25 * _n(p, 40.0))).lerp(Color(0.42, 0.38, 0.33), 0.25 if one else 0.0)
 	var leather := func(p: Vector3, _nm: Vector3, _c: Color, _g: Color, _k: float) -> Color: return Color(0.420, 0.300, 0.200).lerp(Color(0.250, 0.175, 0.120), 0.5 + 0.5 * _n(p, 8.0))
-	var made := [{"name": "body_a", "girth": g, "curl": 0.86, "kind": 2, "paint": skin, "warp": warp, "seam": one, "pelt": coat, "under": 0 if one else 16, "shapes": {"jaw": 1.0, "nose": 1.5, "cheeks": 0.8 if one else -0.4, "chin": 0.2 if one else 0.8}},
+	var made := [{"name": "body_a", "girth": g, "curl": 0.86, "kind": 2, "paint": skin, "warp": warp, "seam": one, "pelt": coat, "under": 0 if one else 16, "hem": 0.23, "shapes": {"jaw": 1.0, "nose": 1.5, "cheeks": 0.8 if one else -0.4, "chin": 0.2 if one else 0.8}},
 		{"name": "hair_beard_a" if one else "hair_long_beard_a", "girth": g, "kind": 1, "paint": mop, "shapes": {"jaw": 1.0, "cheeks": 0.8 if one else -0.4, "chin": 0.2 if one else 0.8}}]
 	if one: made.append({"name": "under_legs_a", "girth": g, "kind": 5, "paint": leather, "warp": warp})
 	else: made.append_array([{"name": "hide_trousers_a", "girth": g, "kind": 5, "paint": leather, "warp": warp, "cuffed": true, "without": func(p: Vector3) -> bool: return p.y < 0.172}, {"name": "hair_locs_a", "girth": g, "kind": 1, "paint": mop}])

@@ -34,7 +34,7 @@ void fragment() {
 	vec2 flow = tone_in.rg * 2.0 - 1.0;
 	float churn = tone_in.b;
 	vec3 lie = facing_of(wnrm);
-	if (churn > 0.4 && dot(lie, (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz) < 0.0) discard; // from below a brink, only the fall itself shows
+	if (!FRONT_FACING) discard; // from below a brink only the fall itself shows, not the underside of the river
 	float drop = smoothstep(0.12, 0.55, 1.0 - lie.y);
 	float speed = 1.1 + 2.6 * churn;
 

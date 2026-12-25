@@ -80,7 +80,7 @@ void fragment() {
 		gy = (dFdy(p) * lie).xy / scale;
 		if (on_end) {
 			x = vec3(sin(turn) * sin(tilt), -cos(tilt), cos(turn) * sin(tilt));
-			uv = uv.yx; gx = gx.yx; gy = gy.yx;
+			uv = vec2(uv.y, -uv.x); gx = vec2(gx.y, -gx.x); gy = vec2(gy.y, -gy.x);
 		}
 		if (course.x > 0.0) { // each block is cut from another part of the sheet, with a mortar joint worn back round it
 			vec2 b = uv * scale / course;
@@ -96,7 +96,7 @@ void fragment() {
 			float gap = 1.0 - smoothstep(0.006, 0.020 + max(far_.x, far_.y), min(rim_.x, rim_.y));
 			lay_joint = gap * show;
 			lay_tone = mix(1.0, 0.80 + 0.36 * off.x, show);
-			lay_slope = -sign(in_) * -(1.0 - smoothstep(0.015, 0.060, rim_)) * 0.75 * show;
+			lay_slope = sign(in_) * vec2(1.0, -1.0) * (1.0 - smoothstep(0.015, 0.060, rim_)) * 0.75 * show; // v runs down, y up
 			uv += off;
 		}
 		if (!local_space) x = (inverse(MODEL_MATRIX) * vec4(x, 0.0)).xyz;

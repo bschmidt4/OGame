@@ -307,6 +307,8 @@ func _process(dt: float) -> void:
 	RenderingServer.global_shader_parameter_set("player_pos", player.position)
 	_hands(dt)
 	player.update_camera(dt)
+	player.act(dt, session.me.get("dead", false))
+	hud.beside = player.cam.unproject_position(player.avatar.global_position + Vector3.UP * 1.55)
 	_move_bodies(dt)
 	_duel(dt)
 	_tick_lines(dt)
@@ -868,7 +870,7 @@ func _lock() -> void:
 	var best := 0.80
 	for b: Dictionary in bodies.values():
 		if not b.node.visible or b.kind == "" and session.alliance != "" and session.names.get(b.id, ["", ""])[1] == session.alliance: continue
-		var tall: float = b.node.heart() if b.node is Boss else 1.2 if b.kind == "" else 0.8
+		var tall: float = b.node.heart() if b.node is Boss else 1.2 if b.kind == "" else Creature.HIGH[b.kind] * 0.5 if BeastRig.TWO.has(b.kind) else 0.8
 		var v: Vector3 = b.node.position + Vector3.UP * tall - player.cam.global_position
 		if v.length() > 32.0: continue
 		var s := look.dot(v.normalized()) - v.length() * 0.004 + (0.25 if b.node is Boss and look.dot(v.normalized()) > 0.3 else 0.0)

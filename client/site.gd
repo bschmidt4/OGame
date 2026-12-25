@@ -21,6 +21,7 @@ var signs := {}     # elem index -> the standing stone that bears its sign
 var waystone: MeshInstance3D
 var lamps: Array[OmniLight3D] = []
 var near := false
+var walls := []      # the plain stone boxes of a ruin, until real blocks are laid over them
 
 func setup(r: Vector2i, l: Dictionary) -> void:
 	region = r
@@ -59,7 +60,7 @@ func setup(r: Vector2i, l: Dictionary) -> void:
 			c = Color(l.turf, l.rock)
 		elif b.mat in ["bone", "ice"]:
 			into = b.mat
-		elif lm.type != "court":  # what each is made of
+		else:  # what each is made of
 			into = {"dark": "paved", "slate": "slates", "bronze": "bronze", "metal": "bronze", "gold": "bronze", "grave": "graves"}.get(b.mat, into)
 		if b.mat in ["hide", "cloth"]: into = "hides"
 		elif into == "timber" and b.s.y > maxf(b.s.x, b.s.z): into = "posts"
@@ -74,6 +75,8 @@ func setup(r: Vector2i, l: Dictionary) -> void:
 				var sh := BoxShape3D.new()
 				sh.size = b.s
 				cs.shape = sh
+				if into == "solid" and b.tilt == 0.0 and b.get("roll", 0.0) == 0.0 and lm.type == "ruins":
+					walls.append([t, b.s, c])
 			"hull":
 				cs.shape = _convex(Meshes.hull(st[into], t, b.poly, b.s.z, c))
 			"spire", "column":
@@ -93,7 +96,7 @@ func setup(r: Vector2i, l: Dictionary) -> void:
 			vines += 1
 			_ivy(st.ivy, rng, t, b.s)
 			used["ivy"] = true
-	var mats := {"solid": _built("walls", Mason.STONE, 2.8, 0.42) if lm.type != "court" else Meshes.toon("paving", {"moss": 0.75, "moss_at": 0.70, "weather": 0.85, "course": Vector2(1.5, 0.8), "paint_amount": 0.34, "paint_scale": 0.16, "local_space": true, "rim": 0.2}), "bright": Meshes.glowing(), "timber": _built("poles", Mason.BEAM, 1.4, 0.15), "posts": _built("posts", Mason.BEAM, 1.4, 0.15, true), "graves": _built("carvings", Mason.ROUGH, 1.5, 0.45), "hides": _built("hides", Mason.HIDE, 1.6, 0.0), "paved": _built("floors", Mason.PAVING, 2.6, 0.40), "slates": _built("roofs", Mason.SLATES, 3.0, 0.45), "bronze": _built("bronzes", Mason.IRON, 1.6, 0.2), "rock": Foliage.ground(0.6), "bone": Meshes.toon("bone", {"paint_amount": 0.55, "paint_scale": 0.35, "paint_stretch": Vector3(1.0, 0.35, 1.0), "moss": 0.45, "local_space": true, "rim": 0.35}), "ice": Meshes.toon("ice", {"paint_amount": 0.35, "paint_scale": 0.4, "local_space": true, "glow": 0.18, "rim": 0.8}), "ivy": Foliage.leaves("ivy", 0.0)}
+	var mats := {"solid": _built("walls", Mason.STONE, 2.8, 0.42), "bright": Meshes.glowing(), "timber": _built("poles", Mason.BEAM, 1.4, 0.15), "posts": _built("posts", Mason.BEAM, 1.4, 0.15, true), "graves": _built("carvings", Mason.ROUGH, 1.5, 0.45), "hides": _built("hides", Mason.HIDE, 1.6, 0.0), "paved": _built("floors", Mason.PAVING, 2.6, 0.40), "slates": _built("roofs", Mason.SLATES, 3.0, 0.45), "bronze": _built("bronzes", Mason.IRON, 1.6, 0.2), "rock": Foliage.ground(0.6), "bone": Meshes.toon("bone", {"paint_amount": 0.55, "paint_scale": 0.35, "paint_stretch": Vector3(1.0, 0.35, 1.0), "moss": 0.45, "local_space": true, "rim": 0.35}), "ice": Meshes.toon("ice", {"paint_amount": 0.35, "paint_scale": 0.4, "local_space": true, "glow": 0.18, "rim": 0.8}), "ivy": Foliage.leaves("ivy", 0.0)}
 	for k: String in used:
 		var mi := MeshInstance3D.new()
 		mi.mesh = Meshes.finish(st[k], mats[k])
@@ -396,11 +399,30 @@ func set_near(on: bool) -> void:
 	if on == near:
 		return
 	near = on
+	if on and walls: _lay_blocks()
 	for b in bodies:
 		if on:
 			add_child(b)
 		else:
 			remove_child(b)
+
+func _lay_blocks() -> void:
+	var list := walls
+	var me := get_instance_id()
+	var seed_: int = lm.seed
+	walls = []
+	var job := [0]
+	job[0] = WorkerThreadPool.add_task(func() -> void: _laid.call_deferred(me, job, Blockwork.lay(list, seed_)), false, "blockwork")
+
+static func _laid(id: int, job: Array, mesh: ArrayMesh) -> void:
+	WorkerThreadPool.wait_for_task_completion(job[0])
+	var s := instance_from_id(id) as Site
+	if s == null: return
+	var m := MeshInstance3D.new()
+	m.mesh = mesh
+	m.material_override = Mason.surface("blocks", {"moss": 0.42, "weather": 0.7, "tint": Color(1.75, 1.75, 1.75), "depth": 1.25})
+	m.visibility_range_end = 140.0 + mesh.get_aabb().size.length() * 0.5
+	s.add_child(m)
 
 func known() -> bool:
 	return waystone != null and waystone.get_meta("awake", 0.0) == 1.0

@@ -642,10 +642,11 @@ func _two(dt: float) -> void:
 	var d: Dictionary = BeastRig.TWO[kind]
 	var tall: float = d.th + d.sh
 	var going := smoothstep(0.0, 0.5, pace)
-	var v := pace / sqrt(9.8 * tall)
+	var size := sk.scale.x  # the bones are posed at the size they were sculpted: a giant takes longer, slower steps
+	var v := pace / sqrt(9.8 * tall * size)
 	var cycle := tall * (1.3 + 1.75 * v)
 	var duty := lerpf(0.62, 0.44, smoothstep(0.3, 1.5, v))
-	phase = fposmod(phase + pace * dt / cycle, 1.0)
+	phase = fposmod(phase + pace / size * dt / cycle, 1.0)
 	var w := phase * TAU
 	var c := cos(w)
 	var hop := absf(sin(w)) * going

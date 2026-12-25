@@ -25,6 +25,12 @@ var yaw := 0.0
 var pitch := -0.18
 var zoom := 5.6
 var fov := 58.0
+var was := Vector3.ZERO       ## where and how we stood before the last step: drawn frames fall between two of them
+var was_yaw := 0.0
+var pace := 0.0               ## how fast the ground, wall or water goes by
+var stepped := -9             ## when that was
+var drift := Vector3.ZERO     ## how fast the camera's own point is moving
+var since_look := 0.0         ## since the player last turned the view
 var mode := Avatar.IDLE   # reported to others as the animation
 var climbing := false
 var wall := Vector3.ZERO  # normal of the surface being climbed
@@ -83,6 +89,7 @@ func _floor_under(off: Vector3) -> float:
 
 func look(rel: Vector2, sens: float) -> void:
 	if target: return
+	since_look = 0.0
 	yaw -= rel.x * sens
 	pitch = clampf(pitch - rel.y * sens, -1.35, 0.95)
 
@@ -108,6 +115,11 @@ func _ray(from: Vector3, dir: Vector3, mask: int) -> Dictionary:
 	return get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + dir, mask, [get_rid()]))
 
 func step(dt: float) -> void:
+	was = position
+	was_yaw = rotation.y
+	stepped = Engine.get_physics_frames()
+	avatar.position = Vector3.ZERO  # it measures its own speed, so not from where it was last drawn
+	avatar.rotation.y = 0.0
 	var move: Vector2 = auto.get("move", Vector2.ZERO) if auto != null else (Vector2.ZERO if frozen else Input.get_vector("left", "right", "forward", "back"))
 	var wish := Basis(Vector3.UP, yaw) * Vector3(move.x, 0, move.y)
 	since_use += dt
@@ -140,7 +152,9 @@ func step(dt: float) -> void:
 	if target: turn = wrapf(atan2(target.global_position.x - global_position.x, target.global_position.z - global_position.z) - rotation.y, -PI, PI)
 	var see := Vector2(clampf(turn, -1.1, 1.1), clampf(pitch + 0.15, -0.6, 0.6)) if absf(turn) < 2.0 and attack_time <= 0.0 and roll <= 0.0 else Vector2.ZERO
 	avatar.look = avatar.look.lerp(see, 1.0 - exp(-dt * 5.0))
-	avatar.animate(dt, mode, sp)
+	pace = sp
+	avatar.guarding = target != null
+	avatar.over = clampf(1.0 - mantle / 0.62, 0.01, 1.0) if mantle > 0.0 else 0.0
 
 ## Height of the water over our heads or under our feet: a river's if we are in one, else the sea's.
 func water_level() -> float:
@@ -194,7 +208,7 @@ func _walk(dt: float, wish: Vector3) -> void:
 		air_time = 0.0
 	else:
 		air_time += dt
-	mode = Avatar.HIT if stagger > 0.05 else Avatar.AIR if air_time > 0.16 else Avatar.SPRINT if sprint else Avatar.RUN if flat.length() > 0.6 else Avatar.IDLE
+	mode = Avatar.HIT if stagger > 0.05 else Avatar.AIR if air_time > 0.16 or not is_on_floor() and velocity.y > 3.0 else Avatar.SPRINT if sprint else Avatar.RUN if flat.length() > 0.6 else Avatar.IDLE
 	# pushing into something steep starts a climb
 	if wish.length() > 0.4 and not spent and let_go <= 0.0 and not plunge and (target == null or air_time > 0.05):
 		var dir := wish.normalized()
@@ -355,9 +369,50 @@ func _swim(dt: float, wish: Vector3) -> void:
 			climbing = true
 			wall = hit.normal
 
+## Moves the limbs. Once for every drawn frame, unlike `step`.
+func act(dt: float, dead := false) -> void:
+	avatar.animate(dt, Avatar.DEAD if dead else mode, 0.0 if dead else pace)
+
+## Stands the body where it is between two steps, so that it glides however fast the screen is. Returns that place.
+func _between() -> Vector3:
+	var k := Engine.get_physics_interpolation_fraction() if Engine.get_physics_frames() - stepped <= 1 and was.distance_to(position) < 2.0 else 1.0
+	var at := was.lerp(position, k)
+	avatar.global_position = at
+	avatar.rotation.y = lerp_angle(was_yaw, rotation.y, k) - rotation.y
+	return at
+
+## Draws x after `to` as a damped spring would, arriving in about `time` without overshooting. Returns [place, speed].
+static func ease_to(x: float, to: float, speed: float, time: float, dt: float) -> Array[float]:
+	var w := 2.0 / time
+	var fade := exp(-w * dt)
+	var gap := x - to
+	var t := (speed + w * gap) * dt
+	return [to + (gap + t) * fade, (speed - w * t) * fade]
+
+## Our body leads and the view follows: loosely along the ground, more loosely still up and down, so that steps and
+## jumps don't jolt it. It never falls far behind.
+func _follow(eye: Vector3, dt: float) -> void:
+	if pivot.position.distance_to(eye) > 8.0:
+		pivot.position = eye
+		drift = Vector3.ZERO
+		return
+	var side := 0.09 if target else 0.17
+	var rise := 0.12 if target or velocity.y < -9.0 else 0.34 if air_time > 0.0 else 0.24
+	for i in 3:
+		var e := ease_to(pivot.position[i], eye[i], drift[i], rise if i == 1 else side, dt)
+		pivot.position[i] = e[0]
+		drift[i] = e[1]
+	var off := pivot.position - eye
+	var flat := Vector2(off.x, off.z).limit_length(1.7)
+	pivot.position = eye + Vector3(flat.x, clampf(off.y, -1.3, 1.6), flat.y)
+
 func update_camera(dt: float) -> void:
-	var eye := position + Vector3.UP * (1.45 if mode != Avatar.SWIM else 1.7)
-	pivot.position = eye if pivot.position.distance_to(eye) > 8.0 else pivot.position.lerp(eye, 1.0 - exp(-dt * 18.0))
+	var eye := _between() + Vector3.UP * (1.45 if mode != Avatar.SWIM else 1.7)
+	_follow(eye, dt)
+	since_look += dt
+	if auto == null and target == null and since_look > 1.2 and not climbing:  # comes round behind us by itself on a long curve
+		var across := velocity.dot(Basis(Vector3.UP, yaw).x) / RUN
+		yaw -= clampf(across, -1.0, 1.0) * 0.45 * smoothstep(1.2, 2.4, since_look) * dt
 	if target and (not is_instance_valid(target) or not target.is_inside_tree() or target.global_position.distance_to(global_position) > 36.0):
 		target = null
 		hushed.emit()
@@ -369,14 +424,19 @@ func update_camera(dt: float) -> void:
 			yaw = lerp_angle(yaw, atan2(-to.x, -to.z), 1.0 - exp(-dt * 9.0))
 		pitch = lerpf(pitch, clampf(atan2(to.y, maxf(flat, 2.5)) * 0.55 - 0.16, -0.9, 0.42), 1.0 - exp(-dt * 7.0))
 		room = clampf(tall - 0.6, 0.0, 2.2) * 0.8
-	pivot.rotation = Vector3(pitch, yaw, 0)
+	var soft := 1.0 - exp(-dt * 26.0)  # takes the edge off the mouse, too quickly to feel late
+	pivot.rotation = Vector3(lerpf(pivot.rotation.x, pitch, soft), lerp_angle(pivot.rotation.y, yaw, soft), 0)
+	var aside := _ray(eye, pivot.position - eye, SOLID) if pivot.position.distance_to(eye) > 0.05 else {}  # trailing us round a corner, it must not end up in the wall
+	if aside:
+		pivot.position = aside.position.lerp(eye, 0.25)
+		drift = Vector3.ZERO
 	var want := room + zoom + (0.6 if mode == Avatar.SPRINT else 0.0)
 	var back := pivot.basis.z
 	var hit := _ray(pivot.position, back * (want + 0.3), SOLID)
 	if hit:
 		want = maxf(pivot.position.distance_to(hit.position) - 0.3, 0.5)
-	cam.position.z = want if want < cam.position.z else lerpf(cam.position.z, want, 1.0 - exp(-dt * 5.0))
-	cam.fov = lerpf(cam.fov, fov + (12.0 if mode == Avatar.SPRINT else 0.0), 1.0 - exp(-dt * 4.0))
+	cam.position.z = want if want < cam.position.z else lerpf(cam.position.z, want, 1.0 - exp(-dt * 3.2))
+	cam.fov = lerpf(cam.fov, fov + (7.0 if mode == Avatar.SPRINT else 0.0), 1.0 - exp(-dt * 2.6))
 	var dry := water_level() + 0.25  # the camera stays out of the water
 	if cam.global_position.y < dry and position.y > dry - 2.5:
 		cam.global_position.y = dry

@@ -13,8 +13,9 @@ shared, procedurally generated world, one server per region, no seams between th
 What the owner has asked for, and what still holds:
 
 - "Before implementing something, research the best way to do it; remember the focus is AAA quality."
-- Models "hyper realistic and not low poly". The owner likes how the shaders look and work: keep the feel of `light()`.
-- "For animal models you should reference real life photos as well as research games with realistic animals."
+- **Newest, and it replaces the old wish for "hyper realistic" models:** everything is "too realistic"; make it stylized, in the
+  manner of Breath of the Wild, with premade assets where they fit (CC0, never Nintendo's own). Keep the feel of `light()`.
+- No crosshair, a camera that is not rigid, and the best character animation we can get.
 - The look and the movement sit beside Breath of the Wild without copying it. The climbing towers went for that reason.
 - Keep improving the land and its visual quality, and check the work (audit) as part of every round.
 - Players begin with nothing but underwear. People are adults, and always at least in plain linen underwear.
@@ -52,8 +53,8 @@ game has not yet been looked at in a picture.**
 
 ## Then: the world's buildings
 
-Ruins, abbey, great wall, painted doors, vaults and enemy camps now wear the new sheets (`Site._built`), with drawn block
-joints, but their shapes are still plain boxes. The court still has the old toon paving. The new materials and part-laying code were made to be reused here: `client/mason.gd`
+Ruins, abbey, great wall, court, painted doors, vaults and enemy camps now wear the new sheets (`Site._built`), with drawn block
+joints. The ruins are laid in real blocks (`client/blockwork.gd`, on a worker thread); all else is still plain boxes. The new materials and part-laying code were made to be reused here: `client/mason.gd`
 (`Mason.surface()`, blocks, boards, simpler versions for further off) and `client/shaders/surface.gdshaderinc`.
 
 - `shared/landmark_gen.gd` and `shared/arena_gen.gd` return plain boxes which the servers also use for collision.
@@ -65,9 +66,6 @@ joints, but their shapes are still plain boxes. The court still has the old toon
 - The abbey's spire and the great wall's gate towers may stay; they are ordinary architecture.
 
 ## Known faults
-
-**Waterfalls** (`TerrainJob._sheets`, `client/shaders/fall.gdshader`): a pale flat patch shows just behind the brink.
-Not yet measured since the new foes, sheets and wider grass: the frame rate.
 
 **Grass** (`client/sward.gd`, `client/veil.gd`, `client/gpu/sward_*.glsl`)
 - Looking straight down, some of it reads as flat leafy shapes. The last change made loose blades finer; not re-judged.

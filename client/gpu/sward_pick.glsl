@@ -123,7 +123,7 @@ void main() {
 	slope *= 32767.0 / 8191.0;
 	if (luck.x >= tint.a * float(left) / 255.0) return;
 	// on the same two triangles the terrain is made of
-	float h = ((c.x + c.y) & 1) == 1
+	float h = abs(h4.y - h4.z) < abs(h4.x - h4.w)
 		? (fr.x + fr.y < 1.0 ? h4.x + (h4.y - h4.x) * fr.x + (h4.z - h4.x) * fr.y : h4.w + (h4.z - h4.w) * (1.0 - fr.x) + (h4.y - h4.w) * (1.0 - fr.y))
 		: (fr.x > fr.y ? h4.x + (h4.y - h4.x) * fr.x + (h4.w - h4.y) * fr.y : h4.x + (h4.w - h4.z) * fr.x + (h4.z - h4.x) * fr.y);
 	vec3 root = vec3(xz.x, uintBitsToFloat(soil[slot + 2]) + h / 65535.0 * uintBitsToFloat(soil[slot + 3]), xz.y);

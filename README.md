@@ -210,6 +210,10 @@ See one tree close up, or as it looks from afar:
 godot --path . -s tests/grove.gd -- --kind oak#0 --out /tmp/oak.png --from 0,1.7,12 --away 0
 ```
 
+How people move comes from CC0 clips: Universal Animation Library 1 and 2 by [Quaternius](https://quaternius.com) and
+[Mesh2Motion](https://mesh2motion.org). `tools/moves.gd` fits them to our skeleton and writes `client/people/moves.res`;
+`client/avatar.gd` plays them. The command is at the top of that script.
+
 The sheets on buildings are painted by a script over CC0 scans from [Poly Haven](https://polyhaven.com) (rough_wood,
 medieval_blocks_05, thatch_roof_angled, roof_slates_03, monastery_stone_floor, hessian_230, fabric_leather_02) and
 [ambientCG](https://ambientcg.com) (Wood048, TreeEnd005, Rock041, Rock048, Rock050, Plaster007, Metal021, Rust009). To make

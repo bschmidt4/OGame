@@ -83,7 +83,7 @@ static func tile(w: WorldGen, x0: float, z0: float, size: int) -> Dictionary:
 		if fire:
 			out["fire"] = fire
 	if wet:
-		out.merge(_water(wet, cl, step, w.rivers.segments(w, x0, z0, x0 + size, z0 + size) if size <= 128 else PackedFloat64Array(), x0, z0, size))
+		out.merge(_water(wet, cl, step, w.rivers.segments(w, x0, z0, x0 + size, z0 + size) if size <= 256 else PackedFloat64Array(), x0, z0, size))
 	if size <= 512:
 		var far := size > 128
 		var props := {}  # model -> [[key, Transform3D, Color]], or a MultiMesh buffer when far
@@ -130,7 +130,7 @@ static func _water(wet: Array, cl: PackedVector2Array, step: float, segs: Packed
 			var k := (j + 1) * (N + 2) + i + 1
 			if minf(minf(e[k], e[k + 1]), minf(e[k + N + 2], e[k + N + 3])) > edge:
 				continue
-			if segs and wet[4][k] > 0.45 and maxf(maxf(lv[k], lv[k + 1]), maxf(lv[k + N + 2], lv[k + N + 3])) - minf(minf(lv[k], lv[k + 1]), minf(lv[k + N + 2], lv[k + N + 3])) > step * 0.6:
+			if size <= 128 and segs and wet[4][k] > 0.45 and maxf(maxf(lv[k], lv[k + 1]), maxf(lv[k + N + 2], lv[k + N + 3])) - minf(minf(lv[k], lv[k + 1]), minf(lv[k + N + 2], lv[k + N + 3])) > step * 0.6:
 				continue  # a fall: bare rock, and _sheets in front of it
 			var q := [0, 0, 0, 0]
 			for c in 4:
@@ -141,7 +141,7 @@ static func _water(wet: Array, cl: PackedVector2Array, step: float, segs: Packed
 					var kk := (cj + 1) * (N + 2) + ci + 1
 					at[o] = v.size()
 					v.append(Vector3(ci * step, lv[kk], cj * step))
-					nm.append(Vector3(lv[kk - 1] - lv[kk + 1], 2.0 * step + (8.0 * step * wet[4][kk] if segs else 0.0), lv[kk - N - 2] - lv[kk + N + 2]).normalized())
+					nm.append(Vector3(lv[kk - 1] - lv[kk + 1], 2.0 * step + (8.0 * step * wet[4][kk] if size <= 128 else 0.0), lv[kk - N - 2] - lv[kk + N + 2]).normalized())
 					col.append(Color(wet[2][kk] * 0.5 + 0.5, wet[3][kk] * 0.5 + 0.5, wet[4][kk], WorldGen.snowiness(_lerp_grid(cl, ci / float(N - 1), cj / float(N - 1)), lv[kk])))
 				q[c] = at[o]
 			idx.append_array([q[0], q[1], q[2], q[1], q[3], q[2]])

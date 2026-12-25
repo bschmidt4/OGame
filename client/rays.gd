@@ -150,7 +150,10 @@ func _shape(mesh: Mesh, given: Array) -> Shape:
 		if m:
 			match m.shader.resource_path.get_file():
 				"ground.gdshader": kind = 1
-				"surface.gdshader", "surface_grounded.gdshader": col = Mason.seen(a, m)
+				"surface.gdshader", "surface_grounded.gdshader":
+					col = Mason.seen(a, m)
+					var lift: Variant = m.get_shader_parameter("tint")
+					if lift is Color: tint = lift.srgb_to_linear()
 				"leaf.gdshader":
 					kind = 2
 					for n: String in leaf_names:
@@ -275,8 +278,7 @@ func _render_callback(_type: int, data: RenderData) -> void:
 		_resize(bufs.get_internal_size())
 	if not _refresh():
 		return
-	var ms := bufs.get_msaa_3d() != RenderingServer.VIEWPORT_MSAA_DISABLED
-	var depth := bufs.get_depth_texture(ms)
+	var depth := bufs.get_depth_texture(false)  # the resolved one: the many-sampled one read as stripes
 	var normals := bufs.get_texture("forward_clustered", "normal_roughness")
 	_frame += 1
 	var cam := scene.get_cam_transform()

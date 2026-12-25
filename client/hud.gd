@@ -49,6 +49,7 @@ var stamina := 1.0
 var stamina_max := 100.0
 var stamina_spent := false
 var wheel_show := 0.0
+var beside := Vector2.ZERO   ## where on the screen our own shoulders are
 var prompt := ""
 var hint := ""
 var foe := {}        ## the great foe being fought: title, hp (0..1), broken, fury
@@ -439,7 +440,7 @@ func _paint() -> void:
 				paint.draw_line(Vector2(px, c.y + 5), Vector2(px, c.y + 10), Color(1, 1, 1, 0.5), 1.0)
 	# stamina wheel beside the figure
 	if wheel_show > 0.0:
-		var w := Vector2(sz.x * 0.5 + 62, sz.y * 0.5 - 34)
+		var w := beside + Vector2(62, 0)
 		var laps := int(ceil(stamina_max / 100.0))
 		for k in laps:
 			var r := 20.0 + k * 7.0
@@ -452,8 +453,6 @@ func _paint() -> void:
 	if lock_at != Vector2.INF:
 		paint.draw_circle(lock_at, 9.0, Color(1, 1, 1, 0.16))
 		paint.draw_circle(lock_at, 4.0, Color(1.0, 0.97, 0.88, 0.95))
-	else:
-		paint.draw_circle(sz * 0.5, 2.2, Color(1, 1, 1, 0.55))
 	if foe_show > 0.01: _paint_foe(sz)
 	if verdict[1] < 5.5: _paint_verdict(sz)
 	if prompt != "":

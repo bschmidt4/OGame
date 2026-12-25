@@ -469,7 +469,7 @@ func do_gate() -> void:
 ## A home of one's own, at the end of the day.
 func at_home() -> Array:
 	shot.merge({"len": 75, "hour": 0.728, "cover": 0.45, "who": GEAR, "held": "axe", "fov": 54.0}, true)
-	var s := _base(false)
+	var s := _base("base")
 	shot["home"] = s
 	return [s[0] - 3.0, s[1] + 1.5, 0.0]
 
@@ -499,7 +499,7 @@ func do_home() -> void:  # it goes up piece by piece, in time
 
 func at_storm() -> Array:
 	shot.merge({"len": 44, "hour": 0.752, "storm": true, "who": GEAR.merged({"back": "rain_cape"}), "held": "torch", "fov": 54.0}, true)
-	var s := _base(false)
+	var s := _base("base")
 	shot["home"] = s
 	return [s[0] - 2.0, s[1] + 4.0, 0.0]
 
@@ -519,7 +519,7 @@ func do_storm() -> void:
 ## Someone else's wall, and what goes through it.
 func at_keg() -> Array:
 	shot.merge({"len": 36, "hour": 0.72, "who": GEAR, "held": "iron_sword", "fov": 52.0}, true)
-	var s := _base(false)
+	var s := _base("base")
 	shot["home"] = s
 	return [s[0] + 11.0, s[1] - 7.0, PI]
 

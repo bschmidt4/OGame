@@ -150,6 +150,7 @@ func _shape(mesh: Mesh, given: Array) -> Shape:
 		if m:
 			match m.shader.resource_path.get_file():
 				"ground.gdshader": kind = 1
+				"surface.gdshader", "surface_grounded.gdshader": col = Mason.seen(a, m)
 				"leaf.gdshader":
 					kind = 2
 					for n: String in leaf_names:

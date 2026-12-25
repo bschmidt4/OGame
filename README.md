@@ -124,12 +124,12 @@ Port 7701 is for the servers only and listens on localhost.
 |---|---|
 | `shared/` | world generator, landmarks and puzzles, items, building rules, networking |
 | `server/` | `coordinator.gd`, `region_server.gd`, and `boss_mind.gd`: how great foes think |
-| `client/` | rendering, movement, HUD. All models, shaders and sounds are made in code |
+| `client/` | rendering, movement, HUD. All models, shaders and sounds are made in code; what buildings are covered with is painted over scans, [credited below](#how-it-looks) |
 | `tests/` | see below |
 
 ## How it looks
 
-Everything is modelled, painted and shaded in code.
+Everything is modelled, painted and shaded in code, but for sixteen sheets of wood, stone and iron that start as public domain scans.
 
 - **Terrain**: noise shaped into hills, sheer steps and ranges, then cut by branching gullies
   that follow the slope (`_erode` in `shared/world_gen.gd`). Rock, strata, ice, moss and sand
@@ -140,6 +140,11 @@ Everything is modelled, painted and shaded in code.
 - **Stone circles**: `tools/megaliths.gd` carves the standing stones, the packing stones round their feet and
   the pecked signs into `client/stones/`, after photographs of Callanish, Castlerigg, Newgrange and Kilmartin.
   `client/megalith.gd` stands them, and `client/shaders/megalith.gdshader` paints grain, lichen, moss and signs.
+- **Buildings**: `client/pieces.gd` puts up what players build as a joiner, a mason or a smith would, stone by
+  stone and board by board. Pieces look at their neighbours: walls share posts, courses are bonded into the next
+  wall, a room is finished differently from the weather side. `client/mason.gd` lays the parts and makes their simpler
+  versions for further off; use it, or `Mason.surface()`, for anything else that is built.
+  `client/shaders/surface.gdshaderinc` adds worn edges, dirt, rain streaks, moss and rust, so no two walls match.
 - **People**: `tools/people.gd` describes two bodies, their hair and every garment as smoothly
   blended shapes. `tools/bake.gd` turns them into skinned meshes in `client/people/`, and
   `client/avatar.gd` moves them: feet planted at the speed of the land, knees and hips solved to
@@ -177,7 +182,7 @@ Everything is modelled, painted and shaded in code.
 Preview places without starting a server:
 
 ```bash
-godot --path . -s tests/look.gd -- --out /tmp --scenes meadow,cliff,mesa,snow,fall,stream,lake,valley,abbey,stones,way,fen,blossom,steps
+godot --path . -s tests/look.gd -- --out /tmp --scenes meadow,cliff,mesa,snow,fall,stream,lake,valley,abbey,stones,way,fen,blossom,steps,base,door0,room1
 ```
 
 After changing `tools/megaliths.gd`, carve again:
@@ -203,6 +208,22 @@ See one tree close up, or as it looks from afar:
 
 ```bash
 godot --path . -s tests/grove.gd -- --kind oak#0 --out /tmp/oak.png --from 0,1.7,12 --away 0
+```
+
+The sheets on buildings are painted by a script over CC0 scans from [Poly Haven](https://polyhaven.com) (rough_wood,
+medieval_blocks_05, thatch_roof_angled, roof_slates_03, monastery_stone_floor, hessian_230, fabric_leather_02) and
+[ambientCG](https://ambientcg.com) (Wood048, TreeEnd005, Rock041, Rock048, Rock050, Plaster007, Metal021, Rust009). To make
+them again, with numpy, scipy and pillow (`--fetch` downloads the scans first):
+
+```bash
+python3 -I tools/art/surfaces.py --scans /tmp/scans --out client/textures --fetch
+```
+
+See building pieces without a world (`wood`, `stone`, `iron`, `things`, or `close`, `room`, `up`, `roof`, `back`, `stairs`
+with 0, 1 or 2 for the material), or count their triangles with `--count`:
+
+```bash
+godot --path . -s tests/pieces.gd -- --view wood,room1,things0 --out /tmp
 ```
 
 See people and creatures without a server (`start`, `gear`, `faces`, `looks`, `looks2`, `moves`, `run`, `roll`, `heavy`, `beasts`, `foes`, `herd`, `strike`, `blow`, `mire`, `tools`):

@@ -28,6 +28,7 @@ func _run() -> void:
 	root.add_child(view)
 	root.add_child(day)
 	day.waters = [view.water.material_override, view.river_mat]
+	day.lend(view.sward.veil)
 	root.add_child(air)
 	root.add_child(rain)
 	view.builds_per_frame = 60

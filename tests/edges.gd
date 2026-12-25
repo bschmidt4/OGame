@@ -35,6 +35,25 @@ func _slivers() -> ArrayMesh:
 			st.add_vertex(at[k])
 	return st.commit()
 
+## Grass makes its own slivers out of twelve numbers a tuft (client/shaders/sward.gdshader).
+func _tufts() -> Sward:
+	var s := Sward.new(true)
+	s.set_density(1.0)
+	var soil := PackedByteArray()
+	soil.resize(16 + 33 * 33 * 12)
+	soil.encode_float(8, -4.5)
+	soil.encode_float(12, 9.0)
+	for i in 33 * 33:
+		var bright := i * 7 % 256
+		for k: Array in [[1, i / 33 * 7], [2, 60 + i % 190], [4, bright], [5, bright], [6, 255 - bright], [7, 255]]: soil[16 + i * 12 + k[0]] = k[1]
+	var free := PackedByteArray()
+	free.resize(4096)
+	free.fill(TerrainJob.FREE)
+	s.ox = 16.0
+	s.oz = 24.0
+	s.lay(Vector2i.ZERO, soil, free, Sward.by_hand(soil, free, 3))
+	return s
+
 func _run() -> void:
 	var a := Args.parse()
 	root.msaa_3d = int(Args.one(a, "msaa", "2")) as Viewport.MSAA
@@ -51,6 +70,8 @@ func _run() -> void:
 	var stuff := MeshInstance3D.new()
 	stuff.mesh = _slivers()
 	root.add_child(stuff)
+	var tufts := _tufts()
+	root.add_child(tufts)
 	var probe := Probe.new()
 	var c := Compositor.new()
 	c.compositor_effects = [probe]
@@ -71,18 +92,21 @@ func _run() -> void:
 	var fur := ShaderMaterial.new()
 	fur.shader = preload("res://client/shaders/beast_fur.gdshader")
 	fur.set_shader_parameter("paint", Meshes.paint())
-	var mats := {"ground": Foliage.ground(), "boulder": Foliage.ground(0.6), "grass": Foliage.clutter("grass").surface_get_material(0), "leaf": Foliage.leaves("oak"),
+	var mats := {"ground": Foliage.ground(), "boulder": Foliage.ground(0.6), "grass": null, "reed": Foliage.clutter("reed").surface_get_material(0), "leaf": Foliage.leaves("oak"),
 		"toon": Meshes.plain(), "masonry": Meshes.masonry(), "bark": Foliage.bark(), "skin": Avatar._mat(0, 0, ""), "hair": Avatar._mat(1, 0, ""), "clothes": Avatar._mat(2, 0, "flax_shirt_a"), "fur": fur,
 		"wave": BossFx._wave_mat(BossFx.GOLD), "ice": BossFx._ice_mat(), "mist": mist, "creature": beast, "water": water, "river": river}
 	for n: String in mats:
 		if a.has("only") and Args.one(a, "only", "") != n: continue
 		stuff.material_override = mats[n]
+		stuff.visible = n != "grass"
+		tufts.visible = n == "grass"
 		day.update(t, 0.0)
 		for i in 2: await process_frame
 		probe.count = 0; probe.peak = 0.0; probe.spots.clear()
 		for i in 5: await process_frame
 		check(probe.count == 0 and probe.peak < 12.0, "%s: %d broken pixels, brightest %.1f %s" % [n, probe.count, probe.peak, probe.spots.slice(0, 3)])
 	stuff.visible = false
+	tufts.visible = false
 	if not a.has("only") or Args.one(a, "only", "") == "air":  # and nothing that drifts by may blind anyone
 		day.set_quality(0)
 		var lands := {"pollen": [0, 0, 0, 0, 0], "sand": [1, 0, 0, 0, 0], "ember": [0, 1, 0, 0, 0], "gloam fireflies": [0, 0, 1, 0, 0], "fen fireflies": [0, 0, 0, 1, 0], "petal": [0, 0, 0, 0, 1]}

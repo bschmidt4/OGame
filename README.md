@@ -138,8 +138,14 @@ Everything is modelled, painted and shaded in code.
   blended shapes. `tools/bake.gd` turns them into skinned meshes in `client/people/`, and
   `client/avatar.gd` moves them: feet planted at the speed of the land, knees and hips solved to
   meet the floor, springs for landings, hair and cloak. A player's looks follow from their account.
-- **Plants**: leaf cards with crown-shaped normals; grass grows in clumps that share height,
-  lean and tint (`client/foliage.gd`, `client/terrain_job.gd`).
+- **Plants**: leaf cards with crown-shaped normals (`client/foliage.gd`).
+- **Grass** (`client/sward.gd`, `client/gpu/sward_*.glsl`): the graphics card grows it afresh every frame. It holds
+  17 bytes of soil for every square metre within reach, and picks from it the tufts that are on the screen
+  and not hidden behind a hill, a wall or other grass, going by a pyramid of the last frame's depths
+  (`client/veil.gd`). Near your feet about 900 blades stand on a square metre. Further off three
+  of every four sink away each time the distance doubles, and the rest widen to cover as much. Past the last of them
+  the ground takes over their colour and sheen. The picture quality sets how thick and how far: 109 m on low,
+  165 m on high. Where there are no compute shaders, thinner patches are laid out once instead.
 - **Light**: `client/daylight.gd` tints sky, haze and ambient light for the hour and the land
   you stand in. `client/air.gd` adds pollen, snow, blown sand, embers, fireflies and mist.
 - **Clouds** (`client/clouds.gd`, `client/gpu/`): a layer of real volume, marched by compute shaders into
@@ -189,7 +195,7 @@ See a boss's moves moment by moment:
 godot --path . -s tests/bout.gd -- --who warden --move cleave --at 0.4,0.8,0.93 --out /tmp/bout.png
 ```
 
-Two more need a display. Run the first after changing any shader: it looks for pixels that are not a
+Three more need a display. Run the first after changing any shader: it looks for pixels that are not a
 sane amount of light, which glow would turn into white balls.
 
 ```bash
@@ -198,6 +204,13 @@ godot --path . --resolution 480x270 -s tests/edges.gd
 
 ```bash
 godot --path . --resolution 640x360 -s tests/rays.gd
+```
+
+The third counts the blades that grow, are in view and get drawn in six places, and checks, standing still and
+on the move, that leaving out the hidden ones changes nothing in the picture:
+
+```bash
+godot --path . --resolution 1280x720 -s tests/sward.gd -- --out /tmp/grass
 ```
 
 ## The trailer

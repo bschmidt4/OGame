@@ -21,6 +21,7 @@ func _init() -> void:
 	_saves()
 	_fights()
 	var w := WorldGen.new()
+	_grass(w)
 	var w2 := WorldGen.new()
 	# grid and point sampling agree, near and very far from the origin
 	for o: float in [0.0, -5120.0, 3.0e9]:
@@ -616,6 +617,24 @@ func _solve(d: Dictionary, st: Dictionary, g: int) -> bool:
 			for i in 3:
 				while st.puz[g].s[i] != pz.answer[i]: LandmarkGen.press(d, st, es[i])
 	return st.puz[g].done
+
+func _grass(w: WorldGen) -> void:
+	var d := TerrainJob.grass(w, 256.0, 256.0)
+	var soil: PackedByteArray = d.soil
+	var mask: PackedByteArray = d.mask
+	check((soil.size() + mask.size()) == Sward.WORDS * 4 and soil.decode_s32(0) == 8, "a patch of soil is as long as the card expects")
+	var worst := 0.0
+	for i in range(0, 33 * 33, 13):
+		worst = maxf(worst, absf(soil.decode_float(8) + soil.decode_u16(16 + i * 12) / 65535.0 * soil.decode_float(12) - w.height(256.0 + i % 33, 256.0 + i / 33)))
+	check(worst < 0.01, "grass stands on the ground (off by %.4f)" % worst)
+	var tufts := Sward.by_hand(soil, mask, 1)
+	check(tufts.size() > 12 * 2000, "a meadow is thick with it, laid out by hand too (%d tufts)" % (tufts.size() / 12))
+	TerrainJob.stamp_box(mask, 16.0, 16.0, Vector2(8, 4), 0.0)
+	tufts = Sward.by_hand(soil, mask, 1)
+	var under := 0
+	for i in range(0, tufts.size(), 12): under += int(absf(tufts[i + 3] - 16.0) < 7.5 and absf(tufts[i + 11] - 16.0) < 3.5)
+	check(under == 0, "none of it under a floor")
+	check(TerrainJob.lawn(Vector2(0, 0), 20.0, 1.0, 0.0) == 1.0 and TerrainJob.lawn(Vector2(0.5, -0.1), 20.0, 1.0, 0.0) < 0.02 and TerrainJob.lawn(Vector2(0, 0), 20.0, 0.6, 0.0) == 0.0, "thick on mild flats, sparse on sand, none on cliffs")
 
 func _far(w: WorldGen) -> void:
 	# a trillion metres out the ground is still smooth and still generated

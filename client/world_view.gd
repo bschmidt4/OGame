@@ -18,7 +18,8 @@ var tiles := {}      # Vector3i(x, z, size) -> {node, body, props, x, z, size}
 var jobs := {}       # key -> task id
 var done := []       # finished jobs, filled by worker threads
 var lock := Mutex.new()
-var grass := {}      # Vector2i -> node
+var sward := Sward.new()
+var grass := {}      # Vector2i -> {flora: node of flowers and ferns, soil, mask}
 var grass_jobs := {}
 var grass_density := 1.0
 var node_at := {}    # node key -> {tile, kind, index, t}
@@ -36,6 +37,7 @@ var doors := {}             ## MeshInstance3D -> its key, for things that may mo
 
 func _ready() -> void:
 	add_child(content)
+	add_child(sward)
 	ground_mat = Foliage.ground()
 	var p := PlaneMesh.new()
 	p.size = Vector2(VIEW * 2.4, VIEW * 2.4)
@@ -87,6 +89,7 @@ func recentre(x: float, z: float) -> Vector3:
 	oz = nz
 	for c: Node3D in content.get_children():
 		c.position += d
+	sward.slide(d, ox, oz)
 	if rays:
 		rays.slide(d)
 		for m: Variant in doors: doors[m][1].origin += d
@@ -250,6 +253,7 @@ func _finish_tile(k: Vector3i, d: Dictionary) -> void:
 	arr[Mesh.ARRAY_VERTEX] = d.v
 	arr[Mesh.ARRAY_NORMAL] = d.n
 	arr[Mesh.ARRAY_COLOR] = d.c
+	arr[Mesh.ARRAY_TEX_UV] = d.uv
 	arr[Mesh.ARRAY_INDEX] = d.i
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
@@ -423,41 +427,47 @@ func nodes_near(p: Vector3, r: float) -> Array:
 
 # ---------------------------------------------------------------- grass
 
+const FLORA := 94.0  ## metres of flowers, ferns and reeds
+
+static func _off(k: Vector2i, x: float, z: float) -> float:
+	return Vector2(maxf(absf(x - k.x * 32.0 - 16.0) - 16.0, 0), maxf(absf(z - k.y * 32.0 - 16.0) - 16.0, 0)).length()
+
 func _plan_grass(x: float, z: float) -> void:
+	if grass_density != sward.density: set_grass(grass_density)
 	var c := Vector2i(floori(x / 32.0), floori(z / 32.0))
-	var want := {}
+	var far := sward.reach() + 8.0
+	var n := ceili(far / 32.0)
 	if grass_density > 0.0:
-		for j in range(-4, 5):
-			for i in range(-4, 5):
+		var order: Array[Vector2i] = []
+		for j in range(-n, n + 1):
+			for i in range(-n, n + 1):
 				var k := c + Vector2i(i, j)
-				if Vector2(maxf(absf(x - k.x * 32.0 - 16.0) - 16.0, 0), maxf(absf(z - k.y * 32.0 - 16.0) - 16.0, 0)).length() < 94.0:
-					want[k] = true
-	for k: Vector2i in want:
-		if not grass.has(k) and not grass_jobs.has(k):
-			var n := int(8200 * grass_density)
+				if not grass.has(k) and not grass_jobs.has(k) and _off(k, x, z) < far: order.append(k)
+		order.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return _off(a, x, z) < _off(b, x, z))
+		for k in order.slice(0, maxi(24 - grass_jobs.size(), 0)):
 			grass_jobs[k] = WorkerThreadPool.add_task(func() -> void:
-				var b := TerrainJob.grass(gen, k.x * 32.0, k.y * 32.0, n)
+				var b := TerrainJob.grass(gen, k.x * 32.0, k.y * 32.0)
+				if sward.rd == null: b.tufts = Sward.by_hand(b.soil, b.mask, hash(k))
 				lock.lock()
 				done.append(["grass", k, b])
 				lock.unlock())
 	for k: Vector2i in grass.keys():
-		if want.has(k) and grass[k]:  # thin out with distance
-			var d := Vector2(maxf(absf(x - k.x * 32.0 - 16.0) - 16.0, 0), maxf(absf(z - k.y * 32.0 - 16.0) - 16.0, 0)).length()
-			for c1: MultiMeshInstance3D in grass[k].get_children():
-				var mm := c1.multimesh
-				# the shader thins blade by blade; this only spares the GPU those it would drop anyway
-				mm.visible_instance_count = ceili(mm.instance_count * lerpf(1.0, 0.22, smoothstep(4.0, 60.0, d)))
-		if not want.has(k):
-			if grass[k]:
-				grass[k].queue_free()
+		var d := _off(k, x, z)
+		if d > far + 32.0 or grass_density == 0.0:
+			grass[k].flora.queue_free()
+			sward.lift(k)
 			grass.erase(k)
+		else:
+			grass[k].flora.visible = d < FLORA
+			sward.thin(k, d)
+	for k: Vector2i in trodden:
+		if grass.has(k): _stamp_built(k)
+	trodden.clear()
 
 func set_grass(density: float) -> void:
 	grass_density = density
-	for k: Vector2i in grass:
-		if grass[k]:
-			grass[k].queue_free()
-	grass.clear()
+	sward.set_density(density)
+	ground_mat.set_shader_parameter("grown", sward.reach() if density > 0.0 else 0.0)
 
 func _finish_grass(k: Vector2i, bufs: Dictionary) -> void:
 	WorkerThreadPool.wait_for_task_completion(grass_jobs[k])
@@ -465,14 +475,38 @@ func _finish_grass(k: Vector2i, bufs: Dictionary) -> void:
 	var n := Node3D.new()
 	n.position = to_scene(k.x * 32.0, 0, k.y * 32.0)
 	content.add_child(n)
-	for kind: String in bufs:
+	for kind: String in TerrainJob.FLORA:
 		if bufs[kind]:
 			var mi := _scatter(n, Foliage.clutter(kind), bufs[kind])
 			mi.set_instance_shader_parameter("total", float(mi.multimesh.instance_count))
-			if kind != "grass":
+			if kind != "reed":
 				mi.visibility_range_end = 70.0
 				mi.visibility_range_end_margin = 6.0
-	grass[k] = n
+	grass[k] = {"flora": n, "soil": bufs.soil, "mask": bufs.mask, "tufts": bufs.get("tufts", PackedFloat32Array())}
+	_stamp_built(k)
+
+var trodden := {}  ## patches where something was built or came down
+
+## Marks the patches a building stands on, to be laid again.
+func _tread(at: Vector3) -> void:
+	for o: Vector2 in [Vector2(-3, -3), Vector2(3, -3), Vector2(-3, 3), Vector2(3, 3)]:
+		trodden[Vector2i(floori((at.x + ox + o.x) / 32.0), floori((at.z + oz + o.y) / 32.0))] = true
+
+## Lays a patch, with no grass under what people have built low over it.
+func _stamp_built(k: Vector2i) -> void:
+	var p: Dictionary = grass[k]
+	var mask: PackedByteArray = p.mask
+	var corner := to_scene(k.x * 32.0, 0, k.y * 32.0)
+	for s: Node3D in structs.values():
+		if not s.has_meta("low"): continue
+		var at := s.position - corner
+		if at.x < -4.0 or at.z < -4.0 or at.x > 36.0 or at.z > 36.0: continue
+		var m := Vector2i(clampi(roundi(at.x), 0, 32), clampi(roundi(at.z), 0, 32))
+		if at.y + s.get_meta("low") - p.soil.decode_float(8) - p.soil.decode_u16(16 + (m.y * 33 + m.x) * 12) / 65535.0 * p.soil.decode_float(12) > 0.6: continue
+		if mask == p.mask: mask = mask.duplicate()
+		var half: Vector2 = s.get_meta("half")
+		TerrainJob.stamp_box(mask, at.x, at.z, half, s.rotation.y)
+	sward.lay(k, p.soil, mask, p.tufts)
 
 # ---------------------------------------------------------------- landmarks and buildings
 
@@ -537,6 +571,7 @@ func _region_closed(r: Vector2i) -> void:
 func _struct_gone(r: Vector2i, id: String) -> void:
 	var k := "%d,%d/%s" % [r.x, r.y, id]
 	if structs.has(k):
+		_tread(structs[k].position)
 		_ray_out(structs[k])
 		structs[k].queue_free()
 		structs.erase(k)
@@ -595,6 +630,10 @@ func _struct_set(r: Vector2i, id: String, s: Dictionary) -> void:
 		if s.get("open", false): body.rotation.y += SWING
 	body.set_meta("struct", [r, id])
 	if s.has("gx"): body.set_meta("mat", s.get("mat", 0))
+	var bulk := mi.mesh.get_aabb()
+	body.set_meta("low", bulk.position.y)
+	body.set_meta("half", Vector2(maxf(-bulk.position.x, bulk.end.x), maxf(-bulk.position.z, bulk.end.z)))
+	_tread(body.position)
 	content.add_child(body)
 	structs["%d,%d/%s" % [r.x, r.y, id]] = body
 	mi.mesh.set_meta("lasting", true)

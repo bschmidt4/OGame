@@ -36,6 +36,21 @@ func tap_q() -> void:
 		await create_timer(0.1).timeout
 	check(await until(func() -> bool: return game.session.me.held == "torch", 2), "Q holds the torch")
 
+## The highest wall of rock in this region with level ground before it.
+func _cliff() -> Dictionary:
+	var best := {"top": -1e9, "y": 0.0}
+	for i in 9000:
+		var x := 60.0 + w.rand01(i, 1, 9) * 390.0
+		var z := 60.0 + w.rand01(i, 2, 9) * 390.0
+		var yaw := w.rand01(i, 3, 9) * TAU
+		var d := Vector2(-sin(yaw), -cos(yaw))
+		var h := w.height(x, z)
+		var foot := w.height(x + d.x * 3.0, z + d.y * 3.0)
+		var top := w.height(x + d.x * 12.0, z + d.y * 12.0)
+		if h > 1.0 and w.water(x, z) < h and absf(foot - h) < 1.2 and top - h > best.top - best.y and absf(w.height(x + d.x * 16.0, z + d.y * 16.0) - top) < 1.0 and w.landmarks(Vector2i.ZERO).all(func(l: Dictionary) -> bool: return Vector2(x - l.x, z - l.z).length() > l.r + 20.0):
+			best = {"x": x, "z": z, "y": h, "top": top, "yaw": yaw}
+	return best
+
 func _run() -> void:
 	port = int(Args.one(Args.parse(), "port", "20000"))
 	var data := OS.get_cache_dir().path_join("ogame-play-%d-%d" % [port, randi()])
@@ -63,39 +78,44 @@ func _run() -> void:
 	check(await until(func() -> bool: return p.avatar.worn == 0 and game.session.me.inv.has("flax_shirt"), 3), "and takes it off")
 	await tap_q()
 
-	# climb the tower, resting nowhere: 200 stamina is what two cores give
-	var l: Dictionary = w.landmarks(Vector2i.ZERO).filter(func(t: Dictionary) -> bool: return t.type == "tower")[0]
-	var e: Dictionary = LandmarkGen.build(l).elems[0]
-	await put(l.x, l.y + 1.0, l.z + 5.2)
-	p.yaw = 0.0
+	# climb a cliff, resting nowhere: 200 stamina is what two cores give
+	var cliff := _cliff()
+	await put(cliff.x, cliff.y + 0.5, cliff.z)
+	p.yaw = cliff.yaw
 	p.auto = {"move": Vector2(0, -1)}
-	check(await until(func() -> bool: return p.climbing, 3), "starts climbing by walking into the wall")
+	# cliffs begin with a bank just too steep to walk, which keeps the rock out of reach until you jump
+	var leap := func() -> bool:
+		p.auto["jump"] = p.is_on_floor() and p.is_on_wall()
+		return p.climbing
+	check(await until(leap, 8), "starts climbing by jumping at the rock")
+	p.auto.erase("jump")
 	var y0 := p.position.y
-	await until(func() -> bool: return p.spent or not p.climbing and p.mantle <= 0.0, 25)
-	check(p.position.y > y0 + 12.0 or p.position.y - y0 > 7.0, "one wheel of stamina climbs %.1f m" % (p.position.y - y0))
-	p.auto = {"move": Vector2(0, -1)}
-	await put(l.x, l.y + 1.0, l.z + 5.2)
-	p.spent = false
-	var top: float = l.y + e.p.y
-	var stuck := await until(func() -> bool: p.stamina = 100.0; p.spent = false; return p.position.y > top - 0.3 and p.is_on_floor(), 40)
-	check(stuck, "climbs the whole %d m tower and over the edge (reached %.1f of %.1f)" % [e.p.y, p.position.y - l.y, e.p.y])
-	p.auto = {}
-	await create_timer(0.3).timeout
-	var used := []
-	game.session.act("use", [0, 0, l.q, 0], func(ok: bool, _t: String) -> void: used.append(ok))
-	await until(func() -> bool: return used.size() > 0, 2)
-	check(used == [true], "wakes the tower")
-	# run off the far side and glide
-	p.yaw = PI
-	p.auto = {"move": Vector2(0, -1)}
+	await until(func() -> bool: return p.spent or not p.climbing and p.mantle <= 0.0 and p.position.y > cliff.top - 2.0, 25)
+	check(p.position.y - y0 > 7.0, "one wheel of stamina climbs %.1f m" % (p.position.y - y0))
+	var stuck := await until(func() -> bool: p.stamina = 100.0; p.spent = false; return p.position.y > cliff.top - 1.0 and p.is_on_floor(), 40)
+	check(stuck, "climbs a cliff of %.0f m and over the edge (reached %.1f)" % [cliff.top - cliff.y, p.position.y - cliff.y])
+	# turn round, run off it and glide
+	await create_timer(0.6).timeout
+	p.yaw = cliff.yaw + PI
+	p.auto = {"move": Vector2(0, -1), "sprint": true}
 	await until(func() -> bool: return p.air_time > 0.3, 6)
 	p.auto["jump"] = true
 	check(await until(func() -> bool: return p.gliding, 2), "opens the paraglider in the air")
 	a = p.position
-	await create_timer(3.0).timeout
-	check(p.gliding and Vector2(a.x - p.position.x, a.z - p.position.z).length() > 15 and a.y - p.position.y < 9, "glides %.0f m while sinking %.1f m" % [Vector2(a.x - p.position.x, a.z - p.position.z).length(), a.y - p.position.y])
+	await until(func() -> bool: return not p.gliding, 2.0)
+	check(Vector2(a.x - p.position.x, a.z - p.position.z).length() > 8 and a.y - p.position.y < 7, "glides %.0f m while sinking %.1f m" % [Vector2(a.x - p.position.x, a.z - p.position.z).length(), a.y - p.position.y])
 	await until(func() -> bool: return p.is_on_floor(), 25)
 	check(game.session.me.hp > 99, "and lands unhurt")
+	p.auto = {}
+
+	# a waystone wakes under a hand, and shows it
+	var l := w.circle(Vector2i.ZERO, w.way_slot(Vector2i.ZERO))
+	await put(l.x + 0.3, l.y + 0.3, l.z + 1.0)
+	check(await until(func() -> bool: return game._use_target().get("label", "") == "Lay a hand on the stone", 3), "a waystone offers itself")
+	var touch := game._use_target()
+	game.session.act(touch.act, touch.args)
+	var ring: Site = game.view.sites[Vector3i(0, 0, l.q)]
+	check(await until(func() -> bool: return ring.known(), 3) and game._use_target().get("args", []) != touch.args, "wakes, and asks no more")
 
 	# a vault gate is solid until its puzzle is solved
 	var v: Dictionary = w.landmarks(Vector2i.ZERO).filter(func(t: Dictionary) -> bool: return t.type == "vault")[0]
@@ -195,7 +215,7 @@ func _run() -> void:
 		var x := 3000.0 + w.rand01(i, 1, 9) * 5000.0
 		var z := (w.rand01(i, 2, 9) - 0.5) * 5000.0
 		if w.height(x, z) < -6.0: sea = Vector2(x, z); break
-	# one step at a time: links only reach neighbouring regions, so this uses the tower's rules
+	# one step at a time: links only reach neighbouring regions, so this uses the rules of travel
 	await put(sea.x, 0.5, sea.y)
 	check(absf(p.position.x) < 1500 and game.view.ox != 0.0, "far from home the scene is re-centred (origin %d, %d)" % [game.view.ox, game.view.oz])
 	await until(func() -> bool: return p.mode == Avatar.SWIM, 5)

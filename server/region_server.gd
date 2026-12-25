@@ -80,7 +80,7 @@ func _load() -> void:
 			if structs[id].t == "keg": fuses[id] = structs[id].at
 		away = Time.get_unix_time_from_system() - s.at
 	for q: int in lms:
-		if not sites.has(q):
+		if not sites.has(q) or sites[q].puz.size() != lms[q].def.puzzles.size():  # new, or something else stands there now
 			sites[q] = _fresh_site(q)
 
 func _fresh_site(q: int) -> Dictionary:
@@ -410,7 +410,7 @@ func _tick_player(p: Dictionary, now: float) -> void:
 		p.dirty = true
 	if p.dirty and frame % 2 == 0:
 		p.dirty = false
-		_tell(p, ["me", {"hp": p.hp, "max_hp": p.max_hp, "hunger": p.hunger, "stam": p.stam, "inv": p.inv, "gear": p.gear, "wear": p.wear, "held": p.held, "towers": p.towers, "seen": p.seen, "dead": p.dead, "temp": p.get("temp", 15.0), "wet": p.get("wet", 0.0), "venom": p.get("venom", 0.0), "proof": maxf(p.get("proof", 0.0) - now, 0.0), "bed": p.bed}])
+		_tell(p, ["me", {"hp": p.hp, "max_hp": p.max_hp, "hunger": p.hunger, "stam": p.stam, "inv": p.inv, "gear": p.gear, "wear": p.wear, "held": p.held, "ways": p.ways, "seen": p.seen, "dead": p.dead, "temp": p.get("temp", 15.0), "wet": p.get("wet", 0.0), "venom": p.get("venom", 0.0), "proof": maxf(p.get("proof", 0.0) - now, 0.0), "bed": p.bed}])
 	if not p.dead and not p.leaving and (frame + p.pid) % 5 == 0 and world.in_lava(p.x, p.y, p.z):
 		_hurt(p, 14.0, "the fire")
 	if p.has("line"):
@@ -766,12 +766,12 @@ func _do(p: Dictionary, seq: int, name_: String, a: Array) -> void:
 			else:
 				_teleport(p, Cfg.SPAWN.x, world.height(Cfg.SPAWN.x, Cfg.SPAWN.y) + 0.5, Cfg.SPAWN.y)
 		"travel":
-			if not _args(a, [TYPE_INT, TYPE_INT]) or [a[0], a[1]] not in p.towers:
+			if not _args(a, [TYPE_INT, TYPE_INT, TYPE_INT]) or a not in p.ways:
 				return
-			for lm: Dictionary in world.landmarks(Vector2i(a[0], a[1])):
-				if lm.type == "tower":
-					var e: Dictionary = LandmarkGen.build(lm).elems[0]
-					_teleport(p, lm.x + e.p.x, lm.y + e.p.y + 0.3, lm.z + e.p.z + 0.6)
+			var lm := world.circle(Vector2i(a[0], a[1]), a[2])
+			if lm:
+				var to: Vector3 = LandmarkGen.build(lm).stand
+				_teleport(p, lm.x + to.x, lm.y + to.y + 0.3, lm.z + to.z)
 			_res(p, seq, true)
 
 func _send_op(p: Dictionary, seq: int, to: Vector2i, act: String, d: Dictionary) -> void:
@@ -802,8 +802,8 @@ func _apply(p: Dictionary, fx: Dictionary) -> void:
 			p.wear.erase(fx.wear)
 			Items.take(p.inv, {fx.wear: 1})
 			_tell(p, ["toast", "Your %s broke" % Items.DEF[fx.wear].name.to_lower()])
-	if fx.has("tower") and fx.tower not in p.towers:
-		p.towers.append(fx.tower)
+	if fx.has("way") and fx.way not in p.ways:
+		p.ways.append(fx.way)
 	if fx.has("bed"):
 		p.bed = fx.bed
 	if fx.has("open"):
@@ -1210,8 +1210,8 @@ func _use(by: Dictionary, d: Dictionary) -> Dictionary:
 		return _no("Something is in the way")
 	if e.type == "ember":
 		return {"ok": true, "msg": "The ember knows you. Fall near here and you wake beside it", "ember": [site.x + e.p.x, site.y + e.p.y, site.z + e.p.z + 1.4]}
-	if e.type == "beacon":
-		return {"ok": true, "msg": "The tower remembers you. Travel here from the map.", "tower": [region.x, region.y]}
+	if e.type == "way":
+		return {"ok": true, "msg": "The stone remembers your hand. Travel here from the map", "way": [region.x, region.y, d.q]}
 	if e.type == "chest":
 		if d.i in st.open:
 			return _no("Empty")

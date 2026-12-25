@@ -35,9 +35,9 @@ Port 7701 is for the servers only and listens on localhost.
 | Right mouse | heavy blow: slow, twice the harm, and it shakes a great foe's footing. Either button in the air strikes as you land |
 | T or middle mouse | lock your eyes on a creature or person |
 | H | eat the best food for your wounds |
-| E | use: puzzles, chests, beds, plants, towers |
+| E | use: puzzles, chests, beds, plants, waystones |
 | Q | next tool or weapon |
-| Tab / M | satchel, clothes and crafting / map (click a woken tower to travel) |
+| Tab / M | satchel, clothes and crafting / map (click a ringed stone circle to travel) |
 | B | build: click places, wheel chooses, R turns, X demolishes, F strengthens or mends |
 | Enter | chat. `/found NAME`, `/invite PLAYER`, `/join ALLIANCE`, `/leave`, `/kick PLAYER`, `/a TEXT`, `/who` |
 | G / Esc | picture quality (low, medium, high, ultra) / settings, and leaving the world |
@@ -51,9 +51,12 @@ Port 7701 is for the servers only and listens on localhost.
   edge and takes no storage.
 - **Rivers** rise in the hills, drop over cliffs as waterfalls, fill lakes and run to the sea. The
   current carries swimmers along.
-- **Landmarks**, each generated from its own seed: vaults (dungeons of locked rooms), climbable
-  towers, ruined abbeys, great walls, painted doors in the rock, stone circles, ruins and enemy
+- **Landmarks**, each generated from its own seed: vaults (dungeons of locked rooms), ruined
+  abbeys, great walls, painted doors in the rock, stone circles, ruins and enemy
   camps. Every puzzle is built so it can be solved.
+- **Waystones**: in every stone circle leans one carved stone. Lay a hand on it and it remembers you: pale
+  lichen fills its spirals, and from the map you can travel to any circle that knows you, however far. The
+  map shows the regions you have walked, and the land just round each circle that knows you.
 - **Great foes** wait in two kinds of place: Orrin, Warden of the Drowned Sun, in a ruined court under a
   gilded ring, and Vharn the Rimefang among the bones of something larger. Walk through the mist and
   they wake. Each has about ten moves, held back now and then to catch an early roll, strung together
@@ -134,6 +137,9 @@ Everything is modelled, painted and shaded in code.
 - **Rivers** (`shared/rivers.gd`): the world is a lattice of basins, each draining to its steepest lower
   neighbour. Levels only ever fall, so any server can work out its own stretch without the rest.
 - **Rock**: `tools/rock.gd` carves the texture on cliffs and boulders into `client/textures/`.
+- **Stone circles**: `tools/megaliths.gd` carves the standing stones, the packing stones round their feet and
+  the pecked signs into `client/stones/`, after photographs of Callanish, Castlerigg, Newgrange and Kilmartin.
+  `client/megalith.gd` stands them, and `client/shaders/megalith.gdshader` paints grain, lichen, moss and signs.
 - **People**: `tools/people.gd` describes two bodies, their hair and every garment as smoothly
   blended shapes. `tools/bake.gd` turns them into skinned meshes in `client/people/`, and
   `client/avatar.gd` moves them: feet planted at the speed of the land, knees and hips solved to
@@ -150,11 +156,18 @@ Everything is modelled, painted and shaded in code.
   don't show in reflections.
 - **Changing the land**: raise `TERRAIN` in `shared/cfg.gd`. A world saved on older land is
   moved aside, never deleted, and a new one begins.
+- **Changing what a character is saved with**: `Store.renew` in `shared/store.gd` brings older ones up to date.
 
 Preview places without starting a server:
 
 ```bash
-godot --path . -s tests/look.gd -- --out /tmp --scenes meadow,cliff,mesa,snow,fall,stream,lake,valley,abbey,fen,blossom,steps
+godot --path . -s tests/look.gd -- --out /tmp --scenes meadow,cliff,mesa,snow,fall,stream,lake,valley,abbey,stones,way,fen,blossom,steps
+```
+
+After changing `tools/megaliths.gd`, carve again:
+
+```bash
+godot --headless --path . -s tools/megaliths.gd
 ```
 
 After changing `tools/people.gd` or `tools/beasts.gd`, bake again (allow a good few minutes; `--only` takes parts of the work):
@@ -177,8 +190,8 @@ GODOT=godot tests/run.sh
 
 This checks the generator and solves hundreds of vaults, then starts real servers and sends bots
 across borders, through crafting and building, a raid on a locked house, a server crash, a restart, a vault and a death.
-It also plays the real client's movement headless and walks a player through an abbey, both arenas and a
-painted door. `tests/shots.gd` takes screenshots of the running game.
+It also plays the real client's movement headless and walks a player through an abbey, both arenas, a
+stone circle and a painted door, and up the great wall. `tests/shots.gd` takes screenshots of the running game.
 
 `tests/duel.gd` plays 18 boss fights against simulated players of middling skill, and checks that each
 move can be rolled through at up to 120 ms of lag. `tests/fight.gd` fights both for real, client and servers.

@@ -8,7 +8,6 @@ const MATS := {
 	"ashlar": Color(0.47, 0.47, 0.42), "slate": Color(0.25, 0.27, 0.32), "bronze": Color(0.44, 0.30, 0.19), "metal": Color(0.22, 0.42, 0.50),
 	"hide": Color(0.70, 0.58, 0.42), "rock": Color.WHITE, "bone": Color(0.80, 0.755, 0.64), "ice": Color(0.55, 0.80, 0.95),
 }
-const BLUE := Color(0.36, 0.86, 1.0)
 const ORANGE := Color(1.0, 0.58, 0.20)
 
 var region: Vector2i
@@ -18,6 +17,8 @@ var state := {}
 var bodies: Array[StaticBody3D] = []
 var elems := []     # per def.elems: {node, set: Callable}
 var gates := []
+var signs := {}     # elem index -> the standing stone that bears its sign
+var waystone: MeshInstance3D
 var lamps: Array[OmniLight3D] = []
 var near := false
 
@@ -41,6 +42,11 @@ func setup(r: Vector2i, l: Dictionary) -> void:
 	var lush: float = l.rock < 0.6 and l.rock > 0.15
 	for b: Dictionary in def.boxes:
 		i += 1
+		if b.get("shape", "") == "menhir":
+			var m := Megalith.raise(self, climb, l, b, i)
+			if b.has("way"): waystone = m
+			elif b.has("elem"): signs[b.elem] = m
+			continue
 		var t := Transform3D(Basis(Vector3.UP, b.yaw) * Basis(Vector3.RIGHT, b.tilt) * Basis(Vector3.BACK, b.get("roll", 0.0)), b.p)
 		var c: Color = MATS[b.mat]
 		var into := "solid"
@@ -122,14 +128,14 @@ func setup(r: Vector2i, l: Dictionary) -> void:
 		o.position = p
 		o.omni_range = 9.0
 		o.light_energy = 1.1
-		o.light_color = Color(0.62, 0.86, 1.0) if lm.type == "vault" else Color(0.40, 0.85, 1.0) if lm.type == "mural" else Color(1.0, 0.68, 0.36)
+		o.light_color = Color(1.0, 0.80, 0.55) if lm.type == "vault" else Color(1.0, 0.68, 0.36)
 		o.distance_fade_enabled = true
 		o.distance_fade_begin = 45.0
 		o.distance_fade_length = 15.0
 		add_child(o)
 		lamps.append(o)
 		if lm.type == "vault":
-			add_child(_glow_box(p + Vector3(0, 0.6, 0), Vector3(0.5, 0.35, 0.5), BLUE, PI / 4))
+			add_child(_glow_box(p + Vector3(0, 0.6, 0), Vector3(0.5, 0.35, 0.5), ORANGE, PI / 4))
 	if def.has("mist"):
 		_mist(def.mist)
 	if lm.type == "camp":
@@ -184,7 +190,7 @@ static func _ivy(out: SurfaceTool, rng: RandomNumberGenerator, t: Transform3D, s
 		var c := Color(0.22, 0.42, 0.14).lerp(Color(0.52, 0.66, 0.22), rng.randf())
 		Foliage.card(out, t * p, t.basis * x, t.basis * x.cross(f), (t.basis * n + Vector3(0, 0.5, 0)).normalized(), c, 0.8)
 
-## The painted door: a pointed slab with a stepped emblem in light, mirrored about its middle.
+## The painted door: a pointed slab with a stepped emblem in old gilding, mirrored about its middle.
 func _painted_door(body: Node3D, w: float, h: float) -> void:
 	var st := Meshes.begin()
 	var spring := h - w * 0.95
@@ -196,7 +202,7 @@ func _painted_door(body: Node3D, w: float, h: float) -> void:
 		pts.append(Vector2(-pts[i + 2].x, pts[i + 2].y))
 	Meshes.hull(st, Transform3D.IDENTITY, pts, 0.4, Color(0.10, 0.30, 0.62))
 	var m := MeshInstance3D.new()
-	m.mesh = Meshes.finish(st, Meshes.toon("painted", {"course": Vector2(1.1, 0.42), "paint_amount": 0.9, "paint_scale": 0.5, "local_space": true, "glow": 0.55, "rim": 0.0}))
+	m.mesh = Meshes.finish(st, Meshes.toon("painted", {"course": Vector2(1.1, 0.42), "paint_amount": 0.9, "paint_scale": 0.5, "local_space": true, "glow": 0.12, "rim": 0.0}))
 	body.add_child(m)
 	var lines := Meshes.begin()
 	var rng := RandomNumberGenerator.new()
@@ -208,12 +214,12 @@ func _painted_door(body: Node3D, w: float, h: float) -> void:
 		while x < reach - 0.2:
 			var l := minf(rng.randf_range(0.25, 0.9), reach - x)
 			for s: float in [-1.0, 1.0]:
-				Meshes.box(lines, Transform3D(Basis.IDENTITY, Vector3(s * (x + l * 0.5), y, 0.2)), Vector3(l, 0.07, 0.05), Color(0.42, 0.72, 0.95))
+				Meshes.box(lines, Transform3D(Basis.IDENTITY, Vector3(s * (x + l * 0.5), y, 0.2)), Vector3(l, 0.07, 0.05), Color(0.92, 0.72, 0.36))
 				if rng.randf() < 0.4 and row < 12:
-					Meshes.box(lines, Transform3D(Basis.IDENTITY, Vector3(s * (x + l), y + 0.18, 0.2)), Vector3(0.07, 0.40, 0.05), Color(0.30, 0.62, 0.90))
+					Meshes.box(lines, Transform3D(Basis.IDENTITY, Vector3(s * (x + l), y + 0.18, 0.2)), Vector3(0.07, 0.40, 0.05), Color(0.80, 0.58, 0.26))
 			x += l + rng.randf_range(0.2, 0.7)
 	var ml := MeshInstance3D.new()
-	ml.mesh = Meshes.finish(lines, Meshes.toon("painted_lines", {"glow": 0.8, "rim": 0.0}))
+	ml.mesh = Meshes.finish(lines, Meshes.toon("painted_lines", {"glow": 0.22, "rim": 0.0}))
 	body.add_child(ml)
 
 func _glow_box(p: Vector3, s: Vector3, c: Color, tilt := 0.0) -> MeshInstance3D:
@@ -280,7 +286,7 @@ func _element(e: Dictionary) -> Dictionary:
 	var out := {"node": n, "e": e, "lit": null, "head": null, "lid": null}
 	var st := Color(0.55, 0.53, 0.52)
 	match e.type:
-		"seq":
+		"seq" when lm.type != "stones":
 			n.add_child(_mesh([[Vector3(0, 0.4, 0), Vector3(0.6, 0.8, 0.6), st], [Vector3(0, 0.85, 0), Vector3(0.8, 0.14, 0.8), MATS.gold]]))
 			out.lit = _glow_box(Vector3(0, 1.2, 0), Vector3(0.34, 0.34, 0.34), LandmarkGen.GLYPHS[e.k], PI / 4)
 			n.add_child(out.lit)
@@ -292,8 +298,16 @@ func _element(e: Dictionary) -> Dictionary:
 			n.add_child(_mesh([[Vector3(0, 0.2, 0), Vector3(1.1, 0.4, 1.1), MATS.gold]]))
 			out.head = Node3D.new()
 			out.head.add_child(_mesh([[Vector3(0, 1.0, 0), Vector3(0.6, 1.2, 0.5), st], [Vector3(0, 1.85, 0), Vector3(0.5, 0.5, 0.5), st], [Vector3(0, 1.8, -0.42), Vector3(0.16, 0.16, 0.5), MATS.gold]]))
-			out.head.add_child(_glow_box(Vector3(0, 1.95, -0.26), Vector3(0.34, 0.08, 0.04), BLUE))
+			out.head.add_child(_glow_box(Vector3(0, 1.95, -0.26), Vector3(0.34, 0.08, 0.04), ORANGE))
 			n.add_child(out.head)
+		"chest" when lm.type == "stones":  # a grave box of slabs under a capstone
+			n.add_child(_mesh([[Vector3(0, 0.12, 0), Vector3(1.2, 0.3, 0.9), Color(0.16, 0.13, 0.10)], [Vector3(-0.2, 0.32, 0.05), Vector3(0.34, 0.14, 0.26), MATS.gold], [Vector3(0.22, 0.30, -0.1), Vector3(0.18, 0.10, 0.30), MATS.bronze]]))
+			out.lid = Node3D.new()
+			out.lid.position = Vector3(0, 0.60, -0.55)
+			var cap := Megalith.capstone(lm)
+			cap.position.z = 0.55
+			out.lid.add_child(cap)
+			n.add_child(out.lid)
 		"chest":
 			var c := MATS.gold if e.loot in ["vault", "stones", "abbey", "mural", "court", "lair"] else Meshes.WOOD
 			n.add_child(_mesh([[Vector3(0, 0.35, 0), Vector3(1.2, 0.7, 0.8), c * 0.9], [Vector3(0, 0.35, 0.41), Vector3(0.24, 0.3, 0.06), Color(0.95, 0.85, 0.5)]]))
@@ -308,9 +322,14 @@ func _element(e: Dictionary) -> Dictionary:
 			n.add_child(_mesh([[Vector3(0, 0.05, 0), Vector3(0.8, 0.10, 0.8), Color(0.26, 0.24, 0.23)], [Vector3(0, 0.75, 0), Vector3(0.07, 1.3, 0.025), Color(0.42, 0.40, 0.38)], [Vector3(0, 1.18, 0), Vector3(0.34, 0.06, 0.06), MATS.gold], [Vector3(0, 1.36, 0), Vector3(0.05, 0.30, 0.05), MATS.bronze]]))
 			out.lit = fire(Vector3(0, 0.16, 0), 0.75)
 			n.add_child(out.lit)
-		"beacon":
-			n.add_child(_mesh([[Vector3(0, 0.55, 0), Vector3(0.7, 1.1, 0.5), st]]))
-			out.lit = _glow_box(Vector3(0, 1.15, 0), Vector3(0.6, 0.1, 0.42), BLUE)
+		"way":  # a little warmth before the stone, once it knows you
+			out.lit = OmniLight3D.new()
+			out.lit.position = Vector3(0, 1.7, 0.7)
+			out.lit.light_color = Color(1.0, 0.76, 0.44)
+			out.lit.light_energy = 0.0
+			out.lit.omni_range = 5.0
+			out.lit.distance_fade_enabled = true
+			out.lit.distance_fade_begin = 45.0
 			n.add_child(out.lit)
 	return out
 
@@ -360,6 +379,17 @@ func set_near(on: bool) -> void:
 		else:
 			remove_child(b)
 
+func known() -> bool:
+	return waystone != null and waystone.get_meta("awake", 0.0) == 1.0
+
+## Shows whether this circle remembers the player who is looking at it.
+func know(on: bool, slowly := false) -> void:
+	if waystone == null or on == known(): return
+	Megalith.wake(waystone, on, slowly)
+	var lamp: OmniLight3D = elems[-1].lit
+	if slowly: create_tween().tween_property(lamp, "light_energy", 0.45 if on else 0.0, 2.4)
+	else: lamp.light_energy = 0.45 if on else 0.0
+
 func set_state(st: Dictionary) -> void:
 	state = st
 	refresh(is_inside_tree())
@@ -372,6 +402,9 @@ func refresh(animate: bool) -> void:
 			"seq":
 				var s: Dictionary = state.puz[e.puz]
 				var on: bool = s.done or def.puzzles[e.puz].answer.find(e.k) < s.s
+				if signs.has(i):
+					Megalith.wake(signs[i], on, animate)
+					continue
 				o.lit.material_override.emission_energy_multiplier = 3.2 if on else 0.35
 				o.lit.position.y = 1.45 if on else 1.2
 			"light":

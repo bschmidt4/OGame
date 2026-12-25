@@ -510,7 +510,13 @@ func _add_site(r: Vector2i, lm: Dictionary) -> Site:
 	if rays: _ray_in(s)
 	if session.regions.has(r) and session.regions[r].sites.has(lm.q):
 		s.set_state(session.regions[r].sites[lm.q])
+	s.know([r.x, r.y, lm.q] in session.me.get("ways", []))
 	return s
+
+## The circles that remember this player show it.
+func known(ways: Array) -> void:
+	for k: Vector3i in sites:
+		sites[k].know([k.x, k.y, k.z] in ways, true)
 
 func _region_opened(r: Vector2i) -> void:
 	var g: Dictionary = session.regions[r]

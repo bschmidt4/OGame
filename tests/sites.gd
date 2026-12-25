@@ -38,6 +38,7 @@ func _run() -> void:
 	await _walk("mural", [Vector3(0, 0, 11), Vector3(0, 0, 1.6), Vector3(0, 0, -4.0)], true)
 	await _walk("court", [Vector3(0, 0, 31), Vector3(0, 0, 14), Vector3(0, 0, -3), Vector3(0, 0, -17.5)], false)
 	await _walk("lair", [Vector3(0, 0, 27), Vector3(0, 0, 12), Vector3(0, 0, -6)], false)
+	await _walk("stones", [Vector3(0.2, 0, 14), Vector3(0.2, 0, 3.4), Vector3(0.2, 0, 1.2)], false)
 	await _climb()
 	judge.free()
 	print("%s (%d failures)" % ["FAILED" if fails else "ALL PASSED", fails])
@@ -63,9 +64,9 @@ func _seat(lm: Dictionary) -> void:
 func _verdict(what: String) -> void:
 	check(refused[6] == 0 and refused[18] == 0, "%s: a server watching would not have objected (%d, %d with reports lost)" % [what, refused[6], refused[18]])
 
-## Up the clear side of a tower, over the edge to its lamp, and off again.
+## Up a pier of the great wall, over the parapet, and off again.
 func _climb() -> void:
-	var lm := _find("tower")
+	var lm := _find("rampart")
 	for i in 4000:
 		view.update(lm.x, lm.z, 0.3)
 		if view.solid_at(lm.x, lm.z) and view.jobs.is_empty() and view.done.is_empty(): break
@@ -75,27 +76,30 @@ func _climb() -> void:
 	view.content.add_child(p)
 	p.avatar.setup(1)
 	_seat(lm)
-	p.position = view.to_scene(lm.x + 1.2, lm.y + 1.2, lm.z + 5.4)
-	p.yaw = 0.0
+	var turn := RandomNumberGenerator.new()
+	turn.seed = lm.seed
+	var yaw := float(turn.randi_range(0, 1)) * PI / 2  # as LandmarkGen lays it
+	var foot := Basis(Vector3.UP, yaw) * Vector3(-3 * 7.4, 1.8, 4.6)
+	p.position = view.to_scene(lm.x, lm.y, lm.z) + foot
+	p.yaw = yaw
 	p.auto = {"move": Vector2(0, -1)}
-	var top: float = LandmarkGen.build(lm).elems[0].p.y
 	var up := false
-	for i in 3000:
+	for i in 1500:
 		await physics_frame
 		p.stamina = p.max_stamina
 		p.step(1.0 / 60)
 		_judge(p)
-		if p.position.y > lm.y + top - 0.3 and p.is_on_floor():
+		if p.position.y > lm.y + 13.2 and p.is_on_floor():
 			up = true
 			break
-	check(up, "tower: climbed %.0f of %.0f m" % [p.position.y - lm.y, top])
-	p.auto = {"move": Vector2(1, 0)}
+	check(up, "rampart: climbed %.1f m onto the wall walk" % (p.position.y - lm.y))
+	p.auto = {"move": Vector2(0, 1)}
 	for i in 240:
 		await physics_frame
 		p.step(1.0 / 60)
 		_judge(p)
-	check(p.position.y < lm.y + top - 4.0, "tower: and off the side again")
-	_verdict("tower")
+	check(p.position.y < lm.y + 9.0, "rampart: and off the side again")
+	_verdict("rampart")
 	p.queue_free()
 
 func _walk(type: String, path: Array, gate: bool) -> void:

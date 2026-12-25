@@ -132,34 +132,46 @@ func _lm(type: String) -> Dictionary:
 		if l.type == type: return l
 	return {}
 
-func _tower() -> void:
-	var l := _lm("tower")
-	await jump_to(l.x + 26, l.z + 34)
-	face(0.65, 0.18, 6.0)
+func _stones() -> void:
+	var l := _lm("stones")
+	await jump_to(l.x + 7, l.z + 15)
+	face(0.42, 0.04, 6.0)
 	await wait(0.6)
-	await shot("tower")
+	await shot("stones")
 
 func _climb() -> void:
-	var l := _lm("tower")
-	await jump_to(l.x, l.z + 4.6, 1.0)
-	face(0.35, 0.1, 5.5)
+	var at := _wall()
+	await jump_to(at[0], at[1], 0.3)
+	face(at[2] + 0.35, 0.1, 5.5)
 	game.player.auto = {"move": Vector2(0, -1).rotated(0.35)}
 	await wait(3.2)
 	await shot("climb")
 
+## Before a wall of rock: x, z and the way to face it.
+func _wall() -> Array:
+	var best := [256.0, 256.0, 0.0]
+	var most := 0.0
+	for i in 6000:
+		var x := 60.0 + w.rand01(i, 1, 9) * 390.0
+		var z := 60.0 + w.rand01(i, 2, 9) * 390.0
+		var yaw := w.rand01(i, 3, 9) * TAU
+		var d := Vector2(-sin(yaw), -cos(yaw))
+		var h := w.height(x, z)
+		var up := w.height(x + d.x * 9.0, z + d.y * 9.0) - h
+		if h > 1.0 and up > most and absf(w.height(x - d.x * 4.0, z - d.y * 4.0) - h) < 1.5:
+			most = up
+			best = [x, z, yaw]
+	return best
+
 func _vista() -> void:
-	var l := _lm("tower")
-	var e: Dictionary = LandmarkGen.build(l).elems[0]
-	await jump_to(l.x, l.z, 2.0)
-	game.player.position.y = l.y + e.p.y + 0.3
-	game.player.position.z += 2.2
+	var at := _wall()
+	var d := Vector2(-sin(at[2]), -cos(at[2]))
+	await jump_to(at[0] + d.x * 16.0, at[1] + d.y * 16.0, 0.3)
+	face(at[2] + PI, -0.22, 5.0)
 	await wait(0.6)
-	face(2.4, -0.22, 5.0)
 	await shot("vista")
 	game.player.position.y += 25
-	game.player.position += Vector3(8, 0, 8)
 	game.player.gliding = true
-	face(-0.6, -0.25, 6.0)
 	game.player.auto = {"move": Vector2(0, -1)}
 	await wait(1.2)
 	await shot("glide")

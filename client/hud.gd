@@ -669,7 +669,8 @@ func _paint_map() -> void:
 	var p := _map_pos(where[0], where[1])
 	var f := Vector2(-sin(heading), -cos(heading))
 	map_view.draw_colored_polygon(PackedVector2Array([p + f * 11, p + f.rotated(2.5) * 8, p + f.rotated(-2.5) * 8]), Color(1.0, 0.85, 0.25))
-	_text(map_view, Vector2(10, map_view.size.y - 12), "Click a ringed stone circle to travel    ◆ orange vault  red camp  white ruins  light blue abbey  grey rampart  teal painted door   ✶ gold or ice star: a great foe", 11)
+	_text(map_view, Vector2(10, map_view.size.y - 28), "Click a ringed stone circle to travel", 11)
+	_text(map_view, Vector2(10, map_view.size.y - 12), "◆ orange vault  red camp  white ruins  light blue abbey  grey rampart  teal painted door   ✶ gold or ice: a great foe", 11)
 
 func _map_click(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:

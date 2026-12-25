@@ -58,33 +58,27 @@ void fragment() {
 	dune *= 1.0 + (p2 - 0.5) * 0.14 + (p3 - 0.5) * 0.16 * near + (grit2 - 0.5) * 0.75 * close_by;
 	turf = mix(turf, dune, sand);
 
-	// Rock is chiselled blocks at three sizes, seen from the side that faces us most squarely.
+	// Rock is chiselled blocks at two sizes, seen from the side that faces us most squarely.
 	vec3 b = pow(abs(n), vec3(7.0));
 	b /= b.x + b.y + b.z;
 	vec2 ux = vec2(wpos.z, -wpos.y);
 	vec2 uz = vec2(wpos.x, -wpos.y);
 	vec2 uy = wpos.xz;
 	float far = smoothstep(40.0, 420.0, dist);
-	float close = 1.0 - smoothstep(12.0, 80.0, dist);
 	vec4 r0 = texture(rock_tex, ux / 64.0) * b.x + texture(rock_tex, uy / 64.0) * b.y + texture(rock_tex, uz / 64.0) * b.z;
+	float vast = smoothstep(90.0, 450.0, dist); // seen from afar a cliff is a few great planes
+	if (vast > 0.0) r0 = mix(r0, texture(rock_tex, ux / 256.0) * b.x + texture(rock_tex, uy / 256.0) * b.y + texture(rock_tex, uz / 256.0) * b.z, vast);
 	vec4 r1 = texture(rock_tex, ux / 16.0) * b.x + texture(rock_tex, uy / 16.0) * b.y + texture(rock_tex, uz / 16.0) * b.z;
-	vec4 r2 = false ? texture(rock_tex, ux / 4.0) * b.x + texture(rock_tex, uy / 4.0) * b.y + texture(rock_tex, uz / 4.0) * b.z : vec4(0.5);
 	float h = mix(r1.b * 0.7 + r0.b * 0.3, r0.b * 0.65 + r1.b * 0.35, far);
-	h = mix(h, h * 0.8 + r2.b * 0.2, close);
-	float grit = texture(paint, wpos.xz / 8.0 + wpos.y / 8.0).r;
 
 	float band = texture(paint, vec2(p1 * 0.10 + wpos.y / 610.0, wpos.y / 41.0)).r;
-	float shade = mix(r1.a * 0.55 + r0.a * 0.45, r0.a * 0.7 + r1.a * 0.3, far);
-	// darker in the joints, paler on the worn edges, and broad weather over all of it
-	// each face takes its shade from the way it leans, as a painter would block it in
-	float facing = (0.5 - r0.g) * mix(1.1, 1.5, far) + (0.5 - r1.g) * mix(1.0, 0.45, far) + (r0.r - 0.5) * 0.5 + (r1.r - 0.5) * 0.35;
 	float tone = 0.50 + (0.5 - r0.g) * 1.5 * (1.0 - b.y) + (r0.r - 0.5) * 0.6 + (band - 0.5) * 0.35;
 	tone = 0.36 + 0.16 * smoothstep(0.34, 0.50, tone) + 0.16 * smoothstep(0.56, 0.72, tone); // three broad shades, a plane to each
 	tone += 0.10 * smoothstep(0.62, 0.80, r0.b) - 0.14 * smoothstep(0.42, 0.20, r0.b); // pale worn edges, and joints
 	if (painted > 0.0) tone = 0.04 + 0.80 * texture(edges, UV).r;
 	vec3 grey = mix(vec3(0.105, 0.098, 0.098), vec3(0.50, 0.445, 0.365), tone);
 	grey *= mix(vec3(0.92, 0.95, 1.02), vec3(1.10, 1.02, 0.88), smoothstep(0.30, 0.70, p1));
-	vec3 ice = mix(vec3(0.17, 0.27, 0.52), vec3(0.68, 0.78, 0.95), tone);
+	vec3 ice = mix(vec3(0.26, 0.40, 0.68), vec3(0.72, 0.84, 0.98), tone);
 	ice = mix(ice, vec3(0.38, 0.31, 0.64), smoothstep(0.50, 0.66, band) * 0.45);
 	vec3 teal = mix(vec3(0.018, 0.060, 0.080), vec3(0.14, 0.31, 0.33), tone);
 	vec3 burnt = mix(vec3(0.050, 0.036, 0.028), vec3(0.34, 0.22, 0.135), tone);
@@ -100,8 +94,7 @@ void fragment() {
 	// which way each block's face points
 	vec2 g0 = (r0.rg - 0.5) * 2.0;
 	vec2 g1 = (r1.rg - 0.5) * 2.0;
-	vec2 g2 = (r2.rg - 0.5) * 2.0 * close;
-	vec2 gs = (g0 * 2.2 + g1 * 0.30) * (1.0 - painted);
+	vec2 gs = (g0 * 2.2 + g1 * 0.30 * (1.0 - vast)) * (1.0 - painted);
 	vec3 bump = vec3(0.0, -gs.y, gs.x) * b.x + vec3(gs.x, 0.0, gs.y) * b.y + vec3(gs.x, -gs.y, 0.0) * b.z;
 	vec3 cut = facing_of(n + bump * mix(1.0, 0.7, far));
 

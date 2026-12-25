@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, specular_disabled, alpha_to_coverage;
 // Leaf cards. Normals point out from the crown, so a tree shades as one soft mass, and
-// leaves glow when the sun is behind them. UV.x < 0 marks something solid: a berry, a far tree's trunk.
+// leaves glow when the sun is behind them. UV.x = -1 marks something solid: a berry, a far tree's trunk.
 
 #include "res://client/shaders/sunlight.gdshaderinc"
 #include "res://client/shaders/wind.gdshaderinc"
@@ -40,7 +40,7 @@ void fragment() {
 	vec4 traced = rays_on > 0.5 ? textureLod(ray_sun, SCREEN_UV, 0.0) : vec4(1.0);
 	sun_gets_in *= traced.r;
 	vec3 c = lin(tone_in.rgb);
-	if (UV.x >= 0.0) {
+	if (UV.x > -0.5) {
 		vec4 t = texture(tex, UV);
 		// mipmaps wash alpha out; put it back so far trees keep their leaves
 		ALPHA = clamp(t.a * (1.0 + max(textureQueryLod(tex, UV).x, 0.0) * wash), 0.0, 1.0);
@@ -59,7 +59,7 @@ void fragment() {
 	ALBEDO = c;
 	EMISSION = c * glow;
 	NORMAL = facing_of(vnrm);
-	if (UV.x >= 0.0) { // the twig is lit as part of its crown, and each leaf a little by itself
+	if (UV.x > -0.5) { // the twig is lit as part of its crown, and each leaf a little by itself
 		vec2 lay = texture(tilt, UV).rg * 2.0 - 1.0;
 		vec3 dx = dFdx(VERTEX);
 		vec3 dy = dFdy(VERTEX);

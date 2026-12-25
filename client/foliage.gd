@@ -1,5 +1,5 @@
 class_name Foliage
-## Trees, rocks and undergrowth, all drawn and modelled in code. Leaves are small cards with
+## Trees, rocks and undergrowth: some premade (tools/adopt.gd), the rest modelled in code. Leaves are small cards with
 ## a painted cluster on each; the clusters are rasterised once at startup.
 
 static var _tex := {}
@@ -13,16 +13,16 @@ const FAR := ["oak", "maple", "pine", "boulder", "dome", "cactus", "palm", "snag
 static func variant(kind: String, rot: float) -> String:
 	return "%s#%d" % [kind, int(rot * 1000.0) % int(VARIANTS.get(kind, 1))]
 
+const _ONE := [Rect2(0, 0, 1, 1)]
 const _FOUR := [Rect2(0, 0, 0.5, 0.5), Rect2(0.5, 0, 0.5, 0.5), Rect2(0, 0.5, 0.5, 0.5), Rect2(0.5, 0.5, 0.5, 0.5)]
 ## Pictures of whole twigs, painted by tools/leaves.gd: where each lies in its picture, and how many metres
 ## the picture's full width stands for, so that every leaf comes out the size it really is.
 const TWIGS := {
-	"oak": {"wide": 1.10, "cells": _FOUR}, "maple": {"wide": 1.10, "cells": _FOUR}, "small": {"wide": 0.92, "cells": _FOUR}, "ivy": {"wide": 1.10, "cells": _FOUR},
-	"pine": {"wide": 1.50, "cells": _FOUR}, "cypress": {"wide": 1.10, "cells": _FOUR}, "cherry": {"wide": 1.10, "cells": _FOUR}, "cane": {"wide": 1.25, "cells": _FOUR},
-	"puff": {"wide": 1.0, "cells": [Rect2(0, 0, 1, 1)]},  # tools/adopt.gd
+	"ivy": {"wide": 1.10, "cells": _FOUR}, "cane": {"wide": 1.25, "cells": _FOUR},
+	"puff": {"wide": 1.0, "cells": _ONE}, "fir": {"wide": 1.0, "cells": _ONE}, "willow": {"wide": 1.0, "cells": _ONE},  # tools/adopt.gd
 	"palm": {"wide": 3.40, "cells": [Rect2(0, 0, 0.5, 1), Rect2(0.5, 0, 0.5, 1)]}}
 
-const TREES := {"oak": "puff", "maple": "maple", "pine": "pine", "cypress": "cypress", "cherry": "cherry", "bamboo": "cane", "palm": "palm", "shrub": "small", "berry": "small", "snag": ""}  ## grown by tools/trees.gd, and whose twigs each bears
+const TREES := {"oak": "puff", "maple": "puff", "pine": "fir", "cypress": "willow", "cherry": "puff", "bamboo": "cane", "palm": "palm", "shrub": "puff", "berry": "puff", "snag": ""}  ## grown by tools/trees.gd or fitted by tools/adopt.gd, and whose twigs each bears
 const GROWN := "res://client/trees/"
 ## How far off a tree changes to its next, lighter mesh. No one sees it happen: well before, the shader has
 ## shrunk away every twig the next mesh lacks and let the others grow, by `shown` (as in leaf.gdshader).
@@ -289,7 +289,7 @@ static func _join(parts: Array) -> ArrayMesh:
 
 const SWAY := {"oak": 0.05, "maple": 0.05, "pine": 0.03, "cypress": 0.03, "cherry": 0.05, "bamboo": 0.08, "palm": 0.05, "shrub": 0.01, "berry": 0.01}
 
-## A tree tools/trees.gd has grown, with a mesh for every step away from it.
+## A tree tools/trees.gd has grown or tools/adopt.gd has fitted, with a mesh for every step away from it.
 static func _grown(kind: String, v: int) -> Array:
 	var near: ArrayMesh = load("%s%s%d.res" % [GROWN, kind, v])
 	var out: Array = [near] + near.get_meta("lods")

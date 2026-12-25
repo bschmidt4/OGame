@@ -129,7 +129,8 @@ Port 7701 is for the servers only and listens on localhost.
 
 ## How it looks
 
-Everything is modelled, painted and shaded in code, but for sixteen sheets of wood, stone and iron that start as public domain scans.
+Most of it is modelled, painted and shaded in code. Most trees, the bushes, the rocks, how people move, and sixteen sheets of
+wood, stone and iron start from the work of others, credited below.
 
 - **Terrain**: noise shaped into hills, sheer steps and ranges, then cut by branching gullies
   that follow the slope (`_erode` in `shared/world_gen.gd`). Rock, strata, ice, moss and sand
@@ -154,9 +155,8 @@ Everything is modelled, painted and shaded in code, but for sixteen sheets of wo
   measured dogs (Maes and others 2008) at every speed, so walk, trot and gallop run into each other. The trunk
   rides on whichever legs bear it, the head stays level, and tail and ears trail on springs. Wolves set the
   hind foot in the print of the fore, stalk low, and gather before they spring. Each paw feels for the ground once a step.
-- **Trees**: `tools/leaves.gd` paints twigs leaf by leaf (`tools/sprig.gd`), with lobes, veins and tilt, at true
-  size: an oak leaf is a hand long. `tools/trees.gd` then grows every tree and bush (`tools/arbor.gd`): boughs reach
-  for points strewn through the crown, wood is as thick as what it carries, and twigs sit on the thin wood. A tree far
+- **Trees**: most are premade, and fitted by `tools/adopt.gd` (see below). Palms, bamboo and snags are grown by
+  `tools/trees.gd` (`tools/arbor.gd`), with twigs that `tools/leaves.gd` paints leaf by leaf. A tree far
   off has shed most of its twigs one by one while the rest grew (`leaf.gdshader`), so that its five meshes
   (`client/grove.gd`) change places unseen. The results are kept in `client/textures/` and `client/trees/`.
 - **Style**: flat colours, and light that falls in a few clear steps with cool shade (`cel()` in `sunlight.gdshaderinc`).
@@ -203,8 +203,8 @@ godot --headless --path . -s tools/bake.gd
 After changing how twigs are painted, or how trees grow (the first takes some minutes, the second seconds):
 
 ```bash
-godot --headless --path . -s tools/leaves.gd   # --only oak,pine
-godot --headless --path . -s tools/trees.gd   # --only pine,maple (without it, it writes over the premade oaks)
+godot --headless --path . -s tools/leaves.gd   # -- --only ivy,palm
+godot --headless --path . -s tools/trees.gd    # palms, bamboo and snags
 ```
 
 See one tree close up, or as it looks from afar:
@@ -213,10 +213,11 @@ See one tree close up, or as it looks from afar:
 godot --path . -s tests/grove.gd -- --kind oak#0 --out /tmp/oak.png --from 0,1.7,12 --away 0
 ```
 
-The oaks are from the [Stylized Trees Pack](https://elijahcobden.itch.io/stylized-trees-pack) by **ElijahCobden**, licensed
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We changed them: scaled down, trunks made stouter, crowns recoloured
-and shaded anew, the leaf picture turned grey, and lighter copies made for the distance. The rocks and boulders are from the
-[Stylized Nature MegaKit](https://quaternius.itch.io/stylized-nature-megakit) by [Quaternius](https://quaternius.com) (CC0).
+Oaks, maples, pines, willows and cherries are from the [Stylized Trees Pack](https://elijahcobden.itch.io/stylized-trees-pack) by **ElijahCobden**, licensed
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We changed them: scaled, trunks made stouter, recoloured and given our own bark, crowns recoloured
+and shaded anew, the leaf pictures turned grey, and lighter copies made for the distance. Bushes, rocks and boulders are from the
+[Stylized Nature MegaKit](https://quaternius.itch.io/stylized-nature-megakit) by [Quaternius](https://quaternius.com) (CC0);
+the bushes wear the oak leaf picture from the Stylized Trees Pack (CC BY 4.0).
 `tools/adopt.gd` fits both to the game; the command is at the top of that script.
 
 How people move comes from CC0 clips: Universal Animation Library 1 and 2 by [Quaternius](https://quaternius.com) and

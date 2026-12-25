@@ -78,8 +78,8 @@ joints. The ruins are laid in real blocks (`client/blockwork.gd`, on a worker th
 - The compatibility renderer fails to compile `leaf.gdshader`. The game targets Forward+, so this only matters for a fallback.
 
 **Trees** (`tools/leaves.gd`, `tools/sprig.gd`, `tools/arbor.gd`, `tools/trees.gd`, `client/grove.gd`)
-- From a distance the maple's leaves still gather into clumps. Some twigs look smeared when seen edge-on.
-- `tools/leaves.gd` repaints the leaves, `tools/trees.gd` regrows the trees. Run the second after touching
+- A cherry's trunk winds about a metre away from the straight post that people bump into.
+- `tools/adopt.gd` makes most trees from the two packs (which are not in the repository), `tools/trees.gd` the rest. Run both after touching
   `Foliage.STEPS`, `LATE` or `shown`; `leaf.gdshader` repeats the numbers in `shown`.
 
 **Animals** (`client/gait.gd`, `client/creature.gd`)
@@ -105,7 +105,7 @@ lose fixed shadows when tracing. Fixes with no test yet: regrown trees, unloaded
 
 1. Deer, boar, mirejaw and the bosses (warden and Rimefang) still have the older, simpler models.
    Give them, and the wolf, bold simple shapes, flat colours and fur in clumps, to suit the new style.
-   Still to restyle: trees other than oaks, undergrowth, water, clouds, foes, buildings, props, snow and ice cliffs.
+   Still to restyle: undergrowth, glowcaps, foes, buildings, props.
 2. Fix the people's faults above.
 3. Film the trailer again with the new models (`tests/trailer.gd`, then `tools/trailer.py`). This was promised.
 

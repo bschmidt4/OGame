@@ -274,7 +274,7 @@ static func _thin(pts: Array, radii: Array, slack: float) -> Array:
 	ks.sort()
 	return [ks.map(func(k: int) -> Vector3: return pts[k]), ks.map(func(k: int) -> float: return radii[k])]
 
-## A tube round a run. In the far meshes wood is drawn with the leaves, as something solid (UV.x < 0).
+## A tube round a run. In the far meshes wood is drawn with the leaves, as something solid (UV.x = -1).
 func _tube(b: Buf, pts: Array, radii: Array, sides: int, lobes: float, solid: bool) -> void:
 	var x := Vector3.ZERO
 	var along := 0.0

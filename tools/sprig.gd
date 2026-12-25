@@ -56,9 +56,8 @@ func curve(pts: PackedVector2Array, ra: float, rb: float, col: Color) -> void:
 # ---------------------------------------------------------------- outlines
 
 # half of a leaf with fingers, from the stalk (0, 0) round to the tip (0, 1)
-const MAPLE := [Vector2(0.0, 0.02), Vector2(0.05, -0.05), Vector2(0.20, -0.10), Vector2(0.38, -0.08), Vector2(0.35, 0.01), Vector2(0.48, 0.06), Vector2(0.39, 0.12), Vector2(0.36, 0.18), Vector2(0.54, 0.21), Vector2(0.55, 0.28), Vector2(0.76, 0.42), Vector2(0.58, 0.43), Vector2(0.56, 0.53), Vector2(0.43, 0.47), Vector2(0.22, 0.40), Vector2(0.21, 0.54), Vector2(0.37, 0.66), Vector2(0.24, 0.68), Vector2(0.20, 0.79), Vector2(0.10, 0.82), Vector2(0.0, 1.03)]
 const IVY := [Vector2(0.0, 0.03), Vector2(0.06, -0.09), Vector2(0.20, -0.16), Vector2(0.36, -0.12), Vector2(0.42, -0.03), Vector2(0.36, 0.08), Vector2(0.45, 0.14), Vector2(0.60, 0.29), Vector2(0.50, 0.36), Vector2(0.34, 0.38), Vector2(0.22, 0.46), Vector2(0.19, 0.60), Vector2(0.11, 0.80), Vector2(0.0, 1.0)]
-const FINGERS := {"maple": [[0.0, 1.0], [0.96, 0.84], [1.78, 0.42]], "ivy": [[0.0, 0.95], [1.07, 0.62], [1.9, 0.36]]}  # veins: angle, length
+const FINGERS := {"ivy": [[0.0, 0.95], [1.07, 0.62], [1.9, 0.36]]}  # veins: angle, length
 
 static func _inside(poly: Array, x: float, y: float) -> bool:
 	var hit := false
@@ -74,8 +73,8 @@ static func _inside(poly: Array, x: float, y: float) -> bool:
 static func leaf_at(kind: String, u: float, v: float) -> float:
 	var s := absf(v)
 	match kind:
-		"maple", "ivy":
-			if not _inside(MAPLE if kind == "maple" else IVY, s, u): return -1.0
+		"ivy":
+			if not _inside(IVY, s, u): return -1.0
 			var near := 1.0
 			var from := 0.0
 			for f: Array in FINGERS[kind]:
@@ -85,7 +84,7 @@ static func leaf_at(kind: String, u: float, v: float) -> float:
 				var off := d.x * u - d.y * s
 				var e := absf(off) + 0.02 * t
 				if e < near: near = e; from = t + absf(off) * 0.9
-			var vein := smoothstep(0.022, 0.006, near) * (0.42 if kind == "ivy" else 0.24)
+			var vein := smoothstep(0.022, 0.006, near) * 0.42
 			var rib := cos(from * 62.0)
 			return 1.0 + vein + 0.022 * rib * smoothstep(0.02, 0.09, near) - 0.10 * smoothstep(0.05, 0.0, near - 0.022) * smoothstep(0.006, 0.022, near)
 	if u <= 0.0 or u >= 1.0: return -1.0
@@ -93,19 +92,6 @@ static func leaf_at(kind: String, u: float, v: float) -> float:
 	var ribs := 7.0
 	var lean := 0.55  # veins run forward as they go out
 	match kind:
-		"oak":  # widest past the middle, four or five round lobes a side, small ears at the stalk
-			ribs = 5.2
-			lean = 0.75
-			var q := u - lean * s
-			half = 0.30 * pow(sin(PI * pow(u, 1.45)), 0.72) + 0.035 * smoothstep(0.0, 0.03, u) * smoothstep(0.16, 0.04, u)
-			half *= 1.0 - 0.50 * pow(0.5 + 0.5 * cos(TAU * (q * ribs + 0.06)), 3.0) * smoothstep(0.02, 0.18, u) * smoothstep(0.98, 0.80, u)
-		"cherry":  # drawn to a long tip, with a saw edge
-			ribs = 11.0
-			half = 0.26 * pow(sin(PI * pow(u, 0.78)), 0.95) * (1.0 - 0.42 * smoothstep(0.62, 0.95, u))
-			half *= 1.0 + 0.09 * (fposmod(u * 26.0, 1.0) - 0.6)
-		"small":  # the plain oval of a hedge bush
-			ribs = 6.0
-			half = 0.30 * pow(sin(PI * pow(u, 0.88)), 0.86)
 		"cane":  # bamboo: widest near the stalk, then a long taper
 			ribs = 0.0
 			half = 0.058 * pow(clampf(u * 9.0, 0.0, 1.0), 0.6) * pow(1.0 - u, 0.62) * 1.18
@@ -136,7 +122,7 @@ func _paint(l: Array) -> void:
 	var size: float = l[4] * SS
 	var d := Vector2.from_angle(l[3])
 	var n := Vector2(-d.y, d.x)
-	var wide: float = {"maple": 0.80, "ivy": 0.64, "oak": 0.36, "cherry": 0.32, "small": 0.34}.get(kind, 0.1)
+	var wide: float = {"ivy": 0.64}.get(kind, 0.1)
 	var tip := p + d * size * float(l[5]) + n * float(l[8]) * size
 	var m := size * wide + 3.0
 	var drop := Vector2(0.018, 0.034) * size
@@ -190,23 +176,6 @@ func _held(kind: String, p: Vector2, axis: float, out: float, around: float, siz
 
 var stems: Array = []  # leaf stalks: from, to, height
 
-## A shoot from p along a: leaves in a spiral up it and a rosette at its end, or in pairs.
-func shoot(kind: String, p: Vector2, a: float, length: float, size: float, along: int, tip: int, stalk: float, thick: float, paired := false) -> void:
-	var pts := PackedVector2Array([p])
-	var bend := rng.randf_range(-0.16, 0.16)
-	for i in 6:
-		pts.append(pts[-1] + Vector2.from_angle(a + bend * (i - 2)) * length / 6.0)
-	twigs.append([pts, thick, BARK])
-	var turn := rng.randf() * TAU
-	for i in along:
-		var t := (i + 0.6) / along * 5.6 + 0.2
-		var at := pts[int(t)].lerp(pts[mini(int(t) + 1, 6)], fposmod(t, 1.0))
-		var ax := (pts[mini(int(t) + 1, 6)] - pts[int(t)]).angle()
-		for k in 2 if paired else 1:
-			_held(kind, at, ax, rng.randf_range(0.80, 1.20), turn + PI * k + (PI * 0.5 * i if paired else GOLD * i), size * lerpf(0.86, 1.0, t / 6.0), stalk)
-	for i in tip:
-		_held(kind, pts[6], (pts[6] - pts[5]).angle(), rng.randf_range(0.30, 1.25), turn + 1.0 + GOLD * i, size, stalk)
-
 var twigs: Array = []
 
 ## Everything collected so far, back to front.
@@ -217,51 +186,6 @@ func bind() -> void:
 	for s: Array in stems: stroke(s[0], s[1], 1.1, 0.8, Color(0.78, 0.72, 0.62))
 	settle(-0.15, 9.0)
 	leaves.clear(); twigs.clear(); stems.clear()
-
-## A twig with needles down both sides. ahead: how far they lean towards its tip.
-func needles(pts: PackedVector2Array, size: float, step: float, ahead: float, thick: float, shade: float) -> void:
-	var total := 0.0
-	for i in pts.size() - 1: total += pts[i].distance_to(pts[i + 1])
-	curve(pts, thick, thick * 0.4, BARK * shade)
-	var tip_of := Vector2(rng.randf_range(-0.3, 0.3), rng.randf_range(-0.3, 0.3))  # each shoot catches the light in its own way
-	var gone := 0.0
-	for i in pts.size() - 1:
-		var d := pts[i + 1] - pts[i]
-		var n := int(d.length() / step) + 1
-		for k in n:
-			var u := (gone + d.length() * k / n) / total
-			var at := pts[i] + d * (float(k) / n)
-			var l := size * (0.35 + 0.65 * smoothstep(0.0, 0.10, u)) * (1.0 - 0.55 * smoothstep(0.80, 1.0, u))
-			for s: float in [-1.0, 1.0]:
-				var a := d.angle() + s * (ahead * lerpf(1.0, 0.55, smoothstep(0.85, 1.0, u)) + rng.randf_range(-0.13, 0.13))
-				stroke(at, at + Vector2.from_angle(a) * l * rng.randf_range(0.8, 1.1), thick * 0.62, thick * 0.30, _hue() * shade * rng.randf_range(0.72, 1.10) * (0.74 + 0.36 * u), Vector2.from_angle(d.angle() + s * PI * 0.5) * rng.randf_range(0.2, 0.7) + tip_of)
-		gone += d.length()
-
-## A five-petalled flower turned part of the way from us.
-func flower(p: Vector2, r: float, face: float, squash: float, shade: float) -> void:
-	var c := p * SS
-	var R := r * SS
-	var turn := rng.randf() * TAU
-	var lean := Vector2.from_angle(face + PI * 0.5) * (1.0 - squash) * (1.0 if rng.randf() < 0.5 else -1.0)
-	for y in range(maxi(0, int(c.y - R - 2)), mini(h - 1, int(c.y + R + 2)) + 1):
-		for x in range(maxi(0, int(c.x - R - 2)), mini(w - 1, int(c.x + R + 2)) + 1):
-			var q := (Vector2(x + 0.5, y + 0.5) - c).rotated(-face) / R
-			q.y /= squash
-			var d := q.length()
-			var i := (y * w + x) * 4
-			if d > 1.14: continue
-			var a := fposmod((q.angle() + turn) * 5.0 / TAU, 1.0) - 0.5  # across one petal
-			var rim := 0.99 * pow(cos(a * PI * 0.96), 0.30) - 0.17 * smoothstep(0.10, 0.0, absf(a))
-			if d > rim:
-				if d < rim + 0.14 and buf[i + 3] > 0.0:
-					for k in 3: buf[i + k] *= 0.86
-				continue
-			var k := shade * (0.90 + 0.14 * d - 0.16 * smoothstep(0.34, 0.5, absf(a)) - 0.05 * cos(a * 40.0) * (1.0 - d))
-			var ink := Color(1.0, 0.95, 0.97).lerp(Color(1.0, 0.62, 0.74), smoothstep(0.55, 0.10, d) * 0.75)
-			if d < 0.42 and absf(fposmod(q.angle() * 9.0 / TAU, 1.0) - 0.5) < 0.10 + 0.10 * smoothstep(0.30, 0.40, d): ink = Color(1.0, 0.80, 0.52) if d > 0.30 else Color(0.92, 0.45, 0.58)
-			buf[i] = k * ink.r; buf[i + 1] = k * ink.g; buf[i + 2] = k * ink.b; buf[i + 3] = 1.0
-			var f := lean - Vector2.from_angle(q.angle() + face) * 0.35 * d
-			tilt[i / 2] = f.x; tilt[i / 2 + 1] = -f.y
 
 # ---------------------------------------------------------------- mipmaps
 

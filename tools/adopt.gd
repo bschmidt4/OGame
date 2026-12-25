@@ -2,16 +2,30 @@ extends SceneTree
 ## Fits premade models to this game: client/trees/ and client/rocks/ (README.md, "How it looks", names who made them).
 ## godot --headless --path . -s tools/adopt.gd -- --trees DIR_OF_STYLIZED_TREES_PACK --rocks DIR_OF_NATURE_MEGAKIT_GLTF
 
+## Of each kind: the models, how much smaller they get, how much stouter (metres), the colours of leaves and wood.
+const TREES := {
+	"oak": [["STOak1", "STOak2", "STOak4"], 0.60, 0.17, Color(0.40, 0.585, 0.17), Color(0.50, 0.37, 0.27)],
+	"maple": [["STOak3", "STOak2"], 0.56, 0.17, Color(0.93, 0.42, 0.08), Color(0.46, 0.37, 0.31)],
+	"pine": [["STPine1", "STPine2", "STPine4"], 0.95, 0.12, Color(0.15, 0.37, 0.19), Color(0.44, 0.30, 0.22)],
+	"cypress": [["STWillow1", "STWillow2", "STWillow3"], 0.70, 0.05, Color(0.42, 0.55, 0.20), Color(0.42, 0.34, 0.27)],
+	"cherry": [["STSwiggly1", "STSwiggly2", "STSwiggly4"], 1.15, 0.05, Color(1.0, 0.60, 0.72), Color(0.38, 0.26, 0.25)]}
+
 func _init() -> void:
 	var a := Args.parse()
 	if a.has("trees"):
 		var from := Args.one(a, "trees", "")
 		_leaf(from + "/Textures/STOakLeafTexture.png", "puff")
-		for v in 3: _tree(from + "/Models/STOak%d.fbx" % [1, 2, 4][v], "oak%d" % v, 0.60, Color(0.40, 0.585, 0.17), Color(0.50, 0.37, 0.27))
+		_leaf(from + "/Textures/STPineLeafTexture.png", "fir")
+		_leaf(from + "/Textures/STWillowLeafTexture.png", "willow")
+		for kind: String in TREES:
+			var k: Array = TREES[kind]
+			for v: int in k[0].size(): _tree("%s/Models/%s.fbx" % [from, k[0][v]], kind + str(v), k[1], k[2], Color(0.95, 0.62, 0.12) if kind + str(v) == "maple1" else k[3], k[4])
 	if a.has("rocks"):
 		var from := Args.one(a, "rocks", "")
 		DirAccess.make_dir_recursive_absolute("res://client/rocks")
 		_paint(from + "/Rocks_Diffuse.png")
+		_tree(from + "/Bush_Common.gltf", "shrub0", 0.95, 0.0, Color(0.36, 0.55, 0.17), Color.WHITE)
+		_tree(from + "/Bush_Common.gltf", "berry0", 0.95, 0.0, Color(0.30, 0.50, 0.20), Color.WHITE)
 		for v in 3: _rock(from + "/Rock_Medium_%d.gltf" % (v + 1), "stone%d" % v)
 	quit()
 
@@ -32,7 +46,7 @@ func _open(path: String) -> Array:  # [mesh, where it stands] of everything in a
 	scene.free()
 	return out
 
-func _tree(path: String, name: String, size: float, green: Color, brown: Color) -> void:
+func _tree(path: String, name: String, size: float, stout: float, green: Color, brown: Color) -> void:
 	var mesh: Mesh = null
 	var t := Transform3D.IDENTITY
 	for e: Array in _open(path):
@@ -43,7 +57,7 @@ func _tree(path: String, name: String, size: float, green: Color, brown: Color) 
 		if "Lea" in mesh.surface_get_material(s).resource_name: leaf = mesh.surface_get_arrays(s)
 		else: wood = mesh.surface_get_arrays(s)
 	var turn := t.basis.orthonormalized()
-	var wv: PackedVector3Array = t * (wood[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+	var wv: PackedVector3Array = t * ((wood if wood else leaf)[Mesh.ARRAY_VERTEX] as PackedVector3Array)
 	var low := INF
 	for p in wv: low = minf(low, p.y)
 	var foot := Vector3.ZERO  # the middle of its trunk where it meets the ground
@@ -52,19 +66,19 @@ func _tree(path: String, name: String, size: float, green: Color, brown: Color) 
 		if p.y < low + 0.6: foot += p; n += 1
 	foot = Vector3(foot.x / n, low + 0.3, foot.z / n)
 	var near := Arbor.Buf.new()
-	var wn: PackedVector3Array = wood[Mesh.ARRAY_NORMAL]
-	var wuv: PackedVector2Array = wood[Mesh.ARRAY_TEX_UV]
-	for i in wv.size():
+	var wn: PackedVector3Array = wood[Mesh.ARRAY_NORMAL] if wood else PackedVector3Array()
+	var wuv: PackedVector2Array = wood[Mesh.ARRAY_TEX_UV] if wood else PackedVector2Array()
+	for i in wn.size():
 		var p := (wv[i] - foot) * size
 		var out := turn * wn[i]
 		var side := Vector3(out.x, 0, out.z)
-		p += side * 0.17 * smoothstep(5.0, 1.0, p.y)  # as stout as what one bumps into (WorldView)
+		p += side * stout * smoothstep(5.0, 1.0, p.y)  # as stout as what one bumps into (WorldView)
 		p += side * 0.16 * smoothstep(0.9, -0.1, p.y)  # and wider still at the foot
 		if p.y < 0.05: p.y = -0.7  # down into the slope it stands on
 		near.put(p, out, Color(brown * lerpf(0.72, 1.0, smoothstep(-0.2, 1.4, p.y)), 1.0), wuv[i])
 		var along := out.cross(Vector3.UP).normalized()
 		near.t.append_array([along.x, along.y, along.z, -1.0])
-	near.i = wood[Mesh.ARRAY_INDEX]
+	if wood: near.i = wood[Mesh.ARRAY_INDEX]
 	# cards that share corners go together
 	var lv: PackedVector3Array = t * (leaf[Mesh.ARRAY_VERTEX] as PackedVector3Array)
 	var luv: PackedVector2Array = leaf[Mesh.ARRAY_TEX_UV]
@@ -103,13 +117,31 @@ func _tree(path: String, name: String, size: float, green: Color, brown: Color) 
 					tone = tone.lerp(Color(tone.r * 1.22, tone.g * 1.06, tone.b * 0.8), high * 0.5)
 					b.put(lv[i], ((lv[i] - mid) / box.size + Vector3(0, 0.08, 0)).normalized(), Color(tone, lerpf(0.55, 1.0, deep)), luv[i], lv[i] - c0, rank)
 				b.i.append(seen[i])
+		if name == "berry0" and l < 2:
+			var hung := []
+			for q: PackedInt32Array in cards:
+				var c0 := Vector3.ZERO
+				for i in q: c0 += lv[i] / 6.0
+				var out := (c0 - mid) / box.size
+				if out.length() < 0.30 or out.y < -0.2 or hung.any(func(h: Vector3) -> bool: return h.distance_to(c0) < 0.30): continue
+				hung.append(c0)
+				for k in 3: _berry(b, c0 + out.normalized() * 0.16 + Foliage._dir(k, 3) * 0.05)
 		var m := ArrayMesh.new()
-		near.into(m, false)
+		if wood: near.into(m, false)
 		b.into(m, true)
 		all.append(m)
 	all[0].set_meta("lods", all.slice(1))
 	ResourceSaver.save(all[0], Foliage.GROWN + name + ".res", ResourceSaver.FLAG_COMPRESS)
 	print(name, " ", all[0].get_aabb(), " triangles ", all.map(func(m: ArrayMesh) -> int: return m.get_faces().size() / 3))
+
+func _berry(b: Arbor.Buf, c: Vector3) -> void:
+	for k in 8:
+		var out := Vector3(1 if k & 1 else -1, 1 if k & 2 else -1, 1 if k & 4 else -1)
+		var tri := [Vector3(out.x, 0, 0), Vector3(0, out.y, 0), Vector3(0, 0, out.z)]
+		if out.x * out.y * out.z > 0.0: tri.reverse()
+		for p: Vector3 in tri:
+			b.i.append(b.v.size())
+			b.put(c + p * 0.05, p, Color(0.90, 0.10, 0.12) * (1.0 if p.y >= 0.0 else 0.7), Vector2(-1, 0), Vector3.ZERO, 0.0)
 
 ## A picture of leaves whose far copies cover as much as the near one (as Sprig.levels does), and flat to the light.
 func _leaf(path: String, name: String) -> void:

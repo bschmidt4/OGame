@@ -40,10 +40,9 @@ float density(vec3 p, float alt, bool fine) {
 	float d = clamp(remap(body, 1.0 - cov, 1.0, 0.0, 1.0), 0.0, 1.0) * mix(0.55, 1.0, cov);
 	if (d <= 0.0 || !fine) return d;
 	vec3 e = textureLod(detail_tex, vec3(p.x, alt, p.z) / 800.0, 0.0).rgb;
-	vec2 f = textureLod(detail_tex, vec3(p.z, alt, p.x) / 270.0, 0.0).rg;
-	float wisps = e.r * 0.46 + e.g * 0.20 + f.r * 0.24 + f.g * 0.10;
-	wisps = mix(wisps, 1.0 - wisps, clamp(h * 5.0, 0.0, 1.0)); // wispy below, billowing above
-	return clamp(remap(d, wisps * 0.66, 1.0, 0.0, 1.0), 0.0, 1.0);
+	float wisps = e.r * 0.75 + e.g * 0.25; // broad puffs only: nothing finer
+	wisps = mix(wisps, 1.0 - wisps, clamp(h * 9.0, 0.0, 1.0)); // billowing, but for the very foot
+	return clamp(remap(d, wisps * 0.60, 1.0, 0.0, 1.0), 0.0, 1.0);
 }
 
 const float EXTINCT = 0.045;

@@ -41,7 +41,7 @@ bool leaf_solid(uint which, int prim, vec2 b) {
 	uvec3 c = corners(p, prim);
 	Floats t = Floats(p.uv);
 	vec2 a = vec2(t.v[c.x * 2u], t.v[c.x * 2u + 1u]);
-	if (a.x < 0.0) return true; // the solid heart of a crown
+	if (a.x < -0.5) return true; // the solid heart of a crown
 	vec2 uv = a * (1.0 - b.x - b.y) + vec2(t.v[c.y * 2u], t.v[c.y * 2u + 1u]) * b.x + vec2(t.v[c.z * 2u], t.v[c.z * 2u + 1u]) * b.y;
 	return textureLod(leaf_tex, vec3(uv, float(p.layer)), 0.0).r > p.cut;
 }

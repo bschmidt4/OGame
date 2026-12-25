@@ -95,7 +95,7 @@ func _run() -> void:
 	var stone := Megalith._material({"rock": 0.5, "turf": Color(0.44, 0.59, 0.21)})
 	stuff.set_instance_shader_parameter("cell", Vector4(0, 0, 0.5, 1))
 	stuff.set_instance_shader_parameter("awake", 1.0)
-	var mats := {"ground": Foliage.ground(), "boulder": Foliage.ground(0.6), "grass": null, "reed": Foliage.clutter("reed").surface_get_material(0), "leaf": Foliage.leaves("oak"),
+	var mats := {"ground": Foliage.ground(), "boulder": Foliage.ground(0.6), "grass": null, "reed": Foliage.clutter("reed").surface_get_material(0), "leaf": Foliage.leaves("puff"),
 		"toon": Meshes.plain(), "masonry": Meshes.masonry(), "surface": Mason.surface(), "grounded": Mason.surface("grounded"), "mapped": Mason.surface("mapped", {"layer": Mason.RUBBLE}), "bark": Foliage.bark("oak", 0.05), "skin": Avatar._mat(0, 0, ""), "hair": Avatar._mat(1, 0, ""), "clothes": Avatar._mat(2, 0, "flax_shirt_a"), "fur": fur,
 		"wave": BossFx._wave_mat(BossFx.GOLD), "ice": BossFx._ice_mat(), "mist": mist, "creature": beast, "water": water, "river": river, "megalith": stone}
 	for n: String in mats:

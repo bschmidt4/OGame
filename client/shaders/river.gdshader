@@ -10,8 +10,8 @@ uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear_mipmap;
 uniform sampler2D paint : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D swell_n : repeat_enable, filter_linear_mipmap_anisotropic;
-uniform vec4 shallow : source_color = vec4(0.36, 0.70, 0.62, 1.0);
-uniform vec4 deep : source_color = vec4(0.04, 0.25, 0.32, 1.0);
+uniform vec4 shallow : source_color = vec4(0.28, 0.78, 0.72, 1.0);
+uniform vec4 deep : source_color = vec4(0.05, 0.38, 0.50, 1.0);
 uniform vec3 zenith : source_color = vec3(0.2, 0.5, 0.85);
 uniform vec3 horizon : source_color = vec3(0.75, 0.88, 0.95);
 varying vec3 wpos;
@@ -44,8 +44,8 @@ void fragment() {
 	vec2 u0 = wpos.xz - flow * speed * (t0 - 0.5) * 3.3;
 	vec2 u1 = wpos.xz - flow * speed * (t1 - 0.5) * 3.3 + 3.0;
 	float k = abs(t0 * 2.0 - 1.0);
-	vec2 a = mix(texture(swell_n, u0 / 16.0).rg, texture(swell_n, u1 / 16.0).rg, k);
-	vec2 b = mix(texture(swell_n, u0 / 4.0).rg, texture(swell_n, u1 / 4.0).rg, k);
+	vec2 a = mix(texture(swell_n, u0 / 16.0, 2.0).rg, texture(swell_n, u1 / 16.0, 2.0).rg, k);
+	vec2 b = mix(texture(swell_n, u0 / 4.0, 3.0).rg, texture(swell_n, u1 / 4.0, 3.0).rg, k);
 	vec2 tilt = (a - 0.5) * 0.8 + (b - 0.5) * (0.5 + 1.2 * churn) * (1.0 - smoothstep(12.0, 80.0, dist));
 	vec3 n = facing_of(lie + vec3(-tilt.x * 0.55, 0.0, -tilt.y * 0.55));
 	vec3 view = facing_of((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
@@ -70,8 +70,8 @@ void fragment() {
 
 	// foam: laced along the banks, torn over rapids, whole on a fall
 	float lace = mix(texture(paint, u0 / 8.0).r, texture(paint, u1 / 8.0).r, k) * 0.55 + mix(texture(paint, u0 / 2.0).r, texture(paint, u1 / 2.0).r, k) * 0.45;
-	float shore = (1.0 - smoothstep(0.0, 0.55, thick)) * smoothstep(0.42, 0.56, lace + (0.3 - thick) * 0.3);
-	float torn = smoothstep(0.66 - churn * 0.34, 0.74 - churn * 0.22, lace) * smoothstep(0.22, 0.60, churn);
+	float shore = smoothstep(0.24, 0.17, thick + (lace - 0.5) * 0.8);
+	float torn = smoothstep(0.66 - churn * 0.30, 0.69 - churn * 0.27, lace) * smoothstep(0.22, 0.60, churn);
 	float side_x = texture(paint, vec2(wpos.x / 8.0, wpos.y / 40.0 + TIME * 0.34)).r * 0.6 + texture(paint, vec2(wpos.x / 2.0, wpos.y / 18.0 + TIME * 0.62)).r * 0.4;
 	float side_z = texture(paint, vec2(wpos.z / 8.0, wpos.y / 40.0 + TIME * 0.34)).r * 0.6 + texture(paint, vec2(wpos.z / 2.0, wpos.y / 18.0 + TIME * 0.62)).r * 0.4;
 	float cords = mix(side_x, side_z, smoothstep(0.35, 0.65, abs(lie.x) / (abs(lie.x) + abs(lie.z) + 0.001)));

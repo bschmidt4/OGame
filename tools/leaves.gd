@@ -1,7 +1,7 @@
 extends SceneTree
 ## Paints the twigs trees are leafed with, and their bark, into client/textures/. Each picture holds a
 ## few different twigs of one kind (tools/sprig.gd draws them; Foliage.TWIGS says how large they are).
-## godot --headless --path . -s tools/leaves.gd -- [--only oak,pine] [--peek DIR]
+## godot --headless --path . -s tools/leaves.gd -- [--only ivy,palm] [--peek DIR]
 
 const N := 1024
 const CUT := 0.42  ## what leaf.gdshader takes for solid
@@ -11,7 +11,7 @@ var lock := Mutex.new()
 func _init() -> void:
 	var a := Args.parse()
 	var only := Args.one(a, "only", "")
-	var names: Array = Foliage.TWIGS.keys() + ["bark", "bark_ringed"] if only == "" else Array(only.split(","))
+	var names: Array = ["ivy", "cane", "palm", "bark", "bark_ringed"] if only == "" else Array(only.split(","))
 	var work := []
 	for n: String in names:
 		if n in Foliage.TWIGS:
@@ -78,26 +78,6 @@ func draw(s: Sprig, n: String, i: int) -> void:
 	var foot := Vector2(s.w * 0.5, s.h) / Sprig.SS
 	var up := -PI * 0.5
 	match n:
-		"oak":  # leaves crowd in a spiral at the end of every twig
-			var a: float = up + [0.0, 0.10, -0.12, 0.05][i]
-			s.shoot("oak", foot, a, 350, 118, 5, 9, 4, 4.0)
-			for k in 6:
-				var side := 1.0 if (k + i) % 2 else -1.0
-				s.shoot("oak", foot + Vector2.from_angle(a) * (40 + 46 * k), a + side * r.randf_range(0.70, 1.05), (176 - 20 * k) * r.randf_range(0.7, 1.05), 104, 1, 6, 4, 2.6)
-			s.bind()
-		"maple":  # in pairs, each pair across the last, on long stalks
-			var a: float = up + [0.05, -0.10, 0.12, 0.0][i]
-			s.shoot("maple", foot, a, 320, 100, 4, 4, 46, 3.6, true)
-			for k in 3:
-				for side: float in [-1.0, 1.0]:
-					s.shoot("maple", foot + Vector2.from_angle(a) * (40 + 84 * k), a + side * r.randf_range(0.70, 1.0), (150 - 28 * k) * r.randf_range(0.75, 1.05), 90, 1, 3, 38, 2.4, true)
-			s.bind()
-		"small":
-			var a: float = up + [0.05, -0.08, 0.0, 0.1][i]
-			s.shoot("small", foot, a, 390, 76, 14, 6, 5, 3.6)
-			for k in 9:
-				s.shoot("small", foot + Vector2.from_angle(a) * (26 + 38 * k), a + (1.0 if k % 2 else -1.0) * r.randf_range(0.65, 1.0), 186 - 14 * k, 72, 6, 5, 4, 2.4)
-			s.bind()
 		"ivy":  # two rows along a creeping stem, every leaf turned to face out
 			var a: float = up + [0.08, -0.08, 0.0, 0.05][i]
 			for k in 3:
@@ -114,75 +94,6 @@ func draw(s: Sprig, n: String, i: int) -> void:
 					s.stems.append([pts[j], q, 0.0])
 					s.leaf("ivy", q, b + side * r.randf_range(0.5, 1.0), lerpf(88, 48, u * u) * r.randf_range(0.85, 1.1), {"up": 0.1 + r.randf(), "shade": r.randf_range(0.72, 1.0), "hue": s._hue(), "left": r.randf_range(0.8, 1.0), "right": r.randf_range(0.8, 1.0), "bend": r.randf_range(-0.05, 0.05)})
 			s.bind()
-		"pine":  # a spray of spruce: long shoots off one stem, each round with needles, with air between them
-			var a: float = up + [0.05, -0.07, 0.10, -0.02][i]
-			var ends := PackedVector2Array([foot])
-			for j in 6: ends.append(ends[-1] + Vector2.from_angle(a + [0.10, 0.02, -0.08, -0.02, 0.06, 0.12][(j + i) % 6]) * 79)
-			for layer in 2:  # those beneath are in the others' shade
-				for k in 6 + layer:
-					var u := (k + 0.4 + 0.5 * layer) / 7.4
-					for side: float in [-1.0, 1.0]:
-						if layer == 0 and r.randf() < 0.35: continue
-						var t := clampf(u + side * 0.035, 0.02, 0.99) * 6.0
-						var p := ends[int(t)].lerp(ends[mini(int(t) + 1, 6)], fposmod(t, 1.0))
-						var b: float = a + side * r.randf_range(0.62, 1.05)
-						var l := lerpf(255, 90, pow(u, 0.85)) * r.randf_range(0.62, 1.08)
-						var shade := 0.58 if layer == 0 else 1.0
-						var mid := p + Vector2.from_angle(b) * l * 0.55
-						if l > 120:
-							for z: float in [-1.0, 1.0]:
-								var q := p.lerp(mid, r.randf_range(0.5, 0.9))
-								s.needles(PackedVector2Array([q, q + Vector2.from_angle(b + z * 0.66) * l * r.randf_range(0.28, 0.44)]), 13, 2.7, 0.78, 2.3, shade * 0.90)
-						s.needles(PackedVector2Array([p, mid, mid + Vector2.from_angle(lerp_angle(b, a, 0.4)) * l * 0.45]), 14, 2.7, 0.78, 2.5, shade)
-			s.needles(ends, 14, 2.7, 0.72, 3.4, 1.0)
-		"cypress":
-			if i < 2:  # flat feathers, alternate along the twig
-				for layer in 2:
-					var a: float = up + [0.05, -0.05][i]
-					var stem := PackedVector2Array([foot])
-					for j in 8: stem.append(stem[-1] + Vector2.from_angle(a + 0.12 * sin(j * 1.3 + i)) * 55.0)
-					for k in 19:
-						var u := k / 19.0
-						var side := 1.0 if (k + layer) % 2 else -1.0
-						var t := u * 7.8 + 0.1
-						var p := stem[int(t)].lerp(stem[int(t) + 1], fposmod(t, 1.0))
-						var b: float = a + side * r.randf_range(0.62, 1.05)
-						var l := lerpf(235, 105, u) * r.randf_range(0.8, 1.1)
-						var q := p + Vector2.from_angle(b) * l * 0.5
-						s.needles(PackedVector2Array([p, q, q + Vector2.from_angle(b - side * 0.25) * l * 0.5]), 25, 5.2, 1.08, 2.4, 0.64 if layer == 0 else r.randf_range(0.86, 1.02))
-					s.curve(stem, 3.4, 1.4, Sprig.BARK)
-			else:  # grey moss: curled threads, hanging (this twig's foot is the branch it hangs from)
-				for k in 150:
-					var x := foot.x + r.randfn(0.0, 0.42) * foot.x
-					var l := r.randf_range(0.35, 0.98) * (1.0 - 0.55 * absf(x - foot.x) / foot.x) * foot.y
-					var pts := PackedVector2Array([Vector2(x, foot.y - r.randf_range(0, 12))])
-					var f := r.randf_range(0.05, 0.11)
-					var phase := r.randf() * TAU
-					while foot.y - pts[-1].y < l: pts.append(pts[-1] + Vector2(3.4 * cos(pts.size() * f * 7.0 + phase) + (foot.x - pts[-1].x) * 0.008, -9))
-					var c := r.randf_range(0.55, 1.05)
-					s.curve(pts, 1.9, 0.9, Color(c, c, c))
-		"cherry":  # bunches of flowers on long stalks, crowded along the twig, with a few young leaves
-			var a: float = up + [0.06, -0.08, 0.02, -0.03][i]
-			var spots := []
-			for k in 15:
-				var u := k / 15.0
-				var side := 1.0 if (k + i) % 2 else -1.0
-				var p := foot + Vector2.from_angle(a) * (30 + 380 * u)
-				var q := p + Vector2.from_angle(a + side * r.randf_range(0.7, 1.2)) * (lerpf(165, 50, u) * r.randf_range(0.5, 1.1))
-				s.stroke(p, q, 2.6, 1.6, Color(0.42, 0.26, 0.26))
-				spots.append(q)
-			spots.append(foot + Vector2.from_angle(a) * 450)
-			s.stroke(foot, foot + Vector2.from_angle(a) * 450, 4.0, 1.8, Color(0.42, 0.26, 0.26))
-			for q: Vector2 in spots:
-				if r.randf() < 0.30:
-					for k in 2: s.leaf("cherry", q, a + r.randf_range(-1.4, 1.4), r.randf_range(50, 78), {"short": 0.9, "left": 0.7, "shade": r.randf_range(0.8, 1.0), "hue": Color(0.60, 0.46, 0.22)})
-			s.settle()
-			for layer in 3:
-				for q: Vector2 in spots:
-					for k in 5:
-						var p := q + Vector2.from_angle(r.randf() * TAU) * r.randf_range(8, 52)
-						if layer == 0: s.stroke(q, p, 0.9, 0.8, Color(0.55, 0.62, 0.34))
-						s.flower(p, r.randf_range(19, 25), r.randf() * TAU, r.randf_range(0.55, 1.0), [0.72, 0.86, 1.0][layer] * r.randf_range(0.94, 1.03))
 		"cane":  # fans of three to seven blades at the ends of thin twigs
 			var a: float = up + [0.1, -0.1, 0.05, -0.04][i]
 			for k in 15:

@@ -105,6 +105,7 @@ func _show_menu(why: String) -> void:
 		view.add_child(idle)
 		add_child(view)
 		day.waters = [view.water.material_override, view.river_mat]
+		day.lend(view.sward.veil)
 		_quality(quality)
 		var c := Camera3D.new()
 		c.far = 5200
@@ -134,8 +135,7 @@ func _quality(q: int) -> void:
 	var on := day.set_rays(cfg.get_value("video", "rays", q >= 2 and RenderingServer.get_video_adapter_type() == RenderingDevice.DEVICE_TYPE_DISCRETE_GPU))
 	if view: view.set_rays(day.rays if on else null)
 	get_viewport().msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_4X][q]
-	if view and view.grass_density != [0.35, 0.65, 1.0, 1.25][q]:
-		view.set_grass([0.35, 0.65, 1.0, 1.25][q])
+	if view: view.set_grass([0.35, 0.65, 1.0, 1.25][q])
 
 func begin(name_: String, address: String, host: bool) -> void:
 	cfg.set_value("id", "name", name_)
@@ -210,6 +210,7 @@ func _welcomed(x: float, y: float, z: float) -> void:
 		var d := at.distance_to(player.position)
 		if d < 30.0: sfx.play("creak", -9.0 - d * 0.7, randf_range(0.9, 1.1)))
 	day.waters = [view.water.material_override, view.river_mat]
+	day.lend(view.sward.veil)
 	_quality(quality)
 	view.recentre(x, z)
 	player = Player.new()

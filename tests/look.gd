@@ -21,9 +21,13 @@ func _run() -> void:
 	var s := Session.new()
 	view.session = s
 	view.add_child(s)
+	if a.has("laid-out"):  # grass as cards without compute shaders get it
+		view.sward.free()
+		view.sward = Sward.new(true)
 	root.add_child(view)
 	root.add_child(day)
 	day.waters = [view.water.material_override, view.river_mat]
+	day.lend(view.sward.veil)
 	root.add_child(air)
 	root.add_child(rain)
 	view.builds_per_frame = 60

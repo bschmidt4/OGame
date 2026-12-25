@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode specular_disabled;
 // Ground and boulders: turf on the flats, fluted rock on the steeps, moss in between.
 // COLOR.rgb is the turf; COLOR.a is the rock beneath (0 ice, 0.5 grey stone, 1 red sandstone).
+// UV.x is how thickly grass grows: among its blades the ground lies in their shade, and past the last of
+// them it takes over their colour, their sheen and the gusts that cross them (client/sward.gd).
 // Every horizontal scale divides 1024 m, so nothing jumps when the origin moves.
 
 #include "res://client/shaders/sunlight.gdshaderinc"
@@ -9,6 +11,8 @@ varying float sun_gets_in;
 uniform sampler2D paint : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D rock_tex : repeat_enable, filter_linear_mipmap_anisotropic; // tools/rock.gd
 uniform float bareness = 0.0; // boulders show more stone than hills do
+uniform float grown = 0.0; // how far off the last blades of grass stand
+varying float meadow; // how much this passes for a field of grass seen from afar
 varying vec3 wpos;
 varying vec3 wnrm;
 varying vec3 lit_n;
@@ -106,6 +110,18 @@ void fragment() {
 	float snow = smoothstep(0.74, 0.90, tone_in.b) * (1.0 - stone);
 	vec2 drift = vec2(textureLod(paint, (wpos.xz + vec2(1.0, 0.0)) / 32.0, 2.0).r - textureLod(paint, (wpos.xz - vec2(1.0, 0.0)) / 32.0, 2.0).r, textureLod(paint, (wpos.xz + vec2(0.0, 1.0)) / 32.0, 2.0).r - textureLod(paint, (wpos.xz - vec2(0.0, 1.0)) / 32.0, 2.0).r);
 	turf = mix(turf, mix(vec3(0.50, 0.62, 0.90), vec3(0.93, 0.95, 1.0), smoothstep(0.34, 0.58, p2 * 0.5 + p1 * 0.5 + drift.x * 0.6)), snow * 0.65);
+	float lawn = clamp(UV.x, 0.0, 1.0) * (1.0 - bareness) * (1.0 - stone) * (1.0 - snow);
+	float down = smoothstep(0.2, 0.7, (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).y); // from above one sees in between the blades
+	float among = grown > 0.0 ? 1.0 - smoothstep(5.0, mix(55.0, 130.0, down), dist) : 0.0;
+	meadow = lawn * (1.0 - among);
+	// old stems and shade between the roots near by; tussocks that show from above further off
+	float tuft = texture(paint, wpos.xz * 2.0 + (p3 - 0.5) * 0.7).r * 0.5 + texture(paint, wpos.zx * 7.0 + p3).r * 0.5 * near;
+	turf *= mix(vec3(1.0), mix(vec3(0.17, 0.23, 0.16), vec3(0.52, 0.58, 0.42), smoothstep(0.30, 0.66, tuft)), lawn * among);
+	turf *= 1.0 + (tuft - 0.4) * 0.9 * meadow * near;
+	if (meadow > 0.01) {
+		float gust = wind_at(paint, wpos.xz, TIME);
+		turf *= 1.0 + gust * 0.12 * meadow;
+	}
 	ALBEDO = mix(turf, rock, stone);
 	// rain darkens everything, and lies in the hollows of level ground
 	float soak = wetness * (1.0 - snow);
@@ -164,5 +180,7 @@ void light() {
 		vec3 spark = facing_of(vec3(grain, fract(grain * 57.0), fract(grain * 311.0)) * 2.0 - 1.0);
 		SPECULAR_LIGHT += step(0.985, max(dot(reflect(-l, facing_of(lit_n + spark * 0.8)), v), 0.0)) * step(0.6, grain) * snowy * 1.3 * sunny * LIGHT_COLOR;
 	}
+	if (meadow > 0.01) // light comes through the blades towards whoever faces the sun
+		d = mix(d, smoothstep(-0.10, 0.80, nl) + pow(clamp(dot(-LIGHT, VIEW), 0.0, 1.0), 3.0) * 0.55, clamp(meadow, 0.0, 1.0));
 	DIFFUSE_LIGHT += d * sunny * LIGHT_COLOR / PI;
 }

@@ -507,6 +507,30 @@ static func model(name: String, far := false) -> ArrayMesh:
 	_cache[key] = out
 	return out
 
+## Eight blades of grass, each one a strip of so many pieces ending in a point. client/shaders/sward.gdshader
+## shapes and places them: the corners only say how far across (u) and up (v) they are, and of which blade (u2).
+static func blades(pieces: int) -> ArrayMesh:
+	var key := "blades%d" % pieces
+	if _cache.has(key): return _cache[key]
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var which := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for b in 8:
+		var o := v.size()
+		for i in pieces * 2 + 1:
+			var end := i == pieces * 2
+			uv.append(Vector2(0.0 if end else i % 2 * 2.0 - 1.0, 1.0 if end else i / 2 / float(pieces)))
+			which.append(Vector2(b, 0))
+			v.append(Vector3(uv[-1].x * 0.01, uv[-1].y, 0))
+			if i > 1: idx.append_array([o + i - 2, o + i - 1, o + i] if i % 2 == 0 else [o + i - 1, o + i - 2, o + i])
+	arr[Mesh.ARRAY_VERTEX] = v; arr[Mesh.ARRAY_TEX_UV] = uv; arr[Mesh.ARRAY_TEX_UV2] = which; arr[Mesh.ARRAY_INDEX] = idx
+	_cache[key] = ArrayMesh.new()
+	_cache[key].add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return _cache[key]
+
 ## Undergrowth scattered with the grass.
 static func clutter(kind: String) -> ArrayMesh:
 	if _cache.has(kind):
@@ -515,20 +539,6 @@ static func clutter(kind: String) -> ArrayMesh:
 	var up := Vector3.UP
 	var mat: ShaderMaterial
 	match kind:
-		"grass":
-			for b in 6:
-				var a := b * 1.13
-				var side := Vector3(cos(a), 0, sin(a))
-				var o := Vector3(cos(b * 2.4), 0, sin(b * 2.4)) * 0.07 * b
-				var h: float = [0.62, 0.42, 0.72, 0.50, 0.36, 0.56][b]
-				var lean := Vector3(-side.z, 0, side.x) * h * 0.34
-				var w := 0.026
-				var pts := [o - side * w, o + side * w, o - side * w * 0.85 + lean * 0.35 + up * h * 0.58, o + side * w * 0.85 + lean * 0.35 + up * h * 0.58, o + lean + up * h]
-				for i in [0, 1, 2, 1, 3, 2, 2, 3, 4]:
-					st.set_color(Color.WHITE); st.set_uv(Vector2([-1.0, 1.0, -1.0, 1.0, 0.0][i], pts[i].y / 0.72)); st.set_normal(side); st.add_vertex(pts[i])
-			mat = ShaderMaterial.new()
-			mat.shader = preload("res://client/shaders/grass.gdshader")
-			mat.set_shader_parameter("paint", Meshes.paint())
 		"reed":  # tall blades and a few brown heads, standing in the shallows
 			for b in 9:
 				var a := b * 2.4
@@ -571,17 +581,59 @@ static func clutter(kind: String) -> ArrayMesh:
 					for p: Vector3 in [d * 0.02 - s, d * 0.02 + s, tip]:
 						st.set_color(Color(1.0, 0.82, 0.88).lerp(Color(0.95, 0.55, 0.70), 0.0 if p != tip else 0.8)); st.set_normal((up + d * 0.5).normalized()); st.add_vertex(p + up * 0.03)
 			mat = Meshes.toon("lily", {"rim": 0.0, "paint_amount": 0.0})
-		"clover", "fallen":
+		"fallen":
 			for i in 2:
 				var x := Vector3(cos(i * 1.2), 0.12 * (i * 2 - 1), sin(i * 1.2))
-				card(st, Vector3(i * 0.2, 0.10 + 0.05 * i if kind == "clover" else 0.05, 0.1), x * 0.42, x.cross(up).normalized() * 0.42, up, Color.WHITE)
+				card(st, Vector3(i * 0.2, 0.05, 0.1), x * 0.42, x.cross(up).normalized() * 0.42, up, Color.WHITE)
 			mat = leaves(kind, 0.0, 0.4)
-		"bloom", "gleam":
-			for i in 3:
-				var a := i * 2.1
-				var p := Vector3(cos(a), 0, sin(a)) * 0.13
-				card(st, p + Vector3(0, 0.36 + i * 0.06, 0), Vector3(cos(a), 0.12, sin(a)) * 0.16, Vector3(-sin(a), 0.75, cos(a)) * 0.13, up, Color.WHITE)
-			mat = leaves("bloom", 0.0, 0.3) if kind == "bloom" else glow_leaves("bloom")
+		"bloom", "gleam":  # thin stems, each with an open flower of five petals nodding its own way
+			for i in 7:
+				var a := i * 2.4
+				var side := Vector3(cos(a), 0, sin(a))
+				var o := side * 0.055 * sqrt(i) * 1.6
+				var top := o + side * 0.05 + up * (0.40 + 0.055 * (i * 3 % 5))
+				var x := side.rotated(up, PI / 2)
+				for q: Array in [[o, -1.0], [o, 1.0], [top, 0.0]]:
+					st.set_color(Color(0.62, 0.86, 0.22)); st.set_uv(Vector2(q[1], q[0].y / 0.6)); st.set_normal(x); st.add_vertex(q[0] + x * q[1] * 0.004)
+				var face := (up + side * (0.35 + 0.12 * (i % 3))).normalized()
+				var u := face.cross(x).normalized()
+				var r := 0.030 + 0.005 * (i % 3)
+				for k in 5:
+					var d := x * cos(k * TAU / 5 + i) + u * sin(k * TAU / 5 + i)
+					var e := face.cross(d) * r * 0.42
+					var pts := [top + face * 0.004, top + d * r * 0.62 - e + face * 0.006, top + d * r * 0.62 + e + face * 0.006, top + d * r - face * 0.004]
+					for j in [0, 1, 2, 1, 3, 2]:
+						st.set_color(Color(0.80, 0.74, 0.86) if j == 0 else Color.WHITE); st.set_uv(Vector2(0, 0.9)); st.set_normal(x if kind == "bloom" else face); st.add_vertex(pts[j])
+				for k in 3:
+					var d := x * cos(k * TAU / 3) + u * sin(k * TAU / 3)
+					st.set_color(Color(1.6, 1.2, 0.35)); st.set_uv(Vector2(0, 0.9)); st.set_normal(x if kind == "bloom" else face); st.add_vertex(top + face * 0.010 + d * r * 0.2)
+			mat = Meshes.toon("gleam", {"glow": 0.9, "rim": 0.0})
+			if kind == "bloom":
+				mat = ShaderMaterial.new()
+				mat.shader = preload("res://client/shaders/grass.gdshader")
+				mat.set_shader_parameter("paint", Meshes.paint())
+		"plume":  # grass gone to seed: a bare stalk, and spikelets hanging loosely off its upper third
+			for i in 5:
+				var a := i * 2.4
+				var side := Vector3(cos(a), 0, sin(a))
+				var lean := side * (0.10 + 0.05 * (i % 3))
+				var o := side * 0.06 * i * 0.7
+				var h := 0.74 + 0.07 * (i * 2 % 5)
+				var x := side.rotated(up, PI / 2)
+				var on := func(t: float) -> Vector3: return o + lean * t * t + up * h * t
+				for q: Array in [[0.0, -1.0], [0.0, 1.0], [0.6, -0.8], [0.0, 1.0], [0.6, 0.8], [0.6, -0.8], [0.6, -0.8], [0.6, 0.8], [1.0, 0.0]]:
+					var at: Vector3 = on.call(q[0])
+					st.set_color(Color(0.86, 0.92, 0.70)); st.set_uv(Vector2(q[1], at.y / 1.0)); st.set_normal(x); st.add_vertex(at + x * q[1] * 0.003)
+				for k in 12:
+					var t := 0.64 + k * 0.031
+					var d := side.rotated(up, k * 2.4)
+					var at: Vector3 = on.call(t) + d * 0.030 * (1.15 - (k / 12.0)) + up * 0.012
+					var y := (up + d * 0.7).normalized() * 0.026
+					for v: Vector3 in [at - y + d * 0.004, at + d.rotated(up, PI / 2) * 0.0075, at + y]:
+						st.set_color(Color(1.25, 1.06, 0.95)); st.set_uv(Vector2(0, 0.9)); st.set_normal(d.rotated(up, PI / 2)); st.add_vertex(v)
+			mat = ShaderMaterial.new()
+			mat.shader = preload("res://client/shaders/grass.gdshader")
+			mat.set_shader_parameter("paint", Meshes.paint())
 		"fern":
 			for i in 8:
 				var a := i * TAU / 8 + 0.3 * (i % 2)

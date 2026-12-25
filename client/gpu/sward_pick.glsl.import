@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dp1xxaxirfc7f"
+path="res://.godot/imported/sward_pick.glsl-8664590d8a39f3900828822ca76b0697.res"
+
+[deps]
+
+source_file="res://client/gpu/sward_pick.glsl"
+dest_files=["res://.godot/imported/sward_pick.glsl-8664590d8a39f3900828822ca76b0697.res"]
+
+[params]
+

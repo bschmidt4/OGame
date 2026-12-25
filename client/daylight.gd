@@ -8,6 +8,7 @@ var sky := ShaderMaterial.new()
 var clouds: Clouds
 var we: WorldEnvironment
 var rays: Rays = null
+var veil: Veil = null  ## the grass's (client/sward.gd)
 var level := 1
 var wet := 0.0  ## how hard it rains here, for pools
 var weather := {"cover": 0.42, "rain": 0.0, "storm": 0.0, "dust": 0.0}
@@ -84,16 +85,28 @@ func set_rays(want: bool) -> bool:
 	if want and rays == null and Rays.able():
 		Meshes.keep = true
 		rays = Rays.new()
-		var c := Compositor.new()
-		c.compositor_effects = [rays]
-		we.compositor = c
+		_compose()
 	elif not want and rays:
-		we.compositor = null
 		for k: String in ["ray_light", "ray_sun", "ray_mirror"]: RenderingServer.global_shader_parameter_set(k, null)
 		rays = null
+		_compose()
 		RenderingServer.global_shader_parameter_set("rays_on", 0.0)
 	set_quality(level)
 	return rays != null
+
+## Lets the grass see each frame's depths.
+func lend(v: Veil) -> void:
+	veil = v
+	_compose()
+
+func _compose() -> void:
+	var on: Array[CompositorEffect] = []
+	if rays: on.append(rays)
+	if veil: on.append(veil)
+	we.compositor = null
+	if on.is_empty(): return
+	we.compositor = Compositor.new()
+	we.compositor.compositor_effects = on
 
 var _spray_tint := Color.BLACK
 static func _mix(a: Color, b: Color, k: float) -> Color:

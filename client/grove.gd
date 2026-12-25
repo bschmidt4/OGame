@@ -3,13 +3,16 @@ extends Node3D
 ## The trees of one kind on one tile, each drawn by the mesh that suits how far off it is
 ## (Foliage.STEPS). The switch itself can't be seen, so no two meshes are ever drawn for one tree.
 
-const SLACK := 4.0  ## how far the eye may go before trees are looked at again. The meshes allow for 5 m
+const SLACK := 2.0  ## how far the eye may go before trees are looked at again: less than Foliage.LATE by what a rider covers between two looks
 
 var kind: String
 var list: Array              ## [key, Transform3D, Color] of every tree
 var level: PackedByteArray   ## which mesh draws each, GONE if it has been felled
 var looks: Array[MultiMeshInstance3D] = []
 var eye := Vector2(INF, INF)
+var mid := Vector2.ZERO      ## the middle of them all, and how far out they stand
+var spread := 0.0
+var all := -1                ## the mesh that draws every one, if they are all equally far
 const GONE := 255
 var cast_shadow := GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
 	set(v):
@@ -22,11 +25,17 @@ func setup(name_: String, trees: Array) -> void:
 	list = trees
 	level.resize(list.size())
 	looks.resize(Foliage.STEPS.size() + 1)
+	for t: Array in list: mid += Vector2(t[1].origin.x, t[1].origin.z) / list.size()
+	for t: Array in list: spread = maxf(spread, mid.distance_to(Vector2(t[1].origin.x, t[1].origin.z)))
 
 ## Someone stands at p, in the tile's own metres.
 func see(p: Vector2) -> void:
 	if p.distance_squared_to(eye) < SLACK * SLACK: return
 	eye = p
+	var least := _suits(p.distance_to(mid) - spread)
+	var most := _suits(p.distance_to(mid) + spread)
+	if least == most and all == least: return
+	all = least if least == most else -1
 	var stale := 0
 	for i in list.size():
 		if level[i] == GONE: continue
@@ -44,7 +53,9 @@ func show_tree(i: int, alive: bool) -> void:
 
 func _due(i: int) -> int:
 	var o: Vector3 = list[i][1].origin
-	var d := eye.distance_to(Vector2(o.x, o.z)) if eye.x < INF else 1e9
+	return _suits(eye.distance_to(Vector2(o.x, o.z)) if eye.x < INF else 1e9)
+
+static func _suits(d: float) -> int:
 	var l := 0
 	while l < Foliage.STEPS.size() and d >= Foliage.STEPS[l]: l += 1
 	return l

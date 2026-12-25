@@ -179,16 +179,22 @@ var hidden := {}  # felled and picked things, so they can return if they grew ba
 func progress() -> float:
 	return float(tiles.size()) / maxf(tiles.size() + jobs.size(), 1.0)
 
+var looked := 0
+
 func update(x: float, z: float, dt: float) -> void:
 	if rays: _ray_moves()
 	water.position.x = snappedf(x - ox, 32.0)
 	water.position.z = snappedf(z - oz, 32.0)
 	RenderingServer.global_shader_parameter_set("leaf_eye", Vector2(x - ox, z - oz))
+	looked = (looked + 1) % 10  # a tenth of the trees each frame, so that no frame does it all
+	var i := 0
+	for k: Vector3i in tiles:
+		i += 1
+		if i % 10 != looked: continue
+		for e: Array in tiles[k].trees.values():
+			if e[0] is Grove: e[0].see(Vector2(x - k.x, z - k.y))
 	clock -= dt
 	if clock <= 0.0:
-		for k: Vector3i in tiles:
-			for g: Node3D in tiles[k].trees.values().map(func(e: Array) -> Node3D: return e[0]):
-				if g is Grove: g.see(Vector2(x - k.x, z - k.y))
 		clock = 0.25
 		_plan_tiles(x, z)
 		_plan_grass(x, z)

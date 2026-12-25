@@ -23,13 +23,13 @@ void vertex() {
 	// CUSTOM0: this corner from the foot of its twig, and the twig's turn to go. With distance a tree shrinks
 	// away its twigs one by one and lets the rest grow to fill the gaps, keeping its cover and its colour
 	// (after Cook and others, "Stochastic Simplification of Aggregate Detail").
-	float kept_twigs = min(1.0, 24.0 / max(distance(MODEL_MATRIX[3].xz, leaf_eye), 1.0)); // Foliage.shown
+	float kept_twigs = clamp(26.0 / max(distance(MODEL_MATRIX[3].xz, leaf_eye), 1.0), 0.12, 1.0); // Foliage.shown
 	float here = clamp((kept_twigs * 1.1 - CUSTOM0.w) / (kept_twigs * 0.1), 0.0, 1.0);
 	vec3 off = CUSTOM0.xyz;
 	float t = TIME + CUSTOM0.w * 40.0;
 	float gust = 0.55 + 0.45 * sin(TIME * 0.7 + w.x * 0.09 + w.z * 0.06);
 	vec3 stir = vec3(sin(t * 2.3) + 0.5 * sin(t * 6.1), 0.8 * sin(t * 2.9 + 1.0) + 0.6 * sin(t * 7.3), cos(t * 2.1)) * length(off) * gust * min(sway, 0.05) * 0.9;
-	VERTEX += off * (here * pow(kept_twigs, -0.42) - 1.0) + stir * here;
+	VERTEX += off * (here * pow(kept_twigs, -0.46) - 1.0) + stir * here;
 	VERTEX = blown(VERTEX, w, sway);
 	vnrm = (MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz;
 }

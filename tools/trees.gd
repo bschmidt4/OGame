@@ -223,7 +223,10 @@ func _pine(a: Arbor, v: int) -> float:  # whorls of boughs that sag from the tru
 			a.twig(pts[5], pts[6] - pts[5] + Vector3(0, 0.05, 0), Vector3.UP + d * a.rng.randf_range(-0.2, 0.6), a.rng.randi() % 4, clampf(l * 0.55, 0.45, 0.95))
 		y += lerpf(0.46, 0.30, u)
 		i += 1
-	for k in 3: a.twig(Vector3(0, tall - 0.42, 0), Vector3(0, 1, 0), Vector3(cos(k * 2.1), 0, sin(k * 2.1)), k, 0.85)
+	for k in 9:
+		var out := Vector3(cos(k * 2.4), 0, sin(k * 2.4))
+		a.twig(Vector3(0, tall - 0.42 - 0.13 * k, 0), Vector3(0, 1, 0) + out * 0.05 * k, out, k % 4, 0.85)
+		a.cards[-1].keep = true
 	a.light(Vector3(0, tall * 0.30, 0), 0.8)
 	return 0.26
 

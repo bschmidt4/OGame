@@ -435,7 +435,7 @@ func _trees() -> void:
 				lighter = lighter and n > 0 and n <= last
 				last = n
 				if l == 0 or not Foliage.TREES[kind]: continue
-				var still := Foliage.shown(Foliage.STEPS[l - 1] - Grove.SLACK) * 1.1  # the shader still shows these as the mesh changes
+				var still := Foliage.shown(Foliage.STEPS[l - 1] - Foliage.LATE + 0.5) * 1.1  # the shader still shows these as the mesh changes
 				unseen = unseen and _twigs(near, still).size() == _twigs(m, still).size()
 	check(lighter, "every tree has five meshes, lighter with distance (else run tools/trees.gd)")
 	check(unseen, "no tree loses a twig that shows as its mesh changes")

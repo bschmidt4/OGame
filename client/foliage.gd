@@ -26,10 +26,10 @@ const GROWN := "res://client/trees/"
 ## How far off a tree changes to its next, lighter mesh. No one sees it happen: well before, the shader has
 ## shrunk away every twig the next mesh lacks and let the others grow, by `shown` (as in leaf.gdshader).
 const STEPS := [48.0, 110.0, 240.0, 480.0]
-const FULL := 24.0  ## metres within which every twig is there
+const LATE := 5.0   ## metres that a tree may be late in changing
 
 ## What part of its twigs a tree this far off still shows.
-static func shown(d: float) -> float: return minf(1.0, FULL / maxf(d, 1.0))
+static func shown(d: float) -> float: return clampf(26.0 / maxf(d, 1.0), 0.12, 1.0)
 
 # ---------------------------------------------------------------- textures
 
@@ -283,7 +283,7 @@ static func _grown(kind: String, v: int) -> Array:
 static func traced(name: String) -> Array:
 	var m := model(name, 1)
 	var out := []
-	var grow := pow(shown(STEPS[0] - 5.0), -0.42) - 1.0
+	var grow := pow(shown(STEPS[0] - LATE), -0.46) - 1.0
 	for i in m.get_surface_count():
 		var a := m.surface_get_arrays(i)
 		if a[Mesh.ARRAY_CUSTOM0]:

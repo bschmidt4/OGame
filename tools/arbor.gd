@@ -204,7 +204,7 @@ func light(crown: Vector3, soft := 1.0) -> void:
 			c[e[0]] = open / most
 			# towards the open air, held to the crown's own roundness so that the whole still turns from light to shade
 			c[e[0] + "_n"] = (way.normalized() * 0.75 + ((e[1] - crown) * Vector3(1, 1.1, 1)).normalized() * 0.65 + Vector3(0, 0.12, 0)).normalized()
-	# near neighbours leave at different times, and those deep inside before those at the rim
+	# near neighbours leave at different times, those deep inside before those at the rim, a spire last of all
 	var order := range(cards.size())
 	var code := func(i: int) -> int:
 		var q := Vector3i((cards[i].p * 3.0 + Vector3(64, 8, 64)).floor())
@@ -217,7 +217,7 @@ func light(crown: Vector3, soft := 1.0) -> void:
 	for i in order.size():
 		var o := 0
 		for b in bits: o |= ((i >> b) & 1) << (bits - 1 - b)
-		key[order[i]] = float(o) / (1 << bits) + 0.7 * smoothstep(0.42, 0.10, cards[order[i]].end)
+		key[order[i]] = float(o) / (1 << bits) + 0.7 * smoothstep(0.42, 0.10, cards[order[i]].end) - (1.0 if cards[order[i]].has("keep") else 0.0)
 	order.sort_custom(func(a: int, b: int) -> bool: return key[a] < key[b])
 	for i in order.size(): cards[order[i]].rank = float(i) / order.size()
 
@@ -305,7 +305,7 @@ func _tube(b: Buf, pts: Array, radii: Array, sides: int, lobes: float, solid: bo
 func shape(level: int, lobes := 0.0) -> Array[Buf]:
 	var wood := Buf.new()
 	var leafy := Buf.new()
-	var share: float = Foliage.shown(Foliage.STEPS[level - 1] - 5.0) * 1.1 if level else 2.0
+	var share: float = Foliage.shown(Foliage.STEPS[level - 1] - Foliage.LATE) * 1.1 if level else 2.0
 	var solid := level > 2
 	var least: float = [0.010, 0.017, 0.035, 0.09, 0.14][level]
 	for r: Array in runs():
@@ -324,7 +324,7 @@ func shape(level: int, lobes := 0.0) -> Array[Buf]:
 	for c: Dictionary in cards:
 		if c.get("rank", 0.0) < share: _card(leafy, c, level < 2)
 	for s: Dictionary in strips: _strip(leafy, s, [9, 6, 4, 2, 2][level])
-	if level < 3:
+	if level < 2:
 		for b: Array in beads: _bead(leafy, b[0], b[1], b[2])
 	return [wood, leafy]
 

@@ -72,7 +72,7 @@ func _run() -> void:
 	fur.shader = preload("res://client/shaders/beast_fur.gdshader")
 	fur.set_shader_parameter("paint", Meshes.paint())
 	var mats := {"ground": Foliage.ground(), "boulder": Foliage.ground(0.6), "grass": Foliage.clutter("grass").surface_get_material(0), "leaf": Foliage.leaves("oak"),
-		"toon": Meshes.plain(), "masonry": Meshes.masonry(), "bark": Foliage.bark(), "skin": Avatar._mat(0, 0, ""), "hair": Avatar._mat(1, 0, ""), "clothes": Avatar._mat(2, 0, "flax_shirt_a"), "fur": fur,
+		"toon": Meshes.plain(), "masonry": Meshes.masonry(), "bark": Foliage.bark("oak", 0.05), "skin": Avatar._mat(0, 0, ""), "hair": Avatar._mat(1, 0, ""), "clothes": Avatar._mat(2, 0, "flax_shirt_a"), "fur": fur,
 		"wave": BossFx._wave_mat(BossFx.GOLD), "ice": BossFx._ice_mat(), "mist": mist, "creature": beast, "water": water, "river": river}
 	for n: String in mats:
 		if a.has("only") and Args.one(a, "only", "") != n: continue

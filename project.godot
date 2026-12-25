@@ -40,6 +40,10 @@ player_pos={
 "type": "vec3",
 "value": Vector3(0, 0, 0)
 }
+leaf_eye={
+"type": "vec2",
+"value": Vector2(0, 0)
+}
 cloud_shade={
 "type": "sampler2D",
 "value": ""

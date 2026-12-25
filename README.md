@@ -138,8 +138,13 @@ Everything is modelled, painted and shaded in code.
   blended shapes. `tools/bake.gd` turns them into skinned meshes in `client/people/`, and
   `client/avatar.gd` moves them: feet planted at the speed of the land, knees and hips solved to
   meet the floor, springs for landings, hair and cloak. A player's looks follow from their account.
-- **Plants**: leaf cards with crown-shaped normals; grass grows in clumps that share height,
-  lean and tint (`client/foliage.gd`, `client/terrain_job.gd`).
+- **Trees**: `tools/leaves.gd` paints twigs leaf by leaf (`tools/sprig.gd`), with lobes, veins and tilt, at true
+  size: an oak leaf is a hand long. `tools/trees.gd` then grows every tree and bush (`tools/arbor.gd`): boughs reach
+  for points strewn through the crown, wood is as thick as what it carries, and twigs sit on the thin wood. A tree far
+  off has shed most of its twigs one by one while the rest grew (`leaf.gdshader`), so that its five meshes
+  (`client/grove.gd`) change places unseen. The results are kept in `client/textures/` and `client/trees/`.
+- **Undergrowth**: leaf cards; grass grows in clumps that share height, lean and tint (`client/foliage.gd`,
+  `client/terrain_job.gd`).
 - **Light**: `client/daylight.gd` tints sky, haze and ambient light for the hour and the land
   you stand in. `client/air.gd` adds pollen, snow, blown sand, embers, fireflies and mist.
 - **Clouds** (`client/clouds.gd`, `client/gpu/`): a layer of real volume, marched by compute shaders into
@@ -161,6 +166,19 @@ After changing `tools/people.gd` or `tools/beasts.gd`, bake again (allow a good 
 
 ```bash
 godot --headless --path . -s tools/bake.gd
+```
+
+After changing how twigs are painted, or how trees grow (the first takes some minutes, the second seconds):
+
+```bash
+godot --headless --path . -s tools/leaves.gd   # --only oak,pine
+godot --headless --path . -s tools/trees.gd
+```
+
+See one tree close up, or as it looks from afar:
+
+```bash
+godot --path . -s tests/grove.gd -- --kind oak#0 --out /tmp/oak.png --from 0,1.7,12 --away 0
 ```
 
 See people and creatures without a server (`start`, `gear`, `faces`, `looks`, `looks2`, `moves`, `run`, `roll`, `heavy`, `beasts`, `foes`, `herd`, `strike`, `blow`, `mire`, `tools`):

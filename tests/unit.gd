@@ -18,6 +18,7 @@ func _init() -> void:
 	_rivers()
 	_walls()
 	_looks()
+	_trees()
 	_saves()
 	_fights()
 	var w := WorldGen.new()
@@ -409,6 +410,35 @@ func _looks() -> void:
 	var there := true
 	for n: String in Look.HAIR + Look.BEARD: there = there and (n == "" or ResourceLoader.exists("res://client/people/hair_%s.res" % n))
 	check(there and Look.HAIR.size() == Look.HAIR_NAMES.size() and Look.BEARD.size() == Look.BEARD_NAMES.size() and Look.MARK_NAMES.size() == Look.PARTS.marks and Look.HAIR.size() == Look.PARTS.hair, "every choice exists")
+
+## The turn to go of every twig in a tree's mesh (leaf.gdshader), as it is stored.
+func _twigs(m: Mesh, below: float) -> Dictionary:
+	var out := {}
+	for s in m.get_surface_count():
+		if not m.surface_get_format(s) & Mesh.ARRAY_FORMAT_CUSTOM0: continue
+		var a: PackedByteArray = m.surface_get_arrays(s)[Mesh.ARRAY_CUSTOM0]
+		for i in range(6, a.size(), 8):
+			if a.decode_half(i) < below: out[a.decode_u16(i)] = true
+	return out
+
+func _trees() -> void:
+	var lighter := true
+	var unseen := true
+	for kind: String in Foliage.TREES:
+		for v: int in Foliage.VARIANTS.get(kind, 1):
+			var last := 1 << 30
+			var near := Foliage.model("%s#%d" % [kind, v])
+			for l in Foliage.STEPS.size() + 1:
+				var m := Foliage.model("%s#%d" % [kind, v], l)
+				var n := 0
+				for s in m.get_surface_count(): n += m.surface_get_array_index_len(s) / 3
+				lighter = lighter and n > 0 and n <= last
+				last = n
+				if l == 0 or not Foliage.TREES[kind]: continue
+				var still := Foliage.shown(Foliage.STEPS[l - 1] - Grove.SLACK) * 1.1  # the shader still shows these as the mesh changes
+				unseen = unseen and _twigs(near, still).size() == _twigs(m, still).size()
+	check(lighter, "every tree has five meshes, lighter with distance (else run tools/trees.gd)")
+	check(unseen, "no tree loses a twig that shows as its mesh changes")
 
 func _fights() -> void:
 	var srv: Node = load("res://server/region_server.gd").new()

@@ -121,8 +121,12 @@ func _ray_tile(k: Vector3i, arr := []) -> void:
 	for m: String in t.trees:
 		var where: Array[Transform3D] = []
 		for e: Array in t.trees[m][1]: where.append(at * e[1])
-		t.trees[m][0].multimesh.mesh.set_meta("lasting", true)
-		rays.put(str(k) + m, t.trees[m][0].multimesh.mesh, where)
+		if t.trees[m][0] is Grove:
+			var mesh := Foliage.model(m, 1)
+			rays.put(str(k) + m, mesh, where, Rays.SOLID, [] if rays.shapes.has(mesh) else Foliage.traced(m))
+		else:
+			t.trees[m][0].multimesh.mesh.set_meta("lasting", true)
+			rays.put(str(k) + m, t.trees[m][0].multimesh.mesh, where)
 		for i in where.size():
 			if hidden.has(t.trees[m][1][i][0]): rays.move(str(k) + m, i, where[i], false)
 
@@ -179,8 +183,12 @@ func update(x: float, z: float, dt: float) -> void:
 	if rays: _ray_moves()
 	water.position.x = snappedf(x - ox, 32.0)
 	water.position.z = snappedf(z - oz, 32.0)
+	RenderingServer.global_shader_parameter_set("leaf_eye", Vector2(x - ox, z - oz))
 	clock -= dt
 	if clock <= 0.0:
+		for k: Vector3i in tiles:
+			for g: Node3D in tiles[k].trees.values().map(func(e: Array) -> Node3D: return e[0]):
+				if g is Grove: g.see(Vector2(x - k.x, z - k.y))
 		clock = 0.25
 		_plan_tiles(x, z)
 		_plan_grass(x, z)
@@ -303,22 +311,30 @@ func _finish_tile(k: Vector3i, d: Dictionary) -> void:
 		t.body = body
 	for m: String in d.get("props", {}):
 		if d.far:  # only looked at, never touched
-			_scatter(n, Foliage.model(m, true), d.props[m])
+			_scatter(n, Foliage.model(m, 3 if k.z <= 256 else 4), d.props[m]).extra_cull_margin = 3.0
 			continue
 		var kind := m.get_slice("#", 0)
 		var list: Array = d.props[m]
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_colors = true
-		mm.mesh = Foliage.model(m)
-		mm.instance_count = list.size()
-		var mi := MultiMeshInstance3D.new()
-		mi.multimesh = mm
-		n.add_child(mi)
-		if kind not in SMALL: t.trees[m] = [mi, list]
+		var grove: Grove = null
+		var mm: MultiMesh = null
+		if kind in Foliage.TREES:
+			grove = Grove.new()
+			grove.setup(m, list)
+			n.add_child(grove)
+			t.trees[m] = [grove, list]
+		else:
+			mm = MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = true
+			mm.mesh = Foliage.model(m)
+			mm.instance_count = list.size()
+			var mi := MultiMeshInstance3D.new()
+			mi.multimesh = mm
+			n.add_child(mi)
+			if kind not in SMALL: t.trees[m] = [mi, list]
 		for i in list.size():
 			var key: String = list[i][0]
-			var e := {"mm": mm, "i": i, "t": list[i][1], "shape": null, "kind": kind, "tile": k, "m": m}
+			var e := {"mm": mm, "i": i, "t": list[i][1], "shape": null, "kind": kind, "tile": k, "m": m, "grove": grove}
 			if t.body != null and kind not in ["berry", "mushroom", "flax", "shrub", "bitterroot"]:
 				var cs := CollisionShape3D.new()
 				if kind in ["boulder", "dome"]:
@@ -341,15 +357,16 @@ func _finish_tile(k: Vector3i, d: Dictionary) -> void:
 			if not node_at.has(key) or node_at[key].tile.z >= k.z:
 				node_at[key] = e
 			t.keys.append(key)
-			mm.set_instance_transform(i, _hidden(e) if _is_gone(key) else e.t)
 			if _is_gone(key): hidden[key] = true
-			mm.set_instance_color(i, list[i][2])
+			_stand(e, not _is_gone(key))
+			if mm: mm.set_instance_color(i, list[i][2])
 			if e.shape and _is_gone(key):
 				e.shape.disabled = true
+		if grove: grove.see(Vector2(planned[0] - k.x, planned[1] - k.y) if planned[0] < INF else Vector2.ZERO)
 
 	if rays: _ray_tile(k, arr)
 
-const SMALL := ["flax", "mushroom", "berry"]  ## too small to be worth tracing
+const SMALL := ["flax", "mushroom"]  ## too small to be worth tracing
 static var _hulls := {}
 static func _hull(m: String) -> Shape3D:
 	if not _hulls.has(m):
@@ -369,8 +386,10 @@ func _scatter(parent: Node3D, mesh: Mesh, buf: PackedFloat32Array) -> MultiMeshI
 	parent.add_child(mi)
 	return mi
 
-func _hidden(e: Dictionary) -> Transform3D:
-	return Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), e.t.origin - Vector3(0, 3, 0))
+## Shows something that grows or lies here, or takes it away.
+func _stand(e: Dictionary, there: bool) -> void:
+	if e.grove: e.grove.show_tree(e.i, there)
+	else: e.mm.set_instance_transform(e.i, e.t if there else Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), e.t.origin - Vector3(0, 3, 0)))
 
 func _drop_tile(k: Vector3i) -> void:
 	for key: String in tiles[k].keys:
@@ -395,7 +414,7 @@ func _show_node(key: String, alive: bool) -> void:
 	var e: Dictionary = node_at[key]
 	if alive: hidden.erase(key)
 	else: hidden[key] = true
-	e.mm.set_instance_transform(e.i, e.t if alive else _hidden(e))
+	_stand(e, alive)
 	if rays and tiles.has(e.tile): rays.move(str(e.tile) + e.m, e.i, tiles[e.tile].node.transform * e.t, alive)
 	if e.shape:
 		e.shape.set_deferred("disabled", not alive)

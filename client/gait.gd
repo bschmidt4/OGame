@@ -43,10 +43,9 @@ var _from := PackedVector3Array()
 var _to := PackedVector3Array()
 var _turn := PackedFloat32Array()
 var _rest := PackedByteArray([0, 0, 0, 0])   # has it stood since its last step?
-var _hurry := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])  # a step out of turn, and how long it takes
-var _level := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])   # the height it expects to land at,
+var _hurry := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])  # how long a step takes that was asked for out of turn, to a place it was sent; or 0
 var _left := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])   # when in its cycle it left the ground
-var _led := PackedByteArray([0, 0, 0, 0])   # is it going to a place it was sent?
+var _level := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])  # the height it expects to land at,
 var _spot := PackedVector3Array([Vector3.INF, Vector3.INF, Vector3.INF, Vector3.INF])  # and where that was felt for
 var _k: Dictionary
 
@@ -87,7 +86,6 @@ func leap(i: int, here: Vector3, face: float, ahead: float, secs: float) -> void
 	air[i] = 0.0
 	_from[i] = pad[i]
 	_hurry[i] = secs
-	_led[i] = 1
 	_to[i] = here + (_home[i] + Vector3(0, 0, ahead)).rotated(Vector3.UP, face)
 	_to[i].y = base[i]
 	_turn[i] = yaw[i]
@@ -139,7 +137,6 @@ func step(dt: float, here: Vector3, face: float, vel: Vector3, spin: float, slow
 			_turn[i] = yaw[i]
 			_spot[i] = Vector3.INF
 			_hurry[i] = 0.0
-			_led[i] = 0
 			u = fposmod(phase - off[i], 1.0)
 			_left[i] = u - 0.05
 		_rest[i] = 0
@@ -147,7 +144,7 @@ func step(dt: float, here: Vector3, face: float, vel: Vector3, spin: float, slow
 		if _hurry[i] > 0.0: air[i] += dt / _hurry[i]
 		elif left > 0.0: air[i] += (1.0 - air[i]) * (on / (left + on))   # it lands as its turn comes round, whatever has changed meanwhile
 		else: air[i] += dt / 0.06
-		if _led[i] == 0:
+		if _hurry[i] == 0.0:
 			# aim for where the body will be half way through the stance to come
 			var till := left / beat + duty * 0.5 / beat if moving else 0.10
 			var home := _home[i]

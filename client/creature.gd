@@ -317,7 +317,7 @@ func _four(dt: float) -> void:
 	var g := gait
 	var s := sk.scale.x
 	var h := g.tall / s     # height of the withers, as sculpted
-	var boss := not _add.is_empty()
+	var boss := kind == "rimefang"
 	var crawl := g.crawl
 	var speed := pace if boss and not _roams else Vector2(flow.x, flow.z).length() if _roams else pace
 	# whom it has seen, and what it makes of them

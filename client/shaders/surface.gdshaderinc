@@ -89,7 +89,7 @@ void fragment() {
 	vec2 slope = d.rg * 2.0 - 1.0;
 
 	// what differs from place to place, wider than any texture. 8 and 32 m divide the 1024 m origin shift
-	vec2 q = abs(up.y) > 0.7 ? wpos.xz : vec2(dot(wpos, facing_of(cross(vec3(0.0, 1.0, 0.0), up + vec3(0.001)))), wpos.y);
+	vec2 q = abs(up.y) > 0.7 ? wpos.xz : vec2(abs(up.x) > abs(up.z) * 1.07 ? wpos.z : wpos.x, wpos.y);
 	float broad = texture(paint, q * 0.125).r;
 	float fine = texture(paint, q * 0.5 + 0.37).r;
 

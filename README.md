@@ -200,6 +200,27 @@ godot --path . --resolution 480x270 -s tests/edges.gd
 godot --path . --resolution 640x360 -s tests/rays.gd
 ```
 
+## The trailer
+
+`tests/trailer.gd` stages and films the shots with the real player, creatures and bosses, frame by frame, so it
+works on a slow machine too. `tools/trailer.py` cuts them to a score that `tools/score.py` makes from scratch,
+and puts back the sounds the game played (needs Python with numpy and pillow, and ffmpeg):
+
+```bash
+godot --path . --audio-driver Dummy --fixed-fps 24 --resolution 1280x720 -s tests/trailer.gd -- --out /tmp/film --quality 1 --msaa 1 --shots wake,loom,dawn,fall,climb,glide,blossom,snow,desert,gloam,ash,home,herd,wolf,nave,storm,keg,gate,howl,pounce,leap,roll,breath,quake,nova,crit,fell,title
+```
+
+```bash
+godot --headless --path . -s tools/sounds.gd -- --out /tmp/sounds
+```
+
+```bash
+python3 tools/trailer.py /tmp/film /tmp/sounds /tmp/ogame_trailer.mp4
+```
+
+The camera and the moves are staged, and clouds are held still within a shot. Everything on screen but the
+words is drawn by the game.
+
 ## Known limits
 
 - Region servers all run on the coordinator's machine for now. `_ensure()` in

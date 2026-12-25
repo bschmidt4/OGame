@@ -124,7 +124,7 @@ Port 7701 is for the servers only and listens on localhost.
 |---|---|
 | `shared/` | world generator, landmarks and puzzles, items, building rules, networking |
 | `server/` | `coordinator.gd`, `region_server.gd`, and `boss_mind.gd`: how great foes think |
-| `client/` | rendering, movement, HUD. All models, shaders and sounds are made in code; what buildings are covered with is painted over scans, [credited below](#how-it-looks) |
+| `client/` | rendering, movement, HUD. Most models, and all shaders and sounds, are made in code; what others made for us is [credited below](#how-it-looks) |
 | `tests/` | see below |
 
 ## How it looks
@@ -159,6 +159,9 @@ Everything is modelled, painted and shaded in code, but for sixteen sheets of wo
   for points strewn through the crown, wood is as thick as what it carries, and twigs sit on the thin wood. A tree far
   off has shed most of its twigs one by one while the rest grew (`leaf.gdshader`), so that its five meshes
   (`client/grove.gd`) change places unseen. The results are kept in `client/textures/` and `client/trees/`.
+- **Style**: flat colours, and light that falls in a few clear steps with cool shade (`cel()` in `sunlight.gdshaderinc`).
+- **Trodden grass** (`client/wake.gd`): whatever moves pushes a small picture of the ground around you, blades lean the
+  way it went, and it springs back over about four seconds.
 - **Undergrowth**: flowers, ferns, reeds and lilies on leaf cards (`client/foliage.gd`).
 - **Grass** (`client/sward.gd`, `client/gpu/sward_*.glsl`): the graphics card grows it afresh every frame. It holds
   17 bytes of soil for every square metre within reach, and picks from it the tufts that are on the screen
@@ -201,7 +204,7 @@ After changing how twigs are painted, or how trees grow (the first takes some mi
 
 ```bash
 godot --headless --path . -s tools/leaves.gd   # --only oak,pine
-godot --headless --path . -s tools/trees.gd
+godot --headless --path . -s tools/trees.gd   # --only pine,maple (without it, it writes over the premade oaks)
 ```
 
 See one tree close up, or as it looks from afar:
@@ -209,6 +212,12 @@ See one tree close up, or as it looks from afar:
 ```bash
 godot --path . -s tests/grove.gd -- --kind oak#0 --out /tmp/oak.png --from 0,1.7,12 --away 0
 ```
+
+The oaks are from the [Stylized Trees Pack](https://elijahcobden.itch.io/stylized-trees-pack) by **ElijahCobden**, licensed
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We changed them: scaled down, trunks made stouter, crowns recoloured
+and shaded anew, the leaf picture turned grey, and lighter copies made for the distance. The rocks and boulders are from the
+[Stylized Nature MegaKit](https://quaternius.itch.io/stylized-nature-megakit) by [Quaternius](https://quaternius.com) (CC0).
+`tools/adopt.gd` fits both to the game; the command is at the top of that script.
 
 How people move comes from CC0 clips: Universal Animation Library 1 and 2 by [Quaternius](https://quaternius.com) and
 [Mesh2Motion](https://mesh2motion.org). `tools/moves.gd` fits them to our skeleton and writes `client/people/moves.res`;

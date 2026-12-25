@@ -373,7 +373,8 @@ func _shoot(n: String, p: Array, out: String, stage := Callable()) -> void:
 	who.position = view.to_scene(p[0], y, p[1])
 	who.rotation.y = p[2] + PI + 0.35
 	who.animate(1.0, Avatar.IDLE, 0.0)
-	RenderingServer.global_shader_parameter_set("player_pos", who.position)
+	view.sward.wake.tread("me", who.position, 0.0)
+	view.sward.wake.flow(0.0, who.position)
 	cam.rotation = Vector3(p[3], p[2], 0)
 	cam.position = who.position + Vector3(0, 1.5, 0) + cam.basis.z * p[4] + cam.basis.x * 1.2
 	cam.position.y = maxf(cam.position.y, w.height(cam.position.x + view.ox, cam.position.z + view.oz) + 0.8)

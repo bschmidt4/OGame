@@ -15,6 +15,7 @@ var density := -1.0  ## see set_density
 var ox := 0.0   ## where the scene's origin lies in the world
 var oz := 0.0
 var veil: Veil = null  ## give it to Daylight.lend, or nothing is known to be hidden
+var wake := Wake.new()  ## who has walked through it
 var see_all := false   ## for tests: leave nothing out for being hidden
 var tell := false      ## for tests: count what grows and what is in view too
 var mats: Array[ShaderMaterial] = []
@@ -54,7 +55,7 @@ func set_density(to: float) -> void:
 	density = to
 	visible = to > 0.0
 	_full = 3.0 + 4.0 * to
-	_step = 0.092 * pow(maxf(to, 0.05), -0.4)
+	_step = 0.115 * pow(maxf(to, 0.05), -0.4)
 	_reach = minf(95.0 + 70.0 * to, 185.0)
 	for m in mats:
 		m.set_shader_parameter("reach", reach())
@@ -110,6 +111,7 @@ func lift(k: Vector2i) -> void:
 
 ## The scene's origin moved.
 func slide(d: Vector3, x: float, z: float) -> void:
+	wake.slide(d)
 	ox = x
 	oz = z
 	_slide += d

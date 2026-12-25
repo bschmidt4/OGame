@@ -65,7 +65,6 @@ func _run() -> void:
 
 func _aim(from: Vector3, to: Vector3) -> void:
 	cam.look_at_from_position(from, to)
-	RenderingServer.global_shader_parameter_set("player_pos", from)
 
 func _house(m: int, gx: int, gz: int, y: int) -> void:
 	var put := func(t: String, x: int, z: int, e: int, up: int, more := {}) -> void:

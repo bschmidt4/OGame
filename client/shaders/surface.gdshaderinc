@@ -106,10 +106,11 @@ void fragment() {
 		rim_near = 0.0;
 		tone = vec4(tone.rgb * 0.5, 1.0);
 	}
+	gx *= 7.0; gy *= 7.0; // painterly: read the sheets as if from seven times as far
 	vec4 kind = KIND[s];
 	vec4 c4 = textureGrad(color_sheets, vec3(uv, float(s)), gx, gy);
 	vec3 d = textureGrad(detail_sheets, vec3(uv, float(s)), gx, gy).rgb;
-	vec3 c = c4.rgb;
+	vec3 c = mix(c4.rgb, textureLod(color_sheets, vec3(uv, float(s)), 12.0).rgb, 0.72); // the sheet's own colour, with a little of its marks
 	float high = c4.a;
 	vec2 slope = d.rg * 2.0 - 1.0 + lay_slope;
 	c *= lay_tone * mix(1.0, 0.60, lay_joint);
@@ -147,7 +148,7 @@ void fragment() {
 		chamfer *= 1.0 - r * 0.6;
 	}
 	c *= lin(tone.rgb) / 0.2140; // half grey leaves it as painted
-	c *= tint.rgb * (1.0 + (broad - 0.5) * 0.36);
+	c *= tint.rgb * (1.0 + (broad - 0.5) * 0.16);
 	c = mix(c, c * vec3(1.07, 1.0, 0.88), smoothstep(0.35, 0.65, fine) * 0.5); // warmer here, cooler there
 
 	c = mix(mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))), 0.28) * vec3(1.05, 1.00, 0.90), c, smoothstep(0.0, 0.6, out_there)); // the light under a roof has been on timber and plaster first
@@ -160,7 +161,7 @@ void fragment() {
 	float sheer = 1.0 - abs(up.y);
 	if (weather > 0.0) {
 		float streak = texture(paint, vec2(q.x * 0.15625, q.y * 0.015625)).r * 0.6 + texture(paint, vec2(q.x * 0.5, q.y * 0.03125)).r * 0.4;
-		c *= mix(1.0, mix(0.68, 1.08, smoothstep(0.32, 0.62, streak)), weather * sheer * out_there * (1.0 - kind.y));
+		c *= mix(1.0, mix(0.68, 1.08, smoothstep(0.32, 0.62, streak)), 0.35 * weather * sheer * out_there * (1.0 - kind.y));
 	}
 	float damp = 1.0 - tone.a;
 #ifdef GROUNDED
@@ -177,7 +178,7 @@ void fragment() {
 	c *= mix(1.0, 0.62, wet * (1.0 - kind.y));
 	gloss = max(kind.y * (1.0 - d.b * 0.6), wet * 0.45) * (1.0 - grown * 0.8);
 
-	slope *= kind.z * depth * (1.0 - grown * 0.5);
+	slope *= 0.30 * kind.z * depth * (1.0 - grown * 0.5);
 	x = facing_of(x - n * dot(n, x));
 	vec3 y = cross(n, x);
 	vec3 bent = n * sqrt(max(1.0 - dot(slope, slope), 0.05)) + x * slope.x + y * slope.y;
@@ -190,7 +191,7 @@ void fragment() {
 	EMISSION = ALBEDO * glow;
 	ROUGHNESS = mix(1.0, 0.42, clamp(gloss * 1.4, 0.0, 1.0));
 	SPECULAR = gloss * 0.7;
-	AO = mix(0.45, 1.0, smoothstep(0.0, 0.55, high)) * mix(0.7, 1.0, tone.a);
+	AO = mix(0.75, 1.0, smoothstep(0.0, 0.55, high)) * mix(0.7, 1.0, tone.a);
 	if (rays_on > 0.5) {
 		AO *= traced.g;
 		EMISSION += ALBEDO * textureLod(ray_light, SCREEN_UV, 0.0).rgb;
@@ -202,7 +203,7 @@ void light() {
 	float nl = dot(NORMAL, LIGHT);
 	float lit = smoothstep(-0.05, 0.12, nl) * 0.72 + smoothstep(0.42, 0.62, nl) * 0.28;
 	float edge_lit = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.5) * smoothstep(0.0, 0.3, nl) * rim;
-	DIFFUSE_LIGHT += (lit + edge_lit) * sunny * LIGHT_COLOR / PI;
+	DIFFUSE_LIGHT += cel(nl, dot(NORMAL, VIEW), sunny, LIGHT_IS_DIRECTIONAL, LIGHT_COLOR, rim);
 	float glint = pow(clamp(dot(NORMAL, facing_of(LIGHT + VIEW)), 0.0, 1.0), 38.0) * smoothstep(0.0, 0.2, nl);
 	SPECULAR_LIGHT += smoothstep(0.15, 0.85, glint) * gloss * 0.55 * sunny * LIGHT_COLOR / PI;
 }

@@ -19,6 +19,7 @@ func _init() -> void:
 	_walls()
 	_looks()
 	_trees()
+	_wake()
 	_saves()
 	_fights()
 	var w := WorldGen.new()
@@ -421,6 +422,22 @@ func _twigs(m: Mesh, below: float) -> Dictionary:
 		for i in range(6, a.size(), 8):
 			if a.decode_half(i) < below: out[a.decode_u16(i)] = true
 	return out
+
+func _wake() -> void:
+	var k := Wake.new()
+	var full := true
+	for i in 1200:  # sprinting in circles, with a foe behind
+		var a := i / 60.0
+		k.tread("me", Vector3(cos(a), 0, sin(a)) * 8.0, 1.0 / 60)
+		k.tread("m1", Vector3(cos(a - 0.4), 0, sin(a - 0.4)) * 8.0, 1.0 / 60)
+		k.flow(1.0 / 60, Vector3(8, 0, 0))
+		full = full and k.tex.get_image().get_pixel(0, 0).a <= Wake.WIDE
+	check(full and k.paths.me.at.size() > 5 and k.paths.me.at.size() < 80, "a path in the grass stays as long as it should: %d places" % k.paths.me.at.size())
+	var was: Vector3 = k.paths.me.at[3][0]
+	k.slide(Vector3(1024, 0, 0))
+	check(k.paths.me.at[3][0].is_equal_approx(was + Vector3(1024, 0, 0)), "and moves with the origin")
+	for i in 300: k.flow(1.0 / 60, Vector3.ZERO)
+	check(k.paths.is_empty(), "and the grass stands up again when they have gone")
 
 func _trees() -> void:
 	var lighter := true

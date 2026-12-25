@@ -107,5 +107,5 @@ void fragment() {
 
 void light() {
 	float sunny = ATTENUATION * (LIGHT_IS_DIRECTIONAL ? sun_gets_in : 1.0);
-	DIFFUSE_LIGHT += smoothstep(-0.06, 0.72, dot(NORMAL, LIGHT)) * sunny * LIGHT_COLOR / PI;
+	DIFFUSE_LIGHT += cel(dot(NORMAL, LIGHT), dot(NORMAL, VIEW), sunny, LIGHT_IS_DIRECTIONAL, LIGHT_COLOR, 0.2);
 }

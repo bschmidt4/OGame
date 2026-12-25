@@ -162,7 +162,8 @@ func _dress(dt: float) -> void:
 		return
 	var c := climate_
 	var eye := cam.position
-	RenderingServer.global_shader_parameter_set("player_pos", p.position)
+	view.sward.wake.tread("me", p.avatar.global_position, dt)
+	view.sward.wake.flow(dt, p.position)
 	view.update(view.ox + p.position.x, view.oz + p.position.z, dt)
 	if frame < 0: day.skies(w, p.position, view.ox, view.oz, now_, hour, c)  # clouds hardly move within a shot
 	day.update(hour, smoothstep(-0.2, -0.6, c.x), WorldGen.sandy(c), WorldGen.ashen(c), WorldGen.gloaming(c), WorldGen.fenny(c), WorldGen.blooming(c))

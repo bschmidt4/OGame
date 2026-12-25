@@ -174,7 +174,7 @@ void light() {
 	float lit = smoothstep(0.0, 0.22, nl) * 0.74 + smoothstep(0.42, 0.70, nl) * 0.26;
 	float soft = kind < 1.5 ? 2.4 : 3.2;
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), soft) * smoothstep(-0.10, 0.35, nl) * (kind < 1.5 ? 0.75 : 0.45);
-	DIFFUSE_LIGHT += (lit + rim) * sunny * LIGHT_COLOR / PI;
+	DIFFUSE_LIGHT += cel(nl, dot(NORMAL, VIEW), sunny, LIGHT_IS_DIRECTIONAL, LIGHT_COLOR, 0.6);
 	vec3 h = facing_of(LIGHT + VIEW);
 #ifdef FUR
 	float th = dot(facing_of(along), h); // hair shines in a band across the strands

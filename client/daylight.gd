@@ -28,22 +28,22 @@ func _ready() -> void:
 	env.ambient_light_sky_contribution = 0.35  # the sky lights what faces it; the rest is ours to tint
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX  # keeps hues true where ACES bleaches them
-	env.tonemap_agx_contrast = 1.30
+	env.tonemap_agx_contrast = 1.25
 	env.tonemap_agx_white = 9.0
-	env.tonemap_exposure = 1.18
+	env.tonemap_exposure = 1.30
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_depth_begin = 60.0
 	env.fog_depth_end = 3600.0
 	env.fog_depth_curve = 0.62
 	env.fog_sky_affect = 0.0
-	env.fog_aerial_perspective = 0.25
+	env.fog_aerial_perspective = 0.35
 	env.glow_enabled = true
 	env.glow_intensity = 0.55
 	env.glow_bloom = 0.04
 	env.glow_hdr_threshold = 1.15
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.24
+	env.adjustment_saturation = 1.26
 	we = WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -63,11 +63,11 @@ const LEVELS := ["low", "medium", "high", "ultra"]
 func set_quality(q: int) -> void:
 	level = q
 	clouds.set_quality([512, 1024, 1536, 2048][q], [48, 64, 80, 96][q], [2, 2, 2, 4][q])
-	env.ssao_enabled = q >= 1 and rays == null
+	env.ssao_enabled = false
 	env.ssao_radius = 1.4
 	env.ssao_intensity = 2.2
 	env.ssao_light_affect = 0.12
-	env.ssil_enabled = q >= 2 and rays == null
+	env.ssil_enabled = false
 	env.ssil_radius = 6.0
 	env.ssil_intensity = 0.8
 	env.volumetric_fog_enabled = q >= 3
@@ -178,8 +178,8 @@ func update(t: float, cold: float, sand := 0.0, ash := 0.0, gloam := 0.0, fen :=
 	sun.light_energy *= (1.0 - 0.62 * gloam) * (1.0 - 0.45 * grey) * (1.0 - 0.5 * weather.dust)
 	sun.light_color = _mix(sun.light_color, Color(1.0, 0.84, 0.58), sand * 0.55 * day)
 	sun.light_color = _mix(sun.light_color, Color(0.55, 0.85, 0.95), gloam * 0.7)
-	env.fog_depth_end = 3600.0 * (1.0 - 0.55 * sand) * (1.0 - 0.62 * ash) * (1.0 - 0.80 * gloam) * (1.0 - 0.70 * fen) * (1.0 - 0.60 * weather.rain) * (1.0 - 0.86 * weather.dust)
-	env.fog_depth_begin = 60.0 * (1.0 - maxf(gloam, fen) * 0.8) * (1.0 - 0.6 * weather.rain) * (1.0 - 0.9 * weather.dust)
+	env.fog_depth_end = 3400.0 * (1.0 - 0.55 * sand) * (1.0 - 0.62 * ash) * (1.0 - 0.80 * gloam) * (1.0 - 0.70 * fen) * (1.0 - 0.60 * weather.rain) * (1.0 - 0.86 * weather.dust)
+	env.fog_depth_begin = 40.0 * (1.0 - maxf(gloam, fen) * 0.8) * (1.0 - 0.6 * weather.rain) * (1.0 - 0.9 * weather.dust)
 	sky.set_shader_parameter("cloud_sky", (zen.lerp(hor, 0.55)).lerp(Color(lit, lit, lit), 0.25))
 	sky.set_shader_parameter("sun_dir", dir)
 	if _spray_tint != haze:

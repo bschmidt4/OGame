@@ -19,7 +19,7 @@ void fragment() {
 	vec3 c = lin(tone_in.rgb);
 	c = mix(c * vec3(0.80, 0.90, 0.90), c * vec3(1.18, 1.08, 0.82), smoothstep(0.36, 0.62, patchy));
 	c *= 1.0 + clamp(gust, 0.0, 1.0) * 0.20 * tip_; // light runs over the tips where the wind bends them
-	ALBEDO = c * mix(mix(vec3(0.86, 0.90, 0.86), vec3(0.42, 0.54, 0.46), clamp(near, 0.0, 1.0)), mix(vec3(1.06, 1.04, 0.98), vec3(1.26, 1.20, 1.00), clamp(near, 0.0, 1.0)), smoothstep(0.0, 0.9, tip_));
+	ALBEDO = c * mix(mix(vec3(0.86, 0.90, 0.86), vec3(0.56, 0.70, 0.66), clamp(near, 0.0, 1.0)), mix(vec3(1.06, 1.04, 0.98), vec3(1.14, 1.12, 0.98), clamp(near, 0.0, 1.0)), smoothstep(0.0, 0.9, tip_));
 	NORMAL = facing_of((VIEW_MATRIX * vec4(round_n, 0.0)).xyz);
 	ROUGHNESS = 1.0;
 	AO = mix(1.0, 0.55 + 0.45 * tip_, clamp(near, 0.0, 1.0));
@@ -35,5 +35,5 @@ void light() {
 	float nl = dot(NORMAL, LIGHT);
 	float through = pow(clamp(dot(-LIGHT, VIEW), 0.0, 1.0), 3.0) * clamp(tip, 0.0, 1.0) * 0.9;
 	float sheen = pow(clamp(dot(NORMAL, facing_of(LIGHT + VIEW)), 0.0, 1.0), 24.0) * clamp(tip, 0.0, 1.0) * (0.25 + clamp(gust, 0.0, 1.0)) * clamp(near, 0.0, 1.0);
-	DIFFUSE_LIGHT += (smoothstep(-0.10, 0.80, nl) + through + sheen * 0.8) * sunny * LIGHT_COLOR / PI;
+	DIFFUSE_LIGHT += cel(nl, dot(NORMAL, VIEW), sunny, LIGHT_IS_DIRECTIONAL, LIGHT_COLOR, 0.0) + through * 0.5 * sunny * LIGHT_COLOR / PI;
 }

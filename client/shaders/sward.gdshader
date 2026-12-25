@@ -5,7 +5,7 @@ render_mode cull_disabled, specular_disabled, world_vertex_coords;
 // where it stands in the tuft, how tall, which way it leans, and the curve wind and feet bend it into.
 
 #include "res://client/shaders/blade.gdshaderinc"
-global uniform vec3 player_pos;
+#include "res://client/shaders/wake.gdshaderinc"
 uniform sampler2D paint : repeat_enable, filter_linear_mipmap;
 uniform float loose = 0.0; // above 0 nothing picks the tufts: thin them here, from this far on
 uniform float reach = 150.0;
@@ -49,13 +49,13 @@ void vertex() {
 	vec2 face = vec2(cos(round_), sin(round_));
 	vec2 bend = lean + face * (0.10 + 0.34 * more.z * more.z);
 
-	// wind: a gust lays blades over, and each trembles at its own pace
-	gust = wind_at(paint, root.xz, TIME);
-	float sway = gust * 0.62 + sin(TIME * (2.6 + luck.x + gust * 3.0) + luck.y * 6.28) * (0.03 + gust * 0.07);
+	// wind: a gust lays blades over, ripples run through it, and each blade rocks at its own steady pace.
+	// The pace may not follow the gust: TIME is large, and the least change to what it is multiplied by is a jolt.
+	gust = wind_at(paint, root.xz, TIME - luck.z * 0.35);
+	float sway = gust * 0.66 + sin(TIME * 2.1 - dot(root.xz, vec2(154.0, 90.0)) * 6.28318 / 1024.0 + luck.x) * (0.02 + gust * 0.10) + sin(TIME * (1.3 + luck.x) + luck.y * 6.28) * (0.03 + gust * 0.04);
 	bend += vec2(0.86, 0.5) * sway * (0.55 + 0.45 * luck.y);
-	vec2 away = root.xz - player_pos.xz;
-	float push = (1.0 - smoothstep(0.15, 0.85, length(away))) * step(abs(root.y - player_pos.y), 1.5);
-	bend = mix(bend, normalize(away + 0.001) * 1.3, push);
+	vec3 trod = trodden(root, luck.z);
+	bend = mix(bend, trod.xy, trod.z);
 	bend *= min(1.0, 1.5 / max(length(bend), 0.01));
 	float droop = 1.0 / sqrt(1.0 + dot(bend, bend)); // bent, not stretched
 
@@ -74,7 +74,7 @@ void vertex() {
 	vec3 right = INV_VIEW_MATRIX[0].xyz;
 	right *= sign(dot(right, side) + 1e-4);
 	side = normalize(mix(side, right, clamp(abs(dot(side, to_eye)) * 0.75 + far * 0.6, 0.0, 1.0)));
-	float wide = spread * (0.037 + 0.022 * luck.x) * (loose > 0.0 ? 0.65 : 1.0);
+	float wide = spread * (0.080 + 0.030 * luck.x) * (loose > 0.0 ? 0.65 : 1.0);
 	wide = max(wide, d * 0.55 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y)); // no thinner than half a pixel
 	wide *= mix(1.0 - t * t * 0.85, 1.0 - t * 0.75, far) * step(t, 0.999) * min(grow * 3.0, 1.0);
 	VERTEX = root + at + side * UV.x * wide;
@@ -82,10 +82,10 @@ void vertex() {
 	vec3 flat_ = normalize(cross(side, along));
 	if (dot(flat_, to_eye) < 0.0) flat_ = -flat_;
 	vec3 ground = normalize(vec3(-slope.x, 1.0, -slope.y));
-	round_n = normalize(mix(ground, normalize(flat_ + side * UV.x * 0.7 + ground * 0.9), 0.62 * (1.0 - far)));
+	round_n = normalize(mix(ground, normalize(flat_ + side * UV.x * 0.7 + ground * 0.9), 0.12 * (1.0 - far)));
 	NORMAL = round_n;
 	tip = t * mix(1.0, clamp(tall / 0.45, 0.45, 1.15), 1.0 - far);
 	near = max(1.0 - smoothstep(20.0, 70.0, d), (1.0 - smoothstep(60.0, 170.0, d)) * smoothstep(0.2, 0.6, to_eye.y) * 0.8);
 	patchy = textureLod(paint, root.xz / 128.0, 0.0).r * 0.7 + textureLod(paint, root.xz / 16.0, 0.0).r * 0.3;
-	COLOR = vec4(vec3(float(hue & 255u), float(hue >> 8u & 255u), float(hue >> 16u & 255u)) / 255.0 * (0.90 + 0.20 * more.x), 1.0);
+	COLOR = vec4(vec3(float(hue & 255u), float(hue >> 8u & 255u), float(hue >> 16u & 255u)) / 255.0 * (0.97 + 0.06 * more.x) * (1.0 - 0.30 * trod.z), 1.0); // laid over, a blade shows its darker side
 }

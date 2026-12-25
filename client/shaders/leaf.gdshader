@@ -27,7 +27,7 @@ void vertex() {
 	float here = clamp((kept_twigs * 1.1 - CUSTOM0.w) / (kept_twigs * 0.1), 0.0, 1.0);
 	vec3 off = CUSTOM0.xyz;
 	float t = TIME + CUSTOM0.w * 40.0;
-	float gust = 0.55 + 0.45 * sin(TIME * 0.7 + w.x * 0.09 + w.z * 0.06);
+	float gust = 0.55 + 0.45 * sin(TIME * 0.7 + w.x * 0.092039 + w.z * 0.061359);
 	vec3 stir = vec3(sin(t * 2.3) + 0.5 * sin(t * 6.1), 0.8 * sin(t * 2.9 + 1.0) + 0.6 * sin(t * 7.3), cos(t * 2.1)) * length(off) * gust * min(sway, 0.05) * 0.9;
 	VERTEX += off * (here * pow(kept_twigs, -0.46) - 1.0) + stir * here;
 	VERTEX = blown(VERTEX, w, sway);
@@ -49,7 +49,7 @@ void fragment() {
 		ALPHA_SCISSOR_THRESHOLD = cut;
 		ALPHA_ANTIALIASING_EDGE = 0.25;
 		ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(tex, 0));
-		c *= wash > 0.0 ? t.rgb : lin(t.rgb) * 1.25;
+		c *= mix(wash > 0.0 ? t.rgb : lin(t.rgb) * 1.25, vec3(0.62), 0.7);
 	} else {
 		ALPHA = 1.0;
 		ALPHA_SCISSOR_THRESHOLD = cut;
@@ -68,7 +68,7 @@ void fragment() {
 		vec3 right = facing_of(dx * dv.y - dy * du.y);
 		vec3 up = facing_of(dy * du.x - dx * dv.x);
 		float turned = sign(du.x * dv.y - du.y * dv.x);
-		NORMAL = facing_of(NORMAL + (right * lay.x - up * lay.y) * turned * 0.95);
+		NORMAL = facing_of(NORMAL + (right * lay.x - up * lay.y) * turned * 0.25);
 	}
 	ROUGHNESS = 1.0;
 	AO = tone_in.a;
@@ -81,8 +81,9 @@ void fragment() {
 
 void light() {
 	float sunny = ATTENUATION * (LIGHT_IS_DIRECTIONAL ? sun_gets_in : 1.0);
+	if (LIGHT_IS_DIRECTIONAL) sunny = mix(sun_gets_in, sunny, 0.45); // a crown is one mass: its own leaves hardly shade it
 	float nl = dot(NORMAL, LIGHT);
 	float lit = smoothstep(-0.25, 0.75, nl);
 	float back = pow(clamp(dot(-LIGHT, VIEW), 0.0, 1.0), 3.0) * through + through * 0.12;
-	DIFFUSE_LIGHT += (vec3(lit) + back * vec3(1.05, 1.1, 0.5)) * sunny * LIGHT_COLOR / PI;
+	DIFFUSE_LIGHT += cel(nl + 0.15, dot(NORMAL, VIEW), sunny, LIGHT_IS_DIRECTIONAL, LIGHT_COLOR, 0.0) + back * 0.5 * vec3(1.05, 1.1, 0.5) * sunny * LIGHT_COLOR / PI;
 }

@@ -38,7 +38,6 @@ func _run() -> void:
 	cam.fov = 58; cam.far = 5200; cam.near = 0.08
 	root.add_child(cam)
 	cam.make_current()
-	RenderingServer.global_shader_parameter_set("player_pos", Vector3(0, -999, 0))
 	var t0 := Time.get_ticks_usec()
 	var b := TerrainJob.grass(view.gen, 256.0, 256.0)
 	var flora := 0

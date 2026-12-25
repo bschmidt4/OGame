@@ -11,6 +11,8 @@ varying float sun_gets_in;
 uniform sampler2D paint : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform sampler2D rock_tex : repeat_enable, filter_linear_mipmap_anisotropic; // tools/rock.gd
 uniform float bareness = 0.0; // boulders show more stone than hills do
+uniform float painted = 0.0; // premade rocks bring their own painted edges, on UV
+uniform sampler2D edges : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform float grown = 0.0; // how far off the last blades of grass stand
 varying float meadow; // how much this passes for a field of grass seen from afar
 varying vec3 wpos;
@@ -43,7 +45,7 @@ void fragment() {
 
 	vec3 turf = lin(tone_in.rgb);
 	turf = mix(turf * vec3(0.80, 0.90, 0.90), turf * vec3(1.18, 1.08, 0.82), smoothstep(0.36, 0.62, p1 * 0.7 + p2 * 0.3));
-	turf *= 1.0 + (p2 - 0.5) * 0.45 + (p3 - 0.5) * 0.55 * near;
+	turf *= 1.0 + (p2 - 0.5) * 0.25;
 
 	float kind = tone_in.a;
 	float ash = 1.0 - smoothstep(0.0, 0.24, abs(kind - 0.75));
@@ -66,7 +68,7 @@ void fragment() {
 	float close = 1.0 - smoothstep(12.0, 80.0, dist);
 	vec4 r0 = texture(rock_tex, ux / 64.0) * b.x + texture(rock_tex, uy / 64.0) * b.y + texture(rock_tex, uz / 64.0) * b.z;
 	vec4 r1 = texture(rock_tex, ux / 16.0) * b.x + texture(rock_tex, uy / 16.0) * b.y + texture(rock_tex, uz / 16.0) * b.z;
-	vec4 r2 = close > 0.0 ? texture(rock_tex, ux / 4.0) * b.x + texture(rock_tex, uy / 4.0) * b.y + texture(rock_tex, uz / 4.0) * b.z : vec4(0.5);
+	vec4 r2 = false ? texture(rock_tex, ux / 4.0) * b.x + texture(rock_tex, uy / 4.0) * b.y + texture(rock_tex, uz / 4.0) * b.z : vec4(0.5);
 	float h = mix(r1.b * 0.7 + r0.b * 0.3, r0.b * 0.65 + r1.b * 0.35, far);
 	h = mix(h, h * 0.8 + r2.b * 0.2, close);
 	float grit = texture(paint, wpos.xz / 8.0 + wpos.y / 8.0).r;
@@ -76,10 +78,12 @@ void fragment() {
 	// darker in the joints, paler on the worn edges, and broad weather over all of it
 	// each face takes its shade from the way it leans, as a painter would block it in
 	float facing = (0.5 - r0.g) * mix(1.1, 1.5, far) + (0.5 - r1.g) * mix(1.0, 0.45, far) + (r0.r - 0.5) * 0.5 + (r1.r - 0.5) * 0.35;
-	float tone = clamp(0.48 + facing * (1.0 - b.y) + (shade - 0.5) * 0.60 + (h - 0.62) * 0.7 + (grit - 0.5) * 0.25 + (band - 0.5) * 0.35 + (p1 - 0.5) * 0.45, 0.0, 1.0);
-	tone *= mix(1.0, smoothstep(0.10, 0.50, h) * 0.65 + 0.35, 1.0 - far * 0.5);
+	float tone = 0.50 + (0.5 - r0.g) * 1.5 * (1.0 - b.y) + (r0.r - 0.5) * 0.6 + (band - 0.5) * 0.35;
+	tone = 0.36 + 0.16 * smoothstep(0.34, 0.50, tone) + 0.16 * smoothstep(0.56, 0.72, tone); // three broad shades, a plane to each
+	tone += 0.10 * smoothstep(0.62, 0.80, r0.b) - 0.14 * smoothstep(0.42, 0.20, r0.b); // pale worn edges, and joints
+	if (painted > 0.0) tone = 0.04 + 0.80 * texture(edges, UV).r;
 	vec3 grey = mix(vec3(0.105, 0.098, 0.098), vec3(0.50, 0.445, 0.365), tone);
-	grey *= mix(vec3(0.92, 0.95, 1.02), vec3(1.10, 1.02, 0.88), smoothstep(0.35, 0.65, shade * 0.6 + p1 * 0.4));
+	grey *= mix(vec3(0.92, 0.95, 1.02), vec3(1.10, 1.02, 0.88), smoothstep(0.30, 0.70, p1));
 	vec3 ice = mix(vec3(0.17, 0.27, 0.52), vec3(0.68, 0.78, 0.95), tone);
 	ice = mix(ice, vec3(0.38, 0.31, 0.64), smoothstep(0.50, 0.66, band) * 0.45);
 	vec3 teal = mix(vec3(0.018, 0.060, 0.080), vec3(0.14, 0.31, 0.33), tone);
@@ -97,7 +101,7 @@ void fragment() {
 	vec2 g0 = (r0.rg - 0.5) * 2.0;
 	vec2 g1 = (r1.rg - 0.5) * 2.0;
 	vec2 g2 = (r2.rg - 0.5) * 2.0 * close;
-	vec2 gs = g0 * mix(1.3, 1.7, far) + g1 * mix(1.3, 0.5, far) + g2 * 0.5;
+	vec2 gs = (g0 * 2.2 + g1 * 0.30) * (1.0 - painted);
 	vec3 bump = vec3(0.0, -gs.y, gs.x) * b.x + vec3(gs.x, 0.0, gs.y) * b.y + vec3(gs.x, -gs.y, 0.0) * b.z;
 	vec3 cut = facing_of(n + bump * mix(1.0, 0.7, far));
 
@@ -120,14 +124,14 @@ void fragment() {
 	float snow = smoothstep(0.74, 0.90, tone_in.b) * (1.0 - stone);
 	vec2 drift = vec2(textureLod(paint, (wpos.xz + vec2(1.0, 0.0)) / 32.0, 2.0).r - textureLod(paint, (wpos.xz - vec2(1.0, 0.0)) / 32.0, 2.0).r, textureLod(paint, (wpos.xz + vec2(0.0, 1.0)) / 32.0, 2.0).r - textureLod(paint, (wpos.xz - vec2(0.0, 1.0)) / 32.0, 2.0).r);
 	turf = mix(turf, mix(vec3(0.50, 0.62, 0.90), vec3(0.93, 0.95, 1.0), smoothstep(0.34, 0.58, p2 * 0.5 + p1 * 0.5 + drift.x * 0.6)), snow * 0.65);
-	float lawn = clamp(UV.x, 0.0, 1.0) * (1.0 - bareness) * (1.0 - stone) * (1.0 - snow);
+	float lawn = clamp(UV.x, 0.0, 1.0) * (1.0 - bareness) * (1.0 - painted) * (1.0 - stone) * (1.0 - snow);
 	float down = smoothstep(0.2, 0.7, (INV_VIEW_MATRIX * vec4(VIEW, 0.0)).y); // from above one sees in between the blades
 	float among = grown > 0.0 ? 1.0 - smoothstep(5.0, mix(55.0, 130.0, down), dist) : 0.0;
 	meadow = lawn * (1.0 - among);
 	// old stems and shade between the roots near by; tussocks that show from above further off
 	float tuft = texture(paint, wpos.xz * 2.0 + (p3 - 0.5) * 0.7).r * 0.5 + texture(paint, wpos.zx * 7.0 + p3).r * 0.5 * near;
 	turf *= mix(vec3(1.0), mix(vec3(0.17, 0.23, 0.16), vec3(0.52, 0.58, 0.42), smoothstep(0.30, 0.66, tuft)), lawn * among);
-	turf *= 1.0 + (tuft - 0.4) * 0.9 * meadow * near;
+	turf *= 1.0 + (tuft - 0.4) * 0.25 * meadow * near;
 	if (meadow > 0.01) {
 		float gust = wind_at(paint, wpos.xz, TIME);
 		turf *= 1.0 + gust * 0.12 * meadow;
@@ -159,7 +163,7 @@ void fragment() {
 	grain = fract(sin(dot(mod(g, 4096.0), vec2(12.9898, 78.233))) * 43758.5453) * (1.0 - smoothstep(6.0, 26.0, dist));
 	pooled = pool;
 	NORMAL = facing_of((VIEW_MATRIX * vec4(n, 0.0)).xyz);
-	AO = mix(1.0, 0.40 + 0.60 * smoothstep(0.15, 0.60, h), stone);
+	AO = mix(1.0, 0.75 + 0.25 * smoothstep(0.15, 0.60, h), stone);
 	AO_LIGHT_AFFECT = 0.35;
 	if (rays_on > 0.5) {
 		AO *= traced.g;
@@ -192,5 +196,5 @@ void light() {
 	}
 	if (meadow > 0.01) // light comes through the blades towards whoever faces the sun
 		d = mix(d, smoothstep(-0.10, 0.80, nl) + pow(clamp(dot(-LIGHT, VIEW), 0.0, 1.0), 3.0) * 0.55, clamp(meadow, 0.0, 1.0));
-	DIFFUSE_LIGHT += d * sunny * LIGHT_COLOR / PI;
+	DIFFUSE_LIGHT += cel(0.12 * smoothstep(-0.10, 0.45, nl), dot(NORMAL, VIEW), sunny, LIGHT_IS_DIRECTIONAL, LIGHT_COLOR, 0.0);
 }

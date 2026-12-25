@@ -2,7 +2,7 @@ class_name Blockwork
 ## Real cut blocks over the plain boxes the ruins are made of, with fallen stones below. Only for show: each stands a
 ## finger's breadth proud of its box, which stays behind as the wall's core and is still all that anybody touches.
 
-const ROW := 0.46    ## as high as the joints drawn on the core (Site._built)
+const ROW := 0.62    ## as high as the joints drawn on the core (Site._built)
 
 ## walls: [[place, size, colour]], each no thicker than one block. Runs on any thread.
 # ponytail: the ruins only. The abbey, court and vaults need several times the blocks: lay those in several meshes, and
@@ -27,9 +27,9 @@ static func lay(walls: Array, seed_: int) -> ArrayMesh:
 static func _row(m: Mason, col: Color, s: Vector3, y0: float, y1: float, i: int) -> void:
 	var long := s.x
 	var cuts: Array[float] = [-long * 0.5]
-	var end := 0.85 if i % 2 else 0.5
+	var end := 1.05 if i % 2 else 0.6
 	if long > 2.0:
-		var n := maxi(roundi((long - end * 2.0) / 0.9), 1)
+		var n := maxi(roundi((long - end * 2.0) / 1.25), 1)
 		cuts.append(-long * 0.5 + end)
 		for k in range(1, n): cuts.append(-long * 0.5 + end + (long - end * 2.0) * (k + m.r(-0.18, 0.18)) / n)
 		cuts.append(long * 0.5 - end)

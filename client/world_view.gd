@@ -83,6 +83,8 @@ func douse(hard: float) -> void:
 			open = get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(up, up + Vector3(0, 45, 0), 3)).is_empty()
 		f.visible = not open
 
+var _eye := Vector2.ZERO  # what trees lose their twigs by: leaf_eye
+
 ## Moves the origin near (x, z). Returns how far scene coordinates moved.
 func recentre(x: float, z: float) -> Vector3:
 	var nx := roundf(x / 1024.0) * 1024.0
@@ -93,6 +95,8 @@ func recentre(x: float, z: float) -> Vector3:
 	for c: Node3D in content.get_children():
 		c.position += d
 	sward.slide(d, ox, oz)
+	_eye += Vector2(d.x, d.z)
+	RenderingServer.global_shader_parameter_set("leaf_eye", _eye)  # or for a frame every tree is thinned as if far off
 	if rays:
 		rays.slide(d)
 		for m: Variant in doors: doors[m][1].origin += d
@@ -191,7 +195,8 @@ func update(x: float, z: float, dt: float) -> void:
 	if rays: _ray_moves()
 	water.position.x = snappedf(x - ox, 32.0)
 	water.position.z = snappedf(z - oz, 32.0)
-	RenderingServer.global_shader_parameter_set("leaf_eye", Vector2(x - ox, z - oz))
+	_eye = Vector2(x - ox, z - oz)
+	RenderingServer.global_shader_parameter_set("leaf_eye", _eye)
 	looked = (looked + 1) % 10  # a tenth of the trees each frame, so that no frame does it all
 	var i := 0
 	for k: Vector3i in tiles:

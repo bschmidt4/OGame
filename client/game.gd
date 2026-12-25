@@ -304,12 +304,12 @@ func _process(dt: float) -> void:
 	player.frozen = not spawned or pause != null or hud.panel_open() or session.me.get("dead", false)
 	var anim := player.mode if player.attack_time <= 0.0 or player.mode in [Avatar.ROLL, Avatar.HIT] else Avatar.HEAVY if player.heavy else Avatar.ATTACK
 	session.update(px, player.position.y, pz, player.facing, anim)
-	RenderingServer.global_shader_parameter_set("player_pos", player.position)
 	_hands(dt)
 	player.update_camera(dt)
 	player.act(dt, session.me.get("dead", false))
 	hud.beside = player.cam.unproject_position(player.avatar.global_position + Vector3.UP * 1.55)
 	_move_bodies(dt)
+	_part_grass(dt)
 	_duel(dt)
 	_tick_lines(dt)
 	_region_banner(px, pz)
@@ -515,6 +515,16 @@ func _move_bodies(dt: float) -> void:
 	for k: String in gone.keys():
 		if now - gone[k] > 3000:
 			gone.erase(k)
+
+## Grass gives way to everyone near, and shows where they went.
+func _part_grass(dt: float) -> void:
+	var here := player.avatar.global_position
+	view.sward.wake.tread("me", here, dt)
+	for k: String in bodies:
+		var b: Dictionary = bodies[k]
+		if b.node.visible and b.node.position.distance_squared_to(here) < 256.0:
+			view.sward.wake.tread(k, b.node.position, dt, {"giant": 1.9, "cyclops": 1.9, "warden": 1.9, "rimefang": 2.2, "mirejaw": 1.5}.get(b.kind, 1.0))
+	view.sward.wake.flow(dt, here)
 
 func _land(p: Vector3) -> float:
 	return view.gen.height(p.x + view.ox, p.z + view.oz)

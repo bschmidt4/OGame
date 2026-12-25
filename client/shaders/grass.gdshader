@@ -3,7 +3,7 @@ render_mode cull_disabled, specular_disabled;
 // Reeds and sedge: whole bunches of blades, standing where client/terrain_job.gd put them.
 
 #include "res://client/shaders/blade.gdshaderinc"
-global uniform vec3 player_pos;
+#include "res://client/shaders/wake.gdshaderinc"
 uniform sampler2D paint : repeat_enable, filter_linear_mipmap;
 uniform float fade_start = 62.0;
 uniform float fade_end = 94.0;
@@ -29,19 +29,18 @@ void vertex() {
 	w += right * UV.x * sign(dot(right, across) + 0.0001) * 0.014 * edge * (1.0 - tip) * smoothstep(1.5, 5.0, d);
 	patchy = textureLod(paint, root.xz / 128.0, 0.0).r * 0.7 + textureLod(paint, root.xz / 16.0, 0.0).r * 0.3;
 	gust = wind_at(paint, root.xz, TIME);
-	float phase = fract(sin(dot(root.xz, vec2(12.99, 78.23))) * 43758.5) * 6.28;
-	float bend = tip * tip * (0.08 + gust * 0.62 + sin(TIME * (3.0 + gust * 3.0) + phase) * (0.03 + gust * 0.05));
+	float phase = fract(float(INSTANCE_ID) * 0.618034) * 6.28; // not from where it stands: that number changes with the origin
+	float bend = tip * tip * (0.08 + gust * 0.62 + sin(TIME * (1.6 + phase * 0.12) + phase) * (0.03 + gust * 0.07));
 	w.xz += vec2(0.86, 0.5) * bend * 0.6;
 	w.y -= bend * bend * 0.3;
 	// round the flat blade off, and settle into the lie of the land with distance
 	vec3 face = normalize(cross(across, vec3(0.0, 1.0, 0.0)));
 	if (dot(face, to_eye) < 0.0) face = -face;
-	round_n = normalize(mix(vec3(0.0, 1.0, 0.0), normalize(face + across * UV.x * 0.8 + vec3(0.0, 0.9, 0.0)), 0.62 * (1.0 - smoothstep(12.0, 45.0, d))));
+	round_n = normalize(mix(vec3(0.0, 1.0, 0.0), normalize(face + across * UV.x * 0.8 + vec3(0.0, 0.9, 0.0)), 0.12 * (1.0 - smoothstep(12.0, 45.0, d))));
 	near = 1.0 - smoothstep(20.0, 70.0, d);
-	vec2 away = root.xz - player_pos.xz;
-	float push = (1.0 - smoothstep(0.2, 1.0, length(away))) * step(abs(root.y - player_pos.y), 1.5);
-	w.xz += normalize(away + 0.001) * push * tip * 0.45;
-	w.y -= push * tip * 0.3;
+	vec3 trod = trodden(root, phase / 6.28);
+	w.xz += trod.xy * trod.z * tip * 0.38;
+	w.y -= trod.z * tip * 0.3;
 	w = mix(root - vec3(0.0, 0.2, 0.0), w, keep);
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(w, 1.0)).xyz;
 }

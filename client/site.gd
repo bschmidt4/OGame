@@ -153,7 +153,7 @@ func setup(r: Vector2i, l: Dictionary) -> void:
 
 ## A sheet of real stone, timber or slate over plain shapes. The colours of MATS are near half grey once lifted, as the sheets want.
 static func _built(name: String, layer: int, scale_: float, moss: float, on_end := false) -> ShaderMaterial:
-	return Mason.surface(name, {"layer": layer, "scale": scale_, "moss": moss, "course": Vector2(0.95, 0.46) if layer == Mason.STONE else Vector2.ZERO, "weather": 0.7, "tint": Color(1.75, 1.75, 1.75), "on_end": on_end, "rusty": 0.1, "depth": 1.25})
+	return Mason.surface(name, {"layer": layer, "scale": scale_, "moss": moss, "course": Vector2(1.28, 0.62) if layer == Mason.STONE else Vector2.ZERO, "weather": 0.7, "tint": Color(1.75, 1.75, 1.75), "on_end": on_end, "rusty": 0.1, "depth": 1.25})
 
 ## Those who never left: bones lying about old ruins, in the graves' grass and round a giant's fire.
 func _remains(rng: RandomNumberGenerator, spots: Array) -> void:

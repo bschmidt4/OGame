@@ -14,14 +14,18 @@ What the owner has asked for, and what still holds:
 
 - "Before implementing something, research the best way to do it; remember the focus is AAA quality."
 - **Newest, and it replaces the old wish for "hyper realistic" models:** everything is "too realistic"; make it stylized, in the
-  manner of Breath of the Wild, with premade assets where they fit (CC0, never Nintendo's own). Keep the feel of `light()`.
+  manner of Breath of the Wild, with premade assets where they fit (never Nintendo's own). A first sample of the new look was
+  approved on 25 December 2026. Today's player models stay as they are; only the light on them changed.
+- Foes should be common fantasy ones: skeletons, giants, cyclops, ancient soldiers. No glider for now. Grass stays this dense,
+  bends the way people move, and sways without jitter.
 - No crosshair, a camera that is not rigid, and the best character animation we can get.
 - The look and the movement sit beside Breath of the Wild without copying it. The climbing towers went for that reason.
 - Keep improving the land and its visual quality, and check the work (audit) as part of every round.
 - Players begin with nothing but underwear. People are adults, and always at least in plain linen underwear.
 - They like to see pictures of the result, and prefer short, plain reports. Say honestly what is not done.
 
-Photographs and film are for reference only and are never shipped. Only CC0 textures and scans may ship, with credit.
+Photographs and film are for reference only and are never shipped. What ships must be CC0, or CC BY with the credit its
+licence asks for in `README.md`.
 
 ## The five requests of this round
 
@@ -88,7 +92,8 @@ joints. The ruins are laid in real blocks (`client/blockwork.gd`, on a worker th
 the side, no whiskers. It is heavy: about 80,000 triangles of body and 248,000 of fur close up.
 
 **People** (`tools/art/people.py` and friends): skin shows where the jerkin should have shirt sleeves, freckles fall in a
-grid, the man's trousers sit low, scalp shows through the fringe, one nostril is too bright.
+grid, the man's trousers sit low, cloth is
+sewn between the legs of trousers, greaves and boots (`tools/art/garments.py`), scalp shows through the fringe, one nostril is too bright.
 
 **Buildings**: worn plaster repeated visibly across inside walls. It looked better in the last pictures; check a big room.
 
@@ -99,7 +104,8 @@ lose fixed shadows when tracing. Fixes with no test yet: regrown trees, unloaded
 ## After that
 
 1. Deer, boar, mirejaw and the bosses (warden and Rimefang) still have the older, simpler models.
-   Rebuild them from photographs as the wolf was: `tools/art/beasts.py` has only `wolf()` so far.
+   Give them, and the wolf, bold simple shapes, flat colours and fur in clumps, to suit the new style.
+   Still to restyle: trees other than oaks, undergrowth, water, clouds, foes, buildings, props, snow and ice cliffs.
 2. Fix the people's faults above.
 3. Film the trailer again with the new models (`tests/trailer.gd`, then `tools/trailer.py`). This was promised.
 
@@ -123,6 +129,6 @@ lose fixed shadows when tracing. Fixes with no test yet: regrown trees, unloaded
 
 ## Working rules
 
-- All work is on the branch `claude/elegant-wozniak-qb1b10`; `main` holds only the first commit. No pull request unless the owner asks.
+- All work is on the branch `claude/elegant-wozniak-qb1b10`; `main` is moved up to it when the owner says so. No pull request unless the owner asks.
 - Keep the owner's personal details out of commits, files and requests to other services.
 - Check the scripts, run the unit tests and whatever covers the change before every commit, and report failures as they are.

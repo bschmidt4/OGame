@@ -27,8 +27,8 @@ void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	if (sway > 0.0) {
 		float k = sway * smoothstep(1.0, 7.0, VERTEX.y);
-		VERTEX.x += sin(TIME * 1.3 + w.x * 0.15 + w.z * 0.1) * k;
-		VERTEX.z += cos(TIME * 1.1 + w.z * 0.17) * k * 0.7;
+		VERTEX.x += sin(TIME * 1.3 + w.x * 0.147262 + w.z * 0.098175) * k;
+		VERTEX.z += cos(TIME * 1.1 + w.z * 0.171806) * k * 0.7;
 	}
 	wpos = local_space ? VERTEX : w;
 	wnrm = local_space ? NORMAL : normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
@@ -92,5 +92,5 @@ void light() {
 	float nl = dot(NORMAL, LIGHT);
 	float lit = smoothstep(-0.05, 0.12, nl) * 0.72 + smoothstep(0.42, 0.62, nl) * 0.28;
 	float edge = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.5) * smoothstep(0.0, 0.3, nl) * rim;
-	DIFFUSE_LIGHT += (lit + edge) * sunny * LIGHT_COLOR / PI;
+	DIFFUSE_LIGHT += cel(nl, dot(NORMAL, VIEW), sunny, LIGHT_IS_DIRECTIONAL, LIGHT_COLOR, rim);
 }

@@ -28,13 +28,13 @@ void fragment() {
 	sun_gets_in *= traced.r;
 	vec4 b = texture(bark, UV);
 	vec3 c = lin(tone_in.rgb);
-	c *= mix(1.0, mix(0.34, 1.22, b.b), rough) * mix(0.82, 1.16, b.a);
+	c *= mix(1.0, mix(0.78, 1.10, b.b), rough) * mix(0.82, 1.16, b.a);
 	float n = texture(paint, own.xz * 0.21 + own.y * 0.13).r * 0.6 + texture(paint, vec2(own.x + own.z, own.y) * 0.55).r * 0.4;
 	c *= 0.78 + 0.44 * n;
 	float grown = smoothstep(0.62, 0.86, n * 0.75 + own_n.y * 0.34 + b.b * 0.10 + 0.13 - max(own.y, 0.0) * 0.035) * moss;
 	c = mix(c, vec3(0.10, 0.17, 0.035) * (0.6 + 0.8 * b.b), grown);
 	ALBEDO = c;
-	vec2 slope = (b.rg * 2.0 - 1.0) * rough * 0.75;
+	vec2 slope = (b.rg * 2.0 - 1.0) * rough * 0.2;
 	NORMAL = facing_of(NORMAL + TANGENT * slope.x + BINORMAL * slope.y);
 	ROUGHNESS = 1.0;
 	AO = tone_in.a;
@@ -49,5 +49,5 @@ void light() { // as toon.gdshader
 	float nl = dot(NORMAL, LIGHT);
 	float lit = smoothstep(-0.05, 0.12, nl) * 0.72 + smoothstep(0.42, 0.62, nl) * 0.28;
 	float edge = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.5) * smoothstep(0.0, 0.3, nl) * 0.75;
-	DIFFUSE_LIGHT += (lit + edge) * sunny * LIGHT_COLOR / PI;
+	DIFFUSE_LIGHT += cel(nl, dot(NORMAL, VIEW), sunny, LIGHT_IS_DIRECTIONAL, LIGHT_COLOR, 0.3);
 }

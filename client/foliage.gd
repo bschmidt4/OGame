@@ -19,9 +19,10 @@ const _FOUR := [Rect2(0, 0, 0.5, 0.5), Rect2(0.5, 0, 0.5, 0.5), Rect2(0, 0.5, 0.
 const TWIGS := {
 	"oak": {"wide": 1.10, "cells": _FOUR}, "maple": {"wide": 1.10, "cells": _FOUR}, "small": {"wide": 0.92, "cells": _FOUR}, "ivy": {"wide": 1.10, "cells": _FOUR},
 	"pine": {"wide": 1.50, "cells": _FOUR}, "cypress": {"wide": 1.10, "cells": _FOUR}, "cherry": {"wide": 1.10, "cells": _FOUR}, "cane": {"wide": 1.25, "cells": _FOUR},
+	"puff": {"wide": 1.0, "cells": [Rect2(0, 0, 1, 1)]},  # tools/adopt.gd
 	"palm": {"wide": 3.40, "cells": [Rect2(0, 0, 0.5, 1), Rect2(0.5, 0, 0.5, 1)]}}
 
-const TREES := {"oak": "oak", "maple": "maple", "pine": "pine", "cypress": "cypress", "cherry": "cherry", "bamboo": "cane", "palm": "palm", "shrub": "small", "berry": "small", "snag": ""}  ## grown by tools/trees.gd, and whose twigs each bears
+const TREES := {"oak": "puff", "maple": "maple", "pine": "pine", "cypress": "cypress", "cherry": "cherry", "bamboo": "cane", "palm": "palm", "shrub": "small", "berry": "small", "snag": ""}  ## grown by tools/trees.gd, and whose twigs each bears
 const GROWN := "res://client/trees/"
 ## How far off a tree changes to its next, lighter mesh. No one sees it happen: well before, the shader has
 ## shrunk away every twig the next mesh lacks and let the others grow, by `shown` (as in leaf.gdshader).
@@ -180,6 +181,18 @@ static func ground(bareness := 0.0) -> ShaderMaterial:
 		m.set_shader_parameter("bareness", bareness)
 		_mats[k] = m
 	return _mats[k]
+
+## Premade rocks (tools/adopt.gd): their painted edges, in the colours of the land's own rock.
+static func painted() -> ShaderMaterial:
+	if not _mats.has("painted"):
+		var m: ShaderMaterial = ground(1.0).duplicate()
+		m.set_shader_parameter("painted", 1.0)
+		m.set_shader_parameter("edges", load("res://client/rocks/paint.res"))
+		_mats["painted"] = m
+	return _mats["painted"]
+
+static func _lay(st: SurfaceTool, v: int, at: Transform3D) -> void:
+	st.append_from(load("res://client/rocks/stone%d.res" % (v % 3)), 0, at)
 
 ## Bark, moving with the leaves it bears. moss: how readily it grows there; rough: how deep the cracks are.
 static func bark(kind: String, sway: float) -> ShaderMaterial:
@@ -343,13 +356,12 @@ static func model(name: String, level := 0) -> ArrayMesh:
 				if v == 1:
 					stone(wood, rng, Vector3(2.7, 0.0, -1.2), Vector3(1.4, 0.9, 1.2), 1 if far else 2, Color.WHITE, 0.72)
 			elif kind == "boulder":
-				stone(wood, rng, Vector3(0, 0.9, 0), Vector3(2.7, 2.2, 2.3), 1 if far else 3)
-				stone(wood, rng, Vector3(1.9, 0.2, 1.1), Vector3(1.3, 1.0, 1.2), 1 if far else 2)
+				_lay(wood, v, Transform3D(Basis.from_scale(Vector3(1.65, 1.6, 1.65)), Vector3(0, -0.4, 0)))
+				_lay(wood, v + 1, Transform3D(Basis(Vector3.UP, 2.0).scaled(Vector3(0.75, 0.7, 0.75)), Vector3(2.3, -0.2, 1.3)))
 			else:
-				stone(wood, rng, Vector3(0, 0.35, 0), Vector3(1.25, 0.95, 1.05), 2)
-				stone(wood, rng, Vector3(0.95, 0.1, 0.5), Vector3(0.6, 0.5, 0.6), 2)
-				stone(wood, rng, Vector3(-0.7, 0.05, 0.9), Vector3(0.35, 0.3, 0.4), 1)
-			var parts := [[wood, ground(1.0)]]
+				_lay(wood, v, Transform3D(Basis.from_scale(Vector3(0.72, 0.66, 0.72)), Vector3(0, -0.15, 0)))
+				_lay(wood, v + 1, Transform3D(Basis(Vector3.UP, 1.3).scaled(Vector3(0.32, 0.32, 0.32)), Vector3(1.2, -0.12, 0.6)))
+			var parts := [[wood, ground(1.0) if kind == "dome" else painted()]]
 			if kind == "ore":
 				for i in 9:
 					var a := i * 2.4

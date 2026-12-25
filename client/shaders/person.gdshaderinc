@@ -86,7 +86,7 @@ void fragment() {
 		vec4 grow = texture(skin_s, map);
 		vec2 lie = fine.rg * 2.0 - 1.0;
 		float near = 1.0 - smoothstep(0.0003, 0.0011, px);
-		if (near > 0.0) lie += (texture(pores, map * 26.0).rg * 2.0 - 1.0) * near * mix(0.42, 0.75, grow.r);
+		lie *= 0.5; if (false) lie += (texture(pores, map * 26.0).rg * 2.0 - 1.0) * near * mix(0.42, 0.75, grow.r);
 		NORMAL = facing_of(TANGENT * lie.x + BINORMAL * lie.y + NORMAL * sqrt(max(1.0 - dot(lie, lie), 0.05)));
 		ao = min(ao, mix(1.0, fine.b, 0.85));
 		float flush = tone_in.r;
@@ -213,7 +213,7 @@ void light() {
 	// light scatters red through skin just past the edge of shadow
 	glow += warmth * vec3(0.15, 0.045, 0.025) * smoothstep(-0.16, 0.04, nl) * (1.0 - smoothstep(0.04, 0.22, nl));
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.2) * smoothstep(-0.05, 0.35, nl) * 0.55;
-	DIFFUSE_LIGHT += (glow + rim) * sunny * LIGHT_COLOR / PI;
+	DIFFUSE_LIGHT += cel(nl, dot(NORMAL, VIEW), sunny, LIGHT_IS_DIRECTIONAL, LIGHT_COLOR, 0.6) + (glow - vec3(lit)) * sunny * LIGHT_COLOR / PI;
 	vec3 h = facing_of(LIGHT + VIEW);
 	float s;
 	if (part == 1) { // hair shines in a band across the strands
@@ -223,5 +223,5 @@ void light() {
 	} else {
 		s = pow(max(dot(NORMAL, h), 0.0), power);
 	}
-	SPECULAR_LIGHT += s * gloss * sunny * LIGHT_COLOR * mix(vec3(1.0), ALBEDO * 3.0, 0.5) * 0.5;
+	SPECULAR_LIGHT += s * gloss * 0.35 * sunny * LIGHT_COLOR * mix(vec3(1.0), ALBEDO * 3.0, 0.5) * 0.5;
 }

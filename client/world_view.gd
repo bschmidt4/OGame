@@ -26,7 +26,7 @@ var sites := {}      # Vector3i(rx, rz, q) -> Site
 var structs := {}    # "rx,rz/id" -> node
 var built := {}      # region -> {id -> piece}
 var posts := {}      # "rx,rz/x,z,y" -> what stands at a corner of the grid: [node, what Pieces.corner said]
-var unsettled := {}  # [region, x, z, y] of pieces that came or went: their neighbours may have to fit differently
+var unsettled := {}  # region -> cells near a piece that came or went: what is there may have to fit differently
 var content := Node3D.new()
 var water := MeshInstance3D.new()
 var planned := [INF, INF]  # where landmarks were last checked
@@ -558,40 +558,42 @@ func _post_gone(k: String) -> void:
 func _unsettle(r: Vector2i, s: Dictionary) -> void:
 	if not s.has("gx"): return
 	if unsettled.is_empty(): _settle.call_deferred()
-	unsettled[[r, s.gx, s.gz, s.y]] = true
+	var cells: Dictionary = unsettled.get_or_add(r, {})
+	for x in range(s.gx - 1, s.gx + 2):
+		for z in range(s.gz - 1, s.gz + 2):
+			for y: int in [s.y - Building.UP * 2, s.y - Building.UP, s.y]: cells[Vector3i(x, y, z)] = true
 
 ## Once everything that arrived together is there: each piece near a change gets the mesh that fits its neighbours,
-## and each corner the post that belongs there.
+## and each corner the post that belongs there. A whole town takes a few frames.
 func _settle() -> void:
-	var ids := {}
-	var corners := {}
-	for u: Array in unsettled:
-		for x in range(u[1] - 1, u[1] + 2):
-			for z in range(u[2] - 1, u[2] + 2):
-				for t: String in ["wall", "floor", "stairs", "door"]:
-					for e in 2 if t in Building.EDGES else 1:
-						for y: int in [u[3] - Building.UP * 2, u[3] - Building.UP, u[3]]: ids[[u[0], Building.key(t, x, z, e, y)]] = true
-		for x in 2:
-			for z in 2: corners[[u[0], u[1] + x, u[2] + z, u[3]]] = true
-	unsettled.clear()
-	for i: Array in ids:
-		var all: Dictionary = built.get(i[0], {})
-		if not all.has(i[1]): continue
-		var s: Dictionary = all[i[1]]
-		_dress(structs["%d,%d/%s" % [i[0].x, i[0].y, i[1]]], s.t, s.get("mat", 0), posmod(s.gx * 5 + s.gz * 3 + s.y, Pieces.LOOKS), Pieces.fit(all, s))
-	for c: Array in corners:
-		var k := "%d,%d/%d,%d,%d" % [c[0].x, c[0].y, c[1], c[2], c[3]]
-		var what := Pieces.corner(built.get(c[0], {}), c[1], c[2], c[3])
-		if posts.has(k):
-			if posts[k][1] == what: continue
-			_post_gone(k)
-		if what.is_empty(): continue
-		var n := Node3D.new()
-		n.add_child(MeshInstance3D.new())
-		n.position = to_scene(c[1] * Cfg.CELL, c[3] * 0.5, c[2] * Cfg.CELL)
-		content.add_child(n)
-		posts[k] = [n, what]
-		_dress(n, "post", what[0], posmod(c[1] + c[2] * 3 + c[3], Pieces.LOOKS), what[1])
+	var until := Time.get_ticks_usec() + 3000
+	for r: Vector2i in unsettled.keys():
+		var cells: Dictionary = unsettled[r]
+		var all: Dictionary = built.get(r, {})
+		for c: Vector3i in cells.keys():
+			if Time.get_ticks_usec() > until:
+				get_tree().process_frame.connect(_settle, CONNECT_ONE_SHOT)
+				return
+			cells.erase(c)
+			for t: String in ["wall", "floor", "stairs", "door"]:
+				for e in 2 if t in Building.EDGES else 1:
+					var id := Building.key(t, c.x, c.z, e, c.y)
+					if not all.has(id): continue
+					var s: Dictionary = all[id]
+					_dress(structs["%d,%d/%s" % [r.x, r.y, id]], s.t, s.get("mat", 0), posmod(s.gx * 5 + s.gz * 3 + s.y, Pieces.LOOKS), Pieces.fit(all, s))
+			var k := "%d,%d/%d,%d,%d" % [r.x, r.y, c.x, c.z, c.y]
+			var what := Pieces.corner(all, c.x, c.z, c.y)
+			if posts.has(k):
+				if posts[k][1] == what: continue
+				_post_gone(k)
+			if what.is_empty(): continue
+			var n := Node3D.new()
+			n.add_child(MeshInstance3D.new())
+			n.position = to_scene(c.x * Cfg.CELL, c.y * 0.5, c.z * Cfg.CELL)
+			content.add_child(n)
+			posts[k] = [n, what]
+			_dress(n, "post", what[0], posmod(c.x + c.z * 3 + c.y, Pieces.LOOKS), what[1])
+		unsettled.erase(r)
 
 ## Gives a piece its mesh, when it is made: that happens on another thread, a frame or two from now.
 func _dress(n: Node3D, t: String, mat: int, look: int, fits: int) -> void:

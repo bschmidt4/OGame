@@ -334,7 +334,7 @@ func _shoot(n: String, p: Array, out: String, stage := Callable()) -> void:
 	for i in 9000:
 		view.update(p[0], p[1], 0.3)
 		# work is planned in batches, so one quiet moment does not mean everything is here
-		calm = calm + 1 if view.jobs.is_empty() and view.grass_jobs.is_empty() and view.done.is_empty() and Pieces.orders.is_empty() else 0
+		calm = calm + 1 if view.jobs.is_empty() and view.grass_jobs.is_empty() and view.done.is_empty() and Pieces.orders.is_empty() and view.unsettled.is_empty() else 0
 		if calm > 5: break
 		OS.delay_msec(2)
 		await process_frame
